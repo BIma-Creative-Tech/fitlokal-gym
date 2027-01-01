@@ -175,8 +175,7 @@ class _ConditionFormState extends State<ConditionForm> {
     await s.api.call('PUT', '/my/visits/${widget.visit['id']}/condition', {'phase': widget.phase, ...body});
     if (w != null && w != widget.visit['condition']?[widget.phase]?['weightKg']) {
       // Berat badan dari kunjungan ikut masuk ke grafik Progres. Satu titik per hari.
-      final t = isoDay(now()), old = s.measures.where((m) => isoDay(m.on) == t).firstOrNull;
-      await s.put('measure', old?.id ?? uuid(), {...?old?.toJson(), 'on': t, 'weight': w});
+      await s.saveWeight(w);
     }
     await s.refresh();
     if (!mounted) return;

@@ -1,3 +1,5 @@
+import '../nutrition/logic.dart';
+
 import 'dart:convert';
 
 import '../core/util.dart';
@@ -278,6 +280,7 @@ class Prefs {
     'otot' => 10,
     _ => 12,
   };
+  Target? get target => j['nutrition'] == null ? null : Target.fromJson(j['nutrition']);
   Plan? get plan {
     final p = j['plan'];
     return p == null

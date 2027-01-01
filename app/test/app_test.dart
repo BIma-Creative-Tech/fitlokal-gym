@@ -9,9 +9,11 @@ import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/demo.dart';
 import 'package:gym_app/core/state.dart';
 import 'package:gym_app/core/store.dart';
+import 'package:gym_app/core/util.dart';
 import 'package:gym_app/main.dart';
 import 'package:gym_app/screens/exercise.dart';
 import 'package:gym_app/screens/logger.dart';
+import 'package:gym_app/screens/nutrition.dart';
 import 'package:gym_app/training/models.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,6 +68,7 @@ Future<AppState> start(
     vault: MemoryVault(),
     library: Library.parse(File('assets/gerakan.json').readAsStringSync()),
     gym: 'contoh',
+    pickPhoto: (_) async => Uint8List.fromList([0xff, 0xd8, 0xff, 0xd9]),
   );
   await t.pumpWidget(RepaintBoundary(child: GymApp(s, demo: true, mode: mode)));
   await s.boot();
@@ -100,8 +103,97 @@ Future<void> show(WidgetTester t, Finder f) async {
   await t.pumpAndSettle();
 }
 
+Future<void> scan(WidgetTester t) async {
+  await t.tap(find.text('Scan'));
+  await t.pumpAndSettle();
+  if (find.text('Izinkan').evaluate().isNotEmpty) {
+    await t.tap(find.text('Izinkan'));
+    await t.pumpAndSettle();
+  }
+  await t.tap(find.text('Ambil foto'));
+  await t.pump();
+  await t.pump(const Duration(seconds: 1));
+  await t.pumpAndSettle();
+}
+
 void main() {
   setUpAll(fonts);
+
+  testWidgets('mencatat makan dari daftar, dari scan, dan mengubah porsinya', (t) async {
+    final s = await start(t), d = now(), before = s.entriesOn(d).length;
+    await tab(t, 'Nutrisi');
+    await t.tap(find.text('Cari'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'soto');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Soto ayam'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Tambah porsi'));
+    await t.pump();
+    await t.tap(find.text('Simpan'));
+    await t.pumpAndSettle();
+    final soto = s.entriesOn(d).firstWhere((e) => e.name == 'Soto ayam');
+    expect([soto.qty, soto.total.kcal], [1.5, 360]);
+    expect(find.byType(FoodSheet), findsNothing, reason: 'kembali ke Nutrisi setelah menyimpan');
+
+    await scan(t);
+    expect(find.text('Kurang yakin'), findsOneWidget);
+    await t.ensureVisible(find.byTooltip('Hapus Tumis kangkung'));
+    await t.tap(find.byTooltip('Hapus Tumis kangkung'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Simpan 2 makanan'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Simpan 2 makanan'));
+    await t.pumpAndSettle();
+    expect(s.entriesOn(d).length, before + 3);
+    expect(s.entriesOn(d).where((e) => e.source == 'scan').length, 2);
+
+    await s.setWater(d, 3);
+    await t.pump(const Duration(seconds: 4));
+    expect([s.store!.pending, s.waterOn(d)], [0, 3]);
+    await s.setConsent('health', false);
+    await t.pumpAndSettle();
+    expect(find.text('Izinkan pencatatan'), findsOneWidget);
+    expect([s.entriesOn(d).length, s.waterOn(d), s.prefs.target], [0, 0, null]);
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('target dihitung dari data diri dan makanan sendiri bisa dipakai lagi', (t) async {
+    final s = await start(t), weight = s.measures.last.values['weight'];
+    await tab(t, 'Nutrisi');
+    await t.tap(find.text('Ubah target'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Umur (tahun)'), '30');
+    await t.enterText(find.widgetWithText(TextField, 'Berat badan (kg)'), '66,5');
+    await t.pumpAndSettle();
+    if (s.member['sex'] == null) await t.tap(find.text('Perempuan'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Pakai target ini'), 200, scrollable: find.byType(Scrollable).last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Pakai target ini'));
+    await t.pumpAndSettle();
+    expect(s.prefs.target!.manual, false);
+    expect(s.prefs.target!.macro.kcal, isNot(1750));
+    expect([weight, s.measures.last.values['weight']], [68.3, 66.5]);
+
+    await t.tap(find.byTooltip('Tambah Siang'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Isi sendiri'), 300, scrollable: find.byType(Scrollable).last);
+    await t.tap(find.text('Isi sendiri'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Nama makanan'), 'Katering diet');
+    await t.ensureVisible(find.text('Simpan'));
+    await t.tap(find.text('Simpan'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Kalori harus'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Kalori (kkal)'), '450');
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Simpan'));
+    await t.tap(find.text('Simpan'));
+    await t.pumpAndSettle();
+    expect(s.entriesOn(now()).where((e) => e.name == 'Katering diet').single.meal, 'Siang');
+    await t.pump(const Duration(seconds: 5));
+  });
 
   testWidgets('mencatat latihan dari rutinitas sampai rangkuman', (t) async {
     final s = await start(t);
@@ -218,7 +310,7 @@ void main() {
     expect(find.byType(LoggerScreen), findsNothing);
     expect(find.text('Coba dengan data contoh'), findsOneWidget);
     expect(s.my, isEmpty);
-    expect(disk.files, isEmpty);
+    expect(disk.files.keys, ['makanan.json'], reason: 'hanya daftar makanan, bukan data member');
   });
 
   testWidgets('ubah kondisi badan mempertahankan isian lama', (t) async {
@@ -280,7 +372,36 @@ void main() {
         await t.drag(list, const Offset(0, 2000));
         await t.pumpAndSettle();
       }
-      await tab(t, 'Profil');
+      await tab(t, 'Nutrisi');
+      await shot(t, '$name-nutrisi');
+      await t.drag(list, const Offset(0, -900));
+      await t.pumpAndSettle();
+      await shot(t, '$name-nutrisi2');
+      await t.drag(list, const Offset(0, 2000));
+      await t.pumpAndSettle();
+      for (final (button, x) in [('Ubah target', 'target'), ('Cari', 'cari')]) {
+        await t.tap(find.text(button));
+        await t.pumpAndSettle();
+        await shot(t, '$name-nutrisi-$x');
+        if (x == 'cari') {
+          final rice = find.descendant(of: find.byType(FoodSheet), matching: find.text('Nasi putih')).first;
+          await t.ensureVisible(rice);
+          await t.pumpAndSettle();
+          await t.tap(rice);
+          await t.pumpAndSettle();
+          await shot(t, '$name-nutrisi-porsi');
+          await t.binding.handlePopRoute();
+          await t.pumpAndSettle();
+        }
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+      }
+      await scan(t);
+      await shot(t, '$name-nutrisi-scan');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Profil'));
+      await t.pumpAndSettle();
       await shot(t, '$name-profil');
       await t.tap(find.text('Perpanjang atau bayar sekaligus'));
       await t.pumpAndSettle();

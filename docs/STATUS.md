@@ -20,8 +20,12 @@ Sudah ada dan lolos test:
 - Saran beban, latihan cepat, rencana 4 sampai 8 minggu dengan minggu ringan, rutinitas, 35 gerakan, dan gerakan sendiri.
 - Pemulihan otot, perkiraan 1RM, volume, set per otot, rekor, laporan, berat dan ukuran badan, dan salin CSV.
 - Alat per cabang lewat API, belum ada layarnya di web admin.
+- Nutrisi: target harian dari rumus Mifflin-St Jeor atau diisi sendiri, catatan per waktu makan, daftar makanan, makanan sendiri, air minum, dan grafik 14 hari. Tetap berjalan tanpa internet.
+- Scan makanan: foto diperkecil dan lokasinya dihapus di ponsel, dinilai layanan AI, lalu diperiksa member sebelum disimpan. Foto tidak disimpan di server. Jatah per member dan per gym diatur pemilik di Aturan.
 
-Belum: nutrisi dan scan makanan, streak, poin, referral, pertanyaan awal, pendaftaran dari aplikasi, notifikasi, foto perkembangan, kirim rutinitas ke teman, bandingkan latihan, Health Connect, menu coach, admin, dan pemilik di aplikasi.
+Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasilnya perlu dibandingkan dengan makanan yang ditimbang.
+
+Belum: streak, poin, referral, pertanyaan awal, pendaftaran dari aplikasi, notifikasi, foto perkembangan, kirim rutinitas ke teman, bandingkan latihan, Health Connect, menu coach, admin, dan pemilik di aplikasi.
 
 ## Berikutnya
 - M2: sisa di atas.

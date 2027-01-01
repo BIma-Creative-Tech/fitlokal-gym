@@ -15,7 +15,8 @@ class ProfileScreen extends StatelessWidget {
     'refunded': ('Dikembalikan', Mood.bad),
   };
   static const _consents = {
-    'health': ('Kondisi badan dan berat', 'Energi, tidur, nyeri, berat, dan ukuran badan'),
+    'health': ('Kondisi badan dan makan', 'Energi, tidur, nyeri, berat, ukuran badan, dan catatan makan'),
+    'scan_ai': ('Scan makanan dengan AI', 'Foto makanan dikirim ke layanan AI dan tidak disimpan'),
     'trainer': ('Trainer boleh melihat progres', 'Hanya trainer yang mendampingi Anda'),
     'promo': ('Promosi lewat WhatsApp dan email', 'Tagihan dan jadwal tetap dikirim'),
   };
@@ -23,115 +24,118 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppState.of(context), m = s.member, ms = s.membership, periods = [...ms['periods'] as List];
     final t = isoDay(now());
-    return PageList(
-      onRefresh: s.refresh,
-      children: [
-        Panel(
-          children: [
-            Line(
-              '${m['name'] ?? ''}',
-              '${m['code'] ?? ''} · ${s.branchName}',
-              leading: CircleAvatar(
-                radius: 26,
-                backgroundColor: context.tone.hero,
-                child: Text(
-                  '${m['name'] ?? '?'}'.substring(0, 1),
-                  style: context.text.headlineSmall?.copyWith(color: Colors.white),
-                ),
-              ),
-              trailing: Pill(
-                ms['active'] == true ? 'Aktif' : 'Tidak aktif',
-                ms['active'] == true ? Mood.good : Mood.warn,
-              ),
-            ),
-          ],
-        ),
-        Panel(
-          title: 'Membership',
-          children: [
-            Lines([
-              for (final p in periods.reversed)
-                Line(
-                  '${tglIso(p['start'])} – ${tglIso(p['ends'])}',
-                  'Semua cabang',
-                  trailing: Pill(
-                    (p['start'] as String).compareTo(t) > 0 ? 'Berikutnya' : 'Berjalan',
-                    (p['start'] as String).compareTo(t) > 0 ? Mood.plain : Mood.good,
+    return Scaffold(
+      appBar: AppBar(title: const Text('Profil')),
+      body: PageList(
+        onRefresh: s.refresh,
+        children: [
+          Panel(
+            children: [
+              Line(
+                '${m['name'] ?? ''}',
+                '${m['code'] ?? ''} · ${s.branchName}',
+                leading: CircleAvatar(
+                  radius: 26,
+                  backgroundColor: context.tone.hero,
+                  child: Text(
+                    '${m['name'] ?? '?'}'.substring(0, 1),
+                    style: context.text.headlineSmall?.copyWith(color: Colors.white),
                   ),
                 ),
-            ], empty: 'Belum ada membership aktif.'),
-            FilledButton(
-              onPressed: () => sheet(context, (_) => const RenewSheet()),
-              child: const Text('Perpanjang atau bayar sekaligus'),
-            ),
-          ],
-        ),
-        Panel(
-          title: 'Tagihan dan pembayaran',
-          children: [
-            Lines([
-              for (final i in s.invoices)
-                Line(
-                  '${i['snapshot']['name']}',
-                  '${i['number']} · ${rp(i['amount'])}${i['status'] == 'open' ? ' · jatuh tempo ${tglIso(i['due_on'])}' : ''}',
-                  trailing: Pill(_status[i['status']]!.$1, _status[i['status']]!.$2),
+                trailing: Pill(
+                  ms['active'] == true ? 'Aktif' : 'Tidak aktif',
+                  ms['active'] == true ? Mood.good : Mood.warn,
                 ),
-            ], empty: 'Belum ada tagihan.'),
-          ],
-        ),
-        Panel(
-          title: 'Riwayat kunjungan',
-          children: [
-            Lines([
-              for (final v in s.visits.take(8))
-                Line(
-                  tgl(DateTime.parse(v['in_at']).toLocal(), year: true),
-                  '${v['branch']} · ${jam(DateTime.parse(v['in_at']).toLocal())}${v['out_at'] == null ? '' : ' – ${jam(DateTime.parse(v['out_at']).toLocal())}'}${v['estimated'] == true ? ', perkiraan' : ''}',
-                ),
-            ], empty: 'Belum ada kunjungan.'),
-          ],
-        ),
-        Panel(
-          title: 'Izin data pribadi',
-          children: [
-            for (final e in _consents.entries) _ConsentSwitch(e.key, e.value.$1, e.value.$2),
-            const Muted('Mencabut izin kondisi badan akan menghapus catatan berat dan ukuran badan Anda.'),
-          ],
-        ),
-        Panel(
-          title: 'Akun',
-          children: [
-            Line('${m['phone'] ?? ''}', '${m['email'] ?? 'Email belum diisi'}'),
-            if (s.store!.pending > 0)
-              Line(
-                '${s.store!.pending} catatan belum terkirim',
-                'Terkirim otomatis saat ada koneksi',
-                trailing: TextButton(onPressed: s.syncNow, child: const Text('Kirim')),
               ),
-            for (final d in s.store!.failed) Note('Satu catatan ditolak server: ${d.error}'),
-            if (s.store!.failed.isNotEmpty) BusyButton('Kirim ulang', s.retryFailed, outlined: true),
-            OutlinedButton(
-              onPressed: () => sheet(context, (_) => const PasswordForm()),
-              child: const Text('Ganti password'),
-            ),
-            BusyButton('Keluar', () async {
-              await s.syncNow();
-              final n = s.store?.unsaved ?? 0;
-              if (!context.mounted) return;
-              final ok = await confirm(
-                context,
-                'Keluar dari aplikasi?',
-                n > 0 || s.active != null
-                    ? '${n > 0 ? '$n catatan belum tersimpan di server' : 'Latihan yang sedang berjalan belum disimpan'} dan akan hilang dari ponsel ini.'
-                    : 'Semua catatan sudah tersimpan di server.',
-                yes: 'Keluar',
-                danger: n > 0 || s.active != null,
-              );
-              if (ok) await s.logout();
-            }, outlined: true),
-          ],
-        ),
-      ],
+            ],
+          ),
+          Panel(
+            title: 'Membership',
+            children: [
+              Lines([
+                for (final p in periods.reversed)
+                  Line(
+                    '${tglIso(p['start'])} – ${tglIso(p['ends'])}',
+                    'Semua cabang',
+                    trailing: Pill(
+                      (p['start'] as String).compareTo(t) > 0 ? 'Berikutnya' : 'Berjalan',
+                      (p['start'] as String).compareTo(t) > 0 ? Mood.plain : Mood.good,
+                    ),
+                  ),
+              ], empty: 'Belum ada membership aktif.'),
+              FilledButton(
+                onPressed: () => sheet(context, (_) => const RenewSheet()),
+                child: const Text('Perpanjang atau bayar sekaligus'),
+              ),
+            ],
+          ),
+          Panel(
+            title: 'Tagihan dan pembayaran',
+            children: [
+              Lines([
+                for (final i in s.invoices)
+                  Line(
+                    '${i['snapshot']['name']}',
+                    '${i['number']} · ${rp(i['amount'])}${i['status'] == 'open' ? ' · jatuh tempo ${tglIso(i['due_on'])}' : ''}',
+                    trailing: Pill(_status[i['status']]!.$1, _status[i['status']]!.$2),
+                  ),
+              ], empty: 'Belum ada tagihan.'),
+            ],
+          ),
+          Panel(
+            title: 'Riwayat kunjungan',
+            children: [
+              Lines([
+                for (final v in s.visits.take(8))
+                  Line(
+                    tgl(DateTime.parse(v['in_at']).toLocal(), year: true),
+                    '${v['branch']} · ${jam(DateTime.parse(v['in_at']).toLocal())}${v['out_at'] == null ? '' : ' – ${jam(DateTime.parse(v['out_at']).toLocal())}'}${v['estimated'] == true ? ', perkiraan' : ''}',
+                  ),
+              ], empty: 'Belum ada kunjungan.'),
+            ],
+          ),
+          Panel(
+            title: 'Izin data pribadi',
+            children: [
+              for (final e in _consents.entries) _ConsentSwitch(e.key, e.value.$1, e.value.$2),
+              const Muted('Mencabut izin kondisi badan dan makan akan menghapus semua catatannya.'),
+            ],
+          ),
+          Panel(
+            title: 'Akun',
+            children: [
+              Line('${m['phone'] ?? ''}', '${m['email'] ?? 'Email belum diisi'}'),
+              if (s.store!.pending > 0)
+                Line(
+                  '${s.store!.pending} catatan belum terkirim',
+                  'Terkirim otomatis saat ada koneksi',
+                  trailing: TextButton(onPressed: s.syncNow, child: const Text('Kirim')),
+                ),
+              for (final d in s.store!.failed) Note('Satu catatan ditolak server: ${d.error}'),
+              if (s.store!.failed.isNotEmpty) BusyButton('Kirim ulang', s.retryFailed, outlined: true),
+              OutlinedButton(
+                onPressed: () => sheet(context, (_) => const PasswordForm()),
+                child: const Text('Ganti password'),
+              ),
+              BusyButton('Keluar', () async {
+                await s.syncNow();
+                final n = s.store?.unsaved ?? 0;
+                if (!context.mounted) return;
+                final ok = await confirm(
+                  context,
+                  'Keluar dari aplikasi?',
+                  n > 0 || s.active != null
+                      ? '${n > 0 ? '$n catatan belum tersimpan di server' : 'Latihan yang sedang berjalan belum disimpan'} dan akan hilang dari ponsel ini.'
+                      : 'Semua catatan sudah tersimpan di server.',
+                  yes: 'Keluar',
+                  danger: n > 0 || s.active != null,
+                );
+                if (ok) await s.logout();
+              }, outlined: true),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -151,7 +155,7 @@ class _ConsentSwitchState extends State<_ConsentSwitch> {
       final ok = await confirm(
         context,
         'Cabut izin?',
-        'Catatan kondisi, berat, dan ukuran badan Anda dihapus dari server dan ponsel. Ini tidak bisa dibatalkan.',
+        'Catatan kondisi, berat, ukuran badan, dan makan Anda dihapus dari server dan ponsel. Ini tidak bisa dibatalkan.',
         yes: 'Cabut dan hapus',
         danger: true,
       );

@@ -16,16 +16,19 @@ const KINDS = {
   routine: z.strictObject({ name, folder: text(20).default('Mandiri'), days, items: z.array(z.strictObject({ exercise, sets: int(1, 20), reps: int(1, 3600), rest })).min(1).max(40) }),
   exercise: z.strictObject({ name: exercise, equipment: z.enum(['Tanpa alat', ...EQUIPMENT]), muscle: z.enum(MUSCLES), pattern: z.enum(PATTERNS), startKg: num(0, 300).default(0) }),
   measure: z.strictObject({ on: z.iso.date(), weight: num(20, 350).optional(), waist: cm, hip: cm, chest: cm, arm: cm, thigh: cm, neck: cm }).refine(m => Object.keys(m).length > 1, 'Isi minimal satu ukuran.'),
+  food: z.strictObject({ on: z.iso.date(), meal: z.enum(['Sarapan', 'Siang', 'Malam', 'Camilan']), name: text(80), serving: text(40).optional(), qty: num(0.05, 50), kcal: num(0, 5000), protein: num(0, 500), carbs: num(0, 1000), fat: num(0, 500), source: z.enum(['daftar', 'scan', 'sendiri']) }),
+  water: z.strictObject({ on: z.iso.date(), glasses: int(0, 30) }),
   prefs: z.strictObject({
     goal: z.enum(['otot', 'kuat', 'kurus', 'sehat']).optional(), level: int(1, 3).optional(), heightCm: num(80, 250).optional(), injury: z.array(z.enum(['lutut', 'punggung', 'bahu'])).max(3).optional(),
     rir: z.boolean().optional(), autoRest: z.boolean().optional(), restCompound: rest, restIsolation: rest, favorites: z.array(exercise).max(200).optional(), hidden: z.array(exercise).max(200).optional(),
+    nutrition: z.strictObject({ kcal: int(800, 8000), protein: int(0, 500), carbs: int(0, 1200), fat: int(0, 400), manual: z.boolean().default(false) }).optional(),
     plan: z.strictObject({ startedOn: z.iso.date(), weeks: int(2, 16), progressive: z.boolean(), deload: z.boolean() }).optional(),
   }),
 };
 /** Pengaturan dikirim per field. Null berarti field itu dihapus, dan field yang tidak dikirim tidak berubah. */
 const PREFS_PATCH = z.strictObject(Object.fromEntries(Object.entries(KINDS.prefs.shape).map(([k, v]) => [k, v.nullable()])));
-/** Field pengaturan yang termasuk data kesehatan. Sama seperti `measure`, hanya disimpan setelah member mengizinkan. */
-const HEALTH_PREFS = ['heightCm', 'injury'];
+/** Data kesehatan, hanya disimpan setelah member mengizinkan dan dihapus saat izinnya dicabut. */
+const HEALTH_PREFS = ['heightCm', 'injury', 'nutrition'], HEALTH_KINDS = ['measure', 'food', 'water'];
 const change = z.strictObject({ kind: z.enum(Object.keys(KINDS)), id: z.uuid(), updatedAt: z.iso.datetime(), deleted: z.boolean().default(false), data: z.unknown().optional() });
 export const syncBody = z.strictObject({ since: int(0, Number.MAX_SAFE_INTEGER).default(0), changes: z.array(z.unknown()).max(100).default([]) });
 const PAGE = 500;
@@ -43,7 +46,7 @@ export async function sync(q, ctx, { since, changes }) {
     const d = c.data; let body = null;
     if (!d.deleted) {
       const p = (d.kind === 'prefs' ? PREFS_PATCH : KINDS[d.kind]).safeParse(d.data); if (!p.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid: ' + (p.error.issues[0].path.join('.') || p.error.issues[0].message) }); continue; }
-      body = p.data; if (!health && d.kind === 'measure') { rejected.push({ ...ref, error: 'no_consent', message: 'Izinkan pencatatan data kesehatan dulu di menu Privasi.' }); continue; }
+      body = p.data; if (!health && HEALTH_KINDS.includes(d.kind)) { rejected.push({ ...ref, error: 'no_consent', message: 'Izinkan pencatatan data kesehatan dulu di menu Privasi.' }); continue; }
     }
     const at = new Date(Math.min(Date.parse(d.updatedAt), +ctx.now));
     if (d.kind === 'prefs' && body) {
@@ -66,8 +69,8 @@ export async function sync(q, ctx, { since, changes }) {
 
 /** Dipanggil saat izin data kesehatan dicabut. Ponsel menerima tanda hapus saat sinkronisasi berikutnya. */
 export async function wipeHealth(q, memberId, now) {
-  await q.query("update training_doc set data = null, deleted = true, updated_at = $2, rev = nextval('training_rev') where member_id = $1 and kind = 'measure' and not deleted", [memberId, now]);
-  await q.query("update training_doc set data = data - 'heightCm' - 'injury', updated_at = $2, rev = nextval('training_rev') where member_id = $1 and kind = 'prefs' and data ?| array['heightCm','injury']", [memberId, now]);
+  await q.query("update training_doc set data = null, deleted = true, updated_at = $2, rev = nextval('training_rev') where member_id = $1 and kind = any($3) and not deleted", [memberId, now, HEALTH_KINDS]);
+  await q.query("update training_doc set data = data - $3::text[], updated_at = $2, rev = nextval('training_rev') where member_id = $1 and kind = 'prefs' and data ?| $3::text[]", [memberId, now, HEALTH_PREFS]);
 }
 export const equipment = (q, branches) => q.rows("select branch_id as \"branchId\", equipment, status from branch_equipment where status <> 'ada' and ($1::uuid[] is null or branch_id = any($1))", [branches]);
 export const equipmentBody = z.strictObject({ equipment: z.enum(EQUIPMENT), status: z.enum(['ada', 'perbaikan', 'tidak_ada']) });

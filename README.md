@@ -24,6 +24,10 @@ Buka http://127.0.0.1:3900, kode gym `contoh`, login `dewi.admin` atau `pemilik`
 2. Buat user aplikasi yang hanya anggota `gym_app`: `create role gym_login login password '...'; grant gym_app to gym_login;`
 3. Isi `.env` dari `.env.example`, lalu jalankan `node src/server.js`.
 
+## Nutrisi
+- `data/makanan.csv` hanya daftar contoh. Daftar lengkap dibaca dari file di `FOODS_FILE` dengan kolom yang sama.
+- Scan makanan aktif bila `AI_URL` dan `AI_MODEL` diisi. Layanannya harus memakai format chat completions dan bisa membaca gambar.
+
 ## Aplikasi Android
 Ada di folder `app/` (Flutter). Cara menjalankan, test, dan build ada di `app/README.md`.
 

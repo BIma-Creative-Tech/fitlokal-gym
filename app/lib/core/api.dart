@@ -27,6 +27,8 @@ class HttpApi extends Api {
 
   @override
   Future<dynamic> call(String method, String path, [Object? body]) async {
+    // Menilai foto jauh lebih lama daripada permintaan biasa.
+    final wait = Duration(seconds: path == '/my/food-scan' ? 60 : 15);
     final req = http.Request(method, Uri.parse('$base/v1$path'));
     if (token != null) req.headers['authorization'] = 'Bearer $token';
     if (body != null) {
@@ -35,8 +37,7 @@ class HttpApi extends Api {
     }
     final http.Response r;
     try {
-      r = await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds: 15)))
-          .timeout(const Duration(seconds: 15));
+      r = await http.Response.fromStream(await _client.send(req).timeout(wait)).timeout(wait);
     } on SocketException {
       throw ApiError('offline', 'Tidak ada koneksi internet.');
     } on TimeoutException {

@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/state.dart';
 import '../core/util.dart';
+import '../nutrition/logic.dart';
 import '../core/widgets.dart';
 import '../training/logic.dart';
 import 'logger.dart';
+import 'nutrition.dart';
 import 'profile.dart';
 import 'shell.dart';
 
@@ -84,6 +86,12 @@ class HomeScreen extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_right),
               ),
             ],
+          ),
+        if (s.prefs.target case final t?)
+          Panel(
+            title: 'Makan hari ini',
+            onTap: () => Shell.go(context, 3),
+            children: [MacroSummary(totalOf(s.entriesOn(now())), t.macro)],
           ),
         Panel(
           onTap: () => Shell.go(context, 1),

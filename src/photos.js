@@ -61,8 +61,8 @@ async function check(q, ctx, keys, { pass = false } = {}) {
 }
 
 const TRIES = 5;
-export async function setPin(q, ctx, keys, { pin }) { await check(q, ctx, keys); await savePin(q, ctx, pin, ctx.member.phone); return { ok: true }; }
-/** `phone` menjadi nomor pemulihan. Hanya dipanggil setelah sesinya terbukti boleh membuka foto. */
+export async function setPin(q, ctx, keys, { pin }) { const r = await check(q, ctx, keys); await savePin(q, ctx, pin, r?.recovery_phone ?? ctx.member.phone); return { ok: true }; }
+/** `phone` menjadi nomor pemulihan. Mengganti PIN tidak mengganti nomor itu, karena nomor member bisa diubah staf. Hanya dipanggil setelah sesinya terbukti boleh membuka foto. */
 export async function savePin(q, ctx, pin, phone) {
   const [y, m, d] = ctx.member.born.split('-');
   if (/^(.)\1+$/.test(pin) || '01234567890 09876543210'.includes(pin) || [d + m + y.slice(2), y.slice(2) + m + d, m + d + y.slice(2)].includes(pin)) throw new Reject(422, 'weak_pin', 'PIN ini mudah ditebak. Jangan pakai tanggal lahir atau angka berurutan.');
@@ -80,7 +80,9 @@ export const phoneProven = (q, memberId, phone) => q.query('update photo_pin set
 export async function unlock(q, ctx, keys, { pin }) {
   const r = await check(q, ctx, keys, { pass: true }); if (!r || !r.locked) return { ok: true };
   const used = r.tries_on === ctx.today ? r.tries : 0; if (used >= TRIES) throw new Reject(429, 'pin_limit', 'PIN salah 5 kali. Coba lagi besok.');
-  if (await checkPassword(pin, r.pin_hash)) { await unlockSession(q, ctx); await q.query('update photo_pin set tries = 0 where member_id = $1', [ctx.member.id]); return { ok: true }; }
+  if (await checkPassword(pin, r.pin_hash)) { await unlockSession(q, ctx); await q.query('update photo_pin set tries = 0 where member_id = $1', [ctx.member.id]);
+    // Nomor baru terbukti dengan kode dan PIN-nya benar, jadi nomor itu yang dipakai untuk pemulihan berikutnya.
+    await q.query('update photo_pin p set recovery_phone = s.phone, locked = false from session s where p.member_id = $1 and s.token_hash = $2 and s.phone = $3', [ctx.member.id, sha(ctx.token), ctx.member.phone]); return { ok: true }; }
   await q.query('update photo_pin set tries = $2, tries_on = $3 where member_id = $1', [ctx.member.id, used + 1, ctx.today]);
   return () => { throw new Reject(422, 'bad_pin', `PIN salah. Sisa ${TRIES - used - 1} percobaan hari ini.`); };
 }
@@ -93,7 +95,7 @@ export const passwordChanged = (q, ctx) => q.query('update photo_pin set locked 
 export const photoEpoch = async (q, memberId) => (await q.one("select coalesce(max(id), 0)::bigint as n from consent where member_id = $1 and kind = 'photo' and not granted", [memberId])).n;
 export async function listPhotos(q, ctx, keys) {
   const r = await check(q, ctx, keys);
-  return { epoch: await photoEpoch(q, ctx.member.id), pin: !!r, recovery: maskPhone(ctx.member.phone), limit: ctx.gym.rules.photoMax, photos: await q.rows('select id, taken_on as "on", pose from photo where member_id = $1 order by taken_on, created_at', [ctx.member.id]) };
+  return { epoch: await photoEpoch(q, ctx.member.id), pin: !!r, recovery: maskPhone(r?.recovery_phone ?? ctx.member.phone), limit: ctx.gym.rules.photoMax, photos: await q.rows('select id, taken_on as "on", pose from photo where member_id = $1 order by taken_on, created_at', [ctx.member.id]) };
 }
 export async function savePhoto(q, ctx, keys, id, { epoch, on, pose, image }) {
   const r = await check(q, ctx, keys), buf = Buffer.from(image, 'base64'); if (epoch !== await photoEpoch(q, ctx.member.id)) throw new Reject(409, 'photo_epoch', 'Izin foto sudah berubah. Muat ulang daftar foto.');

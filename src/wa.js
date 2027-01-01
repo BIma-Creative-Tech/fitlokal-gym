@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { Reject } from './util.js';
 
-/** `permanent` berarti percuma dicoba lagi. Nomor dan isi pesan tidak pernah ikut di pesan error. */
-export const sendError = (message, permanent = false) => Object.assign(new Error(message), { permanent });
+/** `permanent` berarti percuma dicoba lagi. `unsent` berarti pengirim pasti belum mengirimnya. Nomor dan isi pesan tidak pernah ikut di pesan error. */
+export const sendError = (message, permanent = false, unsent = permanent) => Object.assign(new Error(message), { permanent, unsent });
 const oneLine = s => String(s).replace(/\s+/g, ' ').trim().slice(0, 60);
 const post = async (url, token, body, timeoutMs) => {
   try { return await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(body) }); }
@@ -11,14 +11,15 @@ const post = async (url, token, body, timeoutMs) => {
 };
 
 /** Nomor WhatsApp biasa lewat service di folder wa/. */
-function gateway({ url, token, timeoutMs = 20_000 }) {
-  const send = async (to, kind, text) => {
-    const r = await post(url.replace(/\/+$/, '') + '/send', token, { to, kind, text }, timeoutMs); await r.body?.cancel(); if (r.ok) return;
-    throw r.status === 422 ? sendError('Nomor ini tidak terdaftar di WhatsApp.', true) : r.status === 410 ? sendError('Member meminta berhenti menerima pesan.', true) : sendError('Pengirim WhatsApp menjawab status ' + r.status + '.');
+function gateway({ url, token }) {
+  /** Service membuang pesan yang menunggu lebih lama dari `waitMs`, dan tidak mengirim `id` yang sama dua kali. */
+  const send = async (id, to, kind, text, waitMs = 15_000) => {
+    const r = await post(url.replace(/\/+$/, '') + '/send', token, { id, to, kind, text, waitMs }, waitMs + 30_000); await r.body?.cancel(); if (r.ok) return;
+    throw r.status === 422 ? sendError('Nomor ini tidak terdaftar di WhatsApp.', true) : r.status === 410 ? sendError('Member meminta berhenti menerima pesan.', true) : sendError('Pengirim WhatsApp menjawab status ' + r.status + '.', false, r.status !== 502);
   };
   return {
-    otp: (to, { code, gym, minutes }) => send(to, 'otp', `${code} adalah kode verifikasi ${oneLine(gym)}. Berlaku ${minutes} menit. Jangan berikan kode ini ke siapa pun, termasuk staf gym.`),
-    invite: (to, { name, gym }) => send(to, 'info', `Halo ${oneLine(name)}, membership Anda di ${oneLine(gym)} sudah aktif.\n\nUntuk login, buka aplikasi ${oneLine(gym)}, pilih "Login pertama atau lupa password", lalu masukkan nomor WhatsApp ini. Anda akan menerima kode untuk membuat password sendiri.\n\nStaf gym tidak pernah meminta kode atau password Anda. Balas STOP bila tidak ingin menerima pemberitahuan.`),
+    otp: (to, { id, code, gym, minutes, waitMs }) => send(id, to, 'otp', `${code} adalah kode verifikasi ${oneLine(gym)}. Berlaku ${minutes} menit. Jangan berikan kode ini ke siapa pun, termasuk staf gym.`, waitMs),
+    invite: (to, { id, name, gym }) => send(id, to, 'info', `Halo ${oneLine(name)}, membership Anda di ${oneLine(gym)} sudah aktif.\n\nUntuk login, buka aplikasi ${oneLine(gym)}, pilih "Login pertama atau lupa password", lalu masukkan nomor WhatsApp ini. Anda akan menerima kode untuk membuat password sendiri.\n\nStaf gym tidak pernah meminta kode atau password Anda. Balas STOP bila tidak ingin menerima pemberitahuan.`),
   };
 }
 /** WhatsApp resmi dari Meta. Kode verifikasi wajib memakai template kategori authentication, dan kodenya ditulis dua kali: di isi dan di tombol salin. */
@@ -26,7 +27,7 @@ function cloud({ phoneNumberId, token, version = 'v27.0', language = 'id', templ
   const text = t => ({ type: 'text', text: t }), send = async (to, name, components) => {
     const r = await post(`${base}/${version}/${phoneNumberId}/messages`, token, { messaging_product: 'whatsapp', recipient_type: 'individual', to: to.replace('+', ''), type: 'template', template: { name, language: { code: language }, components } }, timeoutMs);
     if (r.ok) { await r.body?.cancel(); return; } const code = (await r.json().catch(() => null))?.error?.code;
-    throw sendError(`Meta menolak pesan, status ${r.status}${Number.isInteger(code) ? ', kode ' + code : ''}.`);
+    throw sendError(`Meta menolak pesan, status ${r.status}${Number.isInteger(code) ? ', kode ' + code : ''}.`, false, r.status < 500);
   };
   return {
     otp: (to, { code }) => send(to, templates.otp, [{ type: 'body', parameters: [text(code)] }, { type: 'button', sub_type: 'url', index: '0', parameters: [text(code)] }]),
@@ -54,15 +55,16 @@ export async function inviteAgain(q, ctx, m) {
   const l = await lastMessage(q, m.id); if (l && l.status !== 'failed' && ctx.now - l.at < 10 * 6e4) throw new Reject(429, 'just_sent', 'Petunjuk login baru saja dikirim. Tunggu 10 menit sebelum mengirim lagi.');
   await queueInvite(q, ctx, m); return { ok: true };
 }
-/** Mengirim antrean satu gym, satu per satu. Jadwal coba lagi disimpan sebelum mengirim, jadi proses yang mati di tengah jalan tidak mengulang terus. */
-export async function sendQueue(db, gym, sender, clock, max = 20) {
+/** Mengirim antrean satu gym, satu per satu. Pesan yang pasti belum terkirim dicoba lagi sampai 24 jam, sedangkan yang tidak jelas nasibnya paling banyak 5 kali. Jadwal coba lagi disimpan sebelum mengirim, jadi proses yang mati di tengah jalan tidak mengulang terus. */
+export async function sendQueue(db, gym, sender, clock, stop = () => false, max = 20) {
   let sent = 0;
-  for (let i = 0; i < max; i++) {
+  for (let i = 0; i < max && !stop(); i++) {
     const now = clock(), x = await db.gym(gym.id, q => q.one(`update wa_message w set attempts = attempts + 1, next_at = $1::timestamptz + make_interval(mins => ($2::int[])[least(w.attempts + 1, 4)]) from member m
       where w.id = (select id from wa_message where status = 'queued' and next_at <= $1 order by next_at, id limit 1 for update skip locked) and m.id = w.member_id returning w.id, w.phone, w.attempts, w.created_at, m.name`, [now, WAIT]));
     if (!x) break; let e = null;
-    try { if (now - x.created_at > DAY) throw sendError('Tidak terkirim dalam 24 jam.', true); await sender.invite(x.phone, { name: x.name, gym: gym.name }); sent++; } catch (y) { e = y; }
-    await db.gym(gym.id, q => e ? q.query("update wa_message set status = case when $2 then 'failed' else status end, error = $3 where id = $1", [x.id, !!e.permanent || x.attempts > WAIT.length, e.message]) : q.query("update wa_message set status = 'sent', sent_at = $2, error = null where id = $1", [x.id, clock()]));
+    try { if (now - x.created_at > DAY) throw sendError('Tidak terkirim dalam 24 jam.', true); await sender.invite(x.phone, { id: `petunjuk-${gym.id}-${x.id}`, name: x.name, gym: gym.name }); sent++; } catch (y) { e = y; }
+    await db.gym(gym.id, q => e && !e.permanent && e.unsent ? q.query("update wa_message set attempts = attempts - 1, next_at = $2::timestamptz + interval '10 minutes', error = $3 where id = $1", [x.id, clock(), e.message])
+      : e ? q.query("update wa_message set status = case when $2 then 'failed' else status end, error = $3 where id = $1", [x.id, !!e.permanent || x.attempts > WAIT.length, e.message]) : q.query("update wa_message set status = 'sent', sent_at = $2, error = null where id = $1", [x.id, clock()]));
   }
   return sent;
 }

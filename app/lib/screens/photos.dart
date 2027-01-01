@@ -327,6 +327,15 @@ class PinRecovery extends StatefulWidget {
 class _PinRecoveryState extends State<PinRecovery> {
   final _code = TextEditingController();
   (String, String)? _sent;
+
+  /// Tiket lama tetap dipakai bila kiriman ulang ditolak.
+  Future<void> _ask() async {
+    final r = await widget.store.askCode();
+    if (!mounted) return;
+    setState(() => _sent = r);
+    toast(context, 'Kode dikirim ke ${r.$2}.');
+  }
+
   @override
   void dispose() {
     _code.dispose();
@@ -337,12 +346,9 @@ class _PinRecoveryState extends State<PinRecovery> {
   Widget build(BuildContext context) {
     final sent = _sent;
     if (sent == null) {
-      return BusyButton('Lupa PIN, kirim kode ke WhatsApp', () async {
-        final r = await widget.store.askCode();
-        if (mounted) setState(() => _sent = r);
-      }, outlined: true);
+      return BusyButton('Lupa PIN, kirim kode ke WhatsApp', _ask, outlined: true);
     }
-    return PinForm(
+    final form = PinForm(
       'Buat PIN baru',
       'Kode dikirim ke ${sent.$2}, nomor yang tercatat saat PIN dibuat. Bila nomor itu sudah tidak Anda pakai, foto hanya bisa dihapus dengan mencabut izin foto di Profil.',
       'Simpan PIN baru',
@@ -358,6 +364,11 @@ class _PinRecoveryState extends State<PinRecovery> {
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         decoration: const InputDecoration(labelText: 'Kode dari WhatsApp'),
       ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [form, BusyButton('Kirim ulang kode', _ask, outlined: true)],
     );
   }
 }

@@ -333,12 +333,12 @@ class DemoApi extends Api {
       case 'POST /login':
         return {'token': 'demo', 'role': 'member'};
       case 'POST /login/code':
-        return {'ticket': 'contoh', 'minutes': 10};
+        return {'minutes': 10};
       case 'POST /login/code/confirm':
         if (b['code'] != '123456') throw ApiError('bad_code', 'Kode salah. Di versi contoh, kodenya 123456.', 422);
         return {'token': 'demo', 'role': 'member', 'username': 'rani.puspita'};
       case 'POST /my/photo-code':
-        return {'ticket': 'contoh', 'to': '+6281••••001'};
+        return {'to': '+6281••••001'};
       case 'POST /my/photo-code/confirm':
         return {'ok': true};
       case 'GET /me':

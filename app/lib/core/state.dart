@@ -314,18 +314,28 @@ class AppState extends ChangeNotifier {
     await _signIn(r);
   }
 
+  /// Tiket kode per nomor. Dibuat di ponsel dan disimpan sebelum dikirim, jadi jawaban yang hilang atau
+  /// kiriman ulang yang ditolak server tidak membuat kode yang sudah diterima member menjadi tidak berlaku.
+  final _tickets = <String, List<String>>{};
+  List<String> _ticketsOf(String gym, String phone) =>
+      _tickets['${gym.trim().toLowerCase()}|${phone.replaceAll(RegExp(r'\D'), '')}'] ??= [];
+
   /// Kode dikirim ke WhatsApp. Jawabannya sama untuk nomor yang tidak terdaftar.
-  Future<String> requestCode(String gym, String phone) async =>
-      (await api.call('POST', '/login/code', {'gym': gym.trim().toLowerCase(), 'phone': phone.trim()}))['ticket'];
+  Future<void> requestCode(String gym, String phone) async {
+    final l = _ticketsOf(gym, phone)..insert(0, uuid());
+    if (l.length > 5) l.removeLast();
+    await api.call('POST', '/login/code', {'gym': gym.trim().toLowerCase(), 'phone': phone.trim(), 'ticket': l.first});
+  }
 
   /// Membuat password baru dengan kode, lalu langsung masuk. Mengembalikan username.
-  Future<String> loginWithCode(String gym, String ticket, String code, String password) async {
+  Future<String> loginWithCode(String gym, String phone, String code, String password) async {
     final r = await api.call('POST', '/login/code/confirm', {
       'gym': gym.trim().toLowerCase(),
-      'ticket': ticket,
+      'tickets': _ticketsOf(gym, phone),
       'code': code,
       'next': password,
     });
+    _tickets.clear();
     await _signIn(r);
     return r['username'];
   }

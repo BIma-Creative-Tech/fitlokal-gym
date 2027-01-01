@@ -89,23 +89,26 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
     if (req.headers['x-requested-with'] !== 'gym') return r;
     rep.header('set-cookie', `${auth.COOKIE}=${r.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${cookieSecure ? '; Secure' : ''}`); const { token, ...web } = r; return web;
   });
-  /** Dikirim setelah transaksi selesai. Kode tidak pernah masuk log atau antrean. */
-  const sendCode = (gym, { phone, code }) => senders.get(gym.slug).otp(phone, { code, gym: gym.name, minutes: otp.otpMinutes });
+  /** Dikirim setelah transaksi selesai. Kode tidak pernah masuk log atau antrean. `waitMs` adalah waktu tunggu paling lama di antrean pengirim. */
+  const sendCode = async (gym, { id, phone, code }, waitMs) => {
+    try { await senders.get(gym.slug).otp(phone, { id, code, gym: gym.name, minutes: otp.otpMinutes, waitMs }); }
+    catch (e) { app.log.error('kode gagal dikirim: ' + e.message); if (e.unsent) await db.gym(gym.id, q => otp.dropCode(q, id)); throw new Reject(502, 'wa_failed', 'Kode gagal dikirim. Coba lagi sebentar.'); }
+  };
   const ipLimit = { config: { rateLimit: { keyGenerator: byIp, max: limits.login, timeWindow: '1 minute' } } }, code6 = z.string().regex(/^[0-9]{6}$/, 'Kode harus 6 angka.');
   const waGym = async slug => { const gym = await db.findGym(slug); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.'); if (!senders.has(gym.slug)) throw new Reject(503, 'wa_off', 'Kode lewat WhatsApp belum aktif di gym ini. Minta login ke admin.'); return gym; };
   app.post('/v1/login/code', ipLimit, async req => {
-    const b = parse(z.strictObject({ gym: text(40), phone: text(20, 8) }), req.body), gym = await waGym(b.gym);
-    const { ticket, send } = await db.gym(gym.id, async q => otp.requestLogin(q, await ctxOf(q, gym.id, null), qrSecret, b.phone));
-    if (send) sendCode(gym, send).catch(e => req.log.error('kode login gagal dikirim: ' + e.message)); // tidak ditunggu, supaya lamanya jawaban tidak membocorkan nomor yang terdaftar
-    return { ticket, minutes: otp.otpMinutes };
+    const { gym: slug, ...b } = parse(z.strictObject({ gym: text(40), phone: text(20, 8), ticket: id }), req.body), gym = await waGym(slug);
+    const send = await db.gym(gym.id, async q => otp.requestLogin(q, await ctxOf(q, gym.id, null), qrSecret, { ...b, ip: req.ip }));
+    if (send) sendCode(gym, send, 120_000).catch(e => { if (!(e instanceof Reject)) req.log.error(e); }); // tidak ditunggu, supaya lamanya jawaban tidak membocorkan nomor yang terdaftar
+    return { minutes: otp.otpMinutes };
   });
   app.post('/v1/login/code/confirm', ipLimit, async req => {
-    const { gym: slug, ...b } = parse(z.strictObject({ gym: text(40), ticket: id, code: code6, next: S.password.shape.next }), req.body), gym = await waGym(slug);
+    const { gym: slug, ...b } = parse(z.strictObject({ gym: text(40), tickets: z.array(id).min(1).max(5), code: code6, next: S.password.shape.next }), req.body), gym = await waGym(slug);
     const r = await db.gym(gym.id, async q => otp.confirmLogin(q, await ctxOf(q, gym.id, null), qrSecret, b)); if (!r) throw otp.badCode(); const { maxAge, ...out } = r; return out;
   });
-  on('POST', '/my/photo-code', ME, async ({ q, ctx }) => {
-    if (!ctx.wa) throw new Reject(503, 'wa_off', 'Kode lewat WhatsApp belum aktif di gym ini.'); const { send, ...r } = await otp.requestPhoto(q, ctx, photoKeys, qrSecret);
-    return async () => { await sendCode(ctx.gym, send).catch(e => { app.log.error('kode foto gagal dikirim: ' + e.message); throw new Reject(502, 'wa_failed', 'Kode gagal dikirim. Coba lagi sebentar.'); }); return r; };
+  on('POST', '/my/photo-code', ME, async ({ q, ctx, req }) => {
+    if (!ctx.wa) throw new Reject(503, 'wa_off', 'Kode lewat WhatsApp belum aktif di gym ini.'); const { send, ...r } = await otp.requestPhoto(q, ctx, photoKeys, qrSecret, { ...parse(z.strictObject({ ticket: id }), req.body), ip: req.ip });
+    return async () => { await sendCode(ctx.gym, send, 15_000); return r; };
   });
   on('POST', '/my/photo-code/confirm', ME, ({ q, ctx, req }) => otp.confirmPhoto(q, ctx, photoKeys, qrSecret, parse(z.strictObject({ ticket: id, code: code6, pin: photo.pinBody.shape.pin }), req.body)));
   on('POST', '/members/:id/invite', STAFF, async ({ q, ctx, req }) => {

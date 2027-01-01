@@ -29,7 +29,7 @@ Buka http://127.0.0.1:3900, kode gym `contoh`, login `dewi.admin` atau `pemilik`
 - Scan makanan aktif bila `AI_URL` dan `AI_MODEL` diisi. Layanannya harus memakai format chat completions dan bisa membaca gambar.
 
 ## WhatsApp
-Dipakai untuk petunjuk login setelah pembayaran pertama, kode login pertama atau lupa password, dan kode pemulihan PIN foto. Password tidak pernah dikirim lewat chat. Kode hanya disimpan sebagai HMAC, berlaku 10 menit, 5 percobaan, dan paling banyak 5 kode per member dalam 24 jam.
+Dipakai untuk petunjuk login setelah pembayaran pertama, kode login pertama atau lupa password, dan kode pemulihan PIN foto. Password tidak pernah dikirim lewat chat. Kode hanya disimpan sebagai HMAC, berlaku 10 menit, dan 5 percobaan. Dalam 24 jam, satu member paling banyak menerima 10 kode login (4 dari jaringan yang sama) dan 5 kode pemulihan PIN.
 
 `WA_FILE` menunjuk file JSON, satu pengirim per gym. File ini berisi token, jadi simpan sebagai secret:
 ```
@@ -49,7 +49,7 @@ Menyalakan `wa/`: isi `WA_NUMBER`, `WA_KEY` (`openssl rand -base64 32`), dan `WA
 - Simpan `PHOTO_KEY` di secret manager, terpisah dari backup database. Backup database tanpa kunci ini tidak bisa membuka foto, dan kunci yang hilang berarti fotonya hilang.
 - Enkripsi ini tidak melindungi dari orang yang menguasai server sekaligus kuncinya.
 - Ganti kunci: isi `PHOTO_KEY=baru,lama`, restart semua server aplikasi, lalu jalankan `node scripts/rotate-photo-key.js`. Buang kunci lama hanya setelah script itu melaporkan 0 gagal. Backup database lama tetap memerlukan kunci lama.
-- Member membuat PIN foto. Bila staf membuat ulang password member, fotonya terkunci sampai PIN dimasukkan, paling banyak 5 percobaan sehari. Mencabut izin tidak membuka kunci itu. PIN yang lupa dipulihkan dengan kode WhatsApp ke nomor yang tercatat saat PIN dibuat, bukan ke nomor yang diganti staf setelahnya.
+- Member membuat PIN foto. Bila staf membuat ulang password member, fotonya terkunci sampai PIN dimasukkan, paling banyak 5 percobaan sehari. Mencabut izin tidak membuka kunci itu. PIN yang lupa dipulihkan dengan kode WhatsApp ke nomor yang tercatat saat PIN dibuat, bukan ke nomor yang diganti staf setelahnya. Nomor baru dipakai untuk pemulihan setelah member masuk dengan kode ke nomor itu lalu memasukkan PIN.
 
 ## Aplikasi Android
 Ada di folder `app/` (Flutter). Cara menjalankan, test, dan build ada di `app/README.md`.

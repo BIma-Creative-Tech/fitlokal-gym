@@ -24,8 +24,8 @@ class _CodeScreenState extends State<CodeScreen> {
     text: RegExp(r'^[+0-9][0-9 -]{7,}$').hasMatch(widget.phone) ? widget.phone : '',
   );
   final _code = TextEditingController(), _pass = TextEditingController();
-  String? _ticket, _error;
-  bool _show = false;
+  String? _error;
+  bool _sent = false, _show = false;
   int _wait = 0;
   Timer? _timer;
 
@@ -51,11 +51,11 @@ class _CodeScreenState extends State<CodeScreen> {
     if (_gym.text.trim().isEmpty || _phone.text.replaceAll(RegExp(r'\D'), '').length < 8) {
       throw ApiError('invalid', 'Isi nomor WhatsApp yang terdaftar di gym.');
     }
-    final t = await _s.requestCode(_gym.text, _phone.text);
+    await _s.requestCode(_gym.text, _phone.text);
     if (!mounted) return;
     _code.clear();
     setState(() {
-      _ticket = t;
+      _sent = true;
       _wait = 60;
     });
     _timer?.cancel();
@@ -69,7 +69,7 @@ class _CodeScreenState extends State<CodeScreen> {
     if (_code.text.length != 6) throw ApiError('invalid', 'Kode terdiri dari 6 angka.');
     if (_pass.text.length < 10) throw ApiError('invalid', 'Password minimal 10 karakter.');
     final nav = Navigator.of(context), bar = ScaffoldMessenger.of(context);
-    final name = await _s.loginWithCode(_gym.text, _ticket!, _code.text, _pass.text);
+    final name = await _s.loginWithCode(_gym.text, _phone.text, _code.text, _pass.text);
     TextInput.finishAutofillContext();
     if (nav.mounted) nav.popUntil((r) => r.isFirst);
     bar.showSnackBar(SnackBar(content: Text('Password tersimpan. Username Anda $name.')));
@@ -77,7 +77,7 @@ class _CodeScreenState extends State<CodeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final sent = _ticket != null;
+    final sent = _sent;
     return Scaffold(
       appBar: AppBar(title: const Text('Buat password')),
       body: AutofillGroup(
@@ -134,9 +134,9 @@ class _CodeScreenState extends State<CodeScreen> {
                 _wait > 0 ? null : _send,
                 outlined: true,
               ),
-              TextButton(onPressed: () => setState(() => _ticket = null), child: const Text('Ganti nomor')),
+              TextButton(onPressed: () => setState(() => _sent = false), child: const Text('Ganti nomor')),
               const Muted(
-                'Kode berlaku 10 menit, paling banyak 5 kode dalam 24 jam. Jangan berikan kode ini ke siapa pun, termasuk staf gym. Bila kode tidak masuk, hubungi admin.',
+                'Kode berlaku 10 menit, dan jumlahnya dibatasi setiap hari. Jangan berikan kode ini ke siapa pun, termasuk staf gym. Bila kode tidak masuk, hubungi admin.',
               ),
             ],
           ],

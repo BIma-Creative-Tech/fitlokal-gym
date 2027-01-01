@@ -518,6 +518,7 @@ void main() {
     await t.pump(const Duration(seconds: 60));
     await show(t, find.text('Kirim ulang kode'));
     await save('123456', 'password-baru-uji');
+    expect((api.sent['POST /login/code/confirm'] as Map)['tickets'], [(api.sent['POST /login/code'] as Map)['ticket']]);
     expect(s.phase, Phase.ready);
     expect(find.textContaining('rani.puspita'), findsOneWidget);
     expect(find.text('Buat password'), findsNothing);

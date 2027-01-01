@@ -1,7 +1,7 @@
 -- Kode verifikasi lewat WhatsApp. Kodenya hanya disimpan sebagai HMAC, dan nomor tujuan dicatat saat kode dibuat.
 create table otp (
   gym_id uuid not null, id uuid not null, member_id uuid not null, purpose text not null check (purpose in ('login', 'photo')),
-  phone text not null, code_mac text not null, tries int not null default 0, created_at timestamptz not null, expires_at timestamptz not null, used_at timestamptz,
+  phone text not null, origin text not null, code_mac text not null, tries int not null default 0, created_at timestamptz not null, expires_at timestamptz not null, used_at timestamptz,
   primary key (gym_id, id), foreign key (gym_id, member_id) references member on delete cascade
 );
 create index on otp (gym_id, member_id, created_at);
@@ -17,6 +17,8 @@ create index on wa_message (gym_id, next_at) where status = 'queued';
 create index on wa_message (gym_id, member_id, id desc);
 -- Nomor untuk memulihkan PIN foto, dicatat saat member membuat PIN. Nomor yang diganti staf setelahnya tidak ikut berlaku.
 alter table photo_pin add column recovery_phone text;
+-- Nomor yang sudah dibuktikan dengan kode di sesi ini. Dengan PIN yang benar, nomor ini boleh menjadi nomor pemulihan yang baru.
+alter table session add column phone text;
 alter table notice drop constraint notice_kind_check, add constraint notice_kind_check check (kind in ('invoice', 'payment', 'refund', 'reward', 'account'));
 
 do $$ declare t text; begin

@@ -213,8 +213,8 @@ class PhotoStore extends ChangeNotifier {
 
   /// Lupa PIN. Kode dikirim ke nomor yang tercatat saat PIN dibuat. Mengembalikan tiket dan nomor yang disamarkan.
   Future<(String, String)> askCode() async {
-    final r = await api.call('POST', '/my/photo-code');
-    return (r['ticket'] as String, r['to'] as String);
+    final ticket = uuid(), r = await api.call('POST', '/my/photo-code', {'ticket': ticket});
+    return (ticket, r['to'] as String);
   }
 
   Future<void> recover(String ticket, String code, String pin) async {

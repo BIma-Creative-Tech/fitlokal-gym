@@ -28,7 +28,7 @@ class HttpApi extends Api {
   @override
   Future<dynamic> call(String method, String path, [Object? body]) async {
     // Mengirim dan menilai foto jauh lebih lama daripada permintaan biasa.
-    final wait = Duration(seconds: path == '/my/food-scan' || path.startsWith('/my/photos') ? 60 : 15);
+    final wait = Duration(seconds: path == '/my/food-scan' || path.startsWith('/my/photo') ? 60 : 15);
     final req = http.Request(method, Uri.parse('$base/v1$path'));
     if (token != null) req.headers['authorization'] = 'Bearer $token';
     if (body != null) {

@@ -7,9 +7,9 @@ export const COOKIE = 'gym_session';
 
 const SALAH = 'Username atau password salah. Setelah 5 kali salah, tunggu 15 menit.';
 
-export async function openSession(q, gymId, a, now) {
+export async function openSession(q, gymId, a, now, phone = null) {
   const token = `${gymId}.${randomBytes(32).toString('base64url')}`, exp = new Date(+now + TTL[a.role]);
-  await q.query('insert into session (gym_id, token_hash, account_id, expires_at, created_at) values ($1,$2,$3,$4,$5)', [gymId, sha(token), a.id, exp, now]);
+  await q.query('insert into session (gym_id, token_hash, account_id, expires_at, created_at, phone) values ($1,$2,$3,$4,$5,$6)', [gymId, sha(token), a.id, exp, now, phone]);
   return { token, expiresAt: exp, role: a.role, name: a.name, mustChange: a.must_change, maxAge: TTL[a.role] / 1000 };
 }
 

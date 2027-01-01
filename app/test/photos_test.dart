@@ -19,7 +19,7 @@ class PhotoApi extends Api {
   Future<dynamic> call(String method, String path, [Object? body]) async {
     if (offline) throw ApiError('offline', 'Tidak ada koneksi internet.');
     await before?.call(method);
-    if (path == '/my/photo-code') return {'ticket': 'x', 'to': '+6281••••001'};
+    if (path == '/my/photo-code') return {'to': '+6281••••001'};
     if (path == '/my/photo-unlock' || path == '/my/photo-code/confirm') {
       locked = false;
       return {'ok': true};

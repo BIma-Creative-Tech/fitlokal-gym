@@ -1,4 +1,5 @@
 import { Reject, daysBetween } from './util.js';
+import { cancelReferral, rewardReferral } from './rewards.js';
 export const audit = (q, ctx, action, entity, id, detail = {}) => q.query('insert into audit_log (gym_id, actor_id, action, entity, entity_id, detail, at) values ($1,$2,$3,$4,$5,$6,$7)', [ctx.gym.id, ctx.actorId, action, entity, id, detail, ctx.now]);
 const emit = (q, ctx, key, topic, payload) => q.query('insert into outbox (gym_id, event_key, topic, payload, created_at) values ($1,$2,$3,$4,$5) on conflict do nothing', [ctx.gym.id, key, topic, payload, ctx.now]);
 export const nextNumber = async (q, gymId, key) => (await q.one('insert into counter (gym_id, key, n) values ($1,$2,1) on conflict (gym_id, key) do update set n = counter.n + 1 returning n', [gymId, key])).n;
@@ -60,6 +61,7 @@ async function settle(q, ctx, inv) {
   } else exp = (await q.one('select $1::date + $2::int - 1 as d', [ctx.today, s.validDays])).d;
   for (const [k, n] of [['pt', s.pt * inv.qty], ['class', s.class * inv.qty], ['free', first ? s.free : 0]]) if (n) await q.query('insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, expires_on, at) values ($1,$2,$3,$4,$5,$6,$7,$8)', [ctx.gym.id, inv.member_id, inv.id, k, n, 'purchase', exp, ctx.now]);
   const r = await q.one("update invoice set status = 'paid', paid_at = $2 where id = $1 returning *", [inv.id, ctx.now]);
+  await rewardReferral(q, ctx, r);
   await emit(q, ctx, `invoice.paid:${inv.id}`, 'invoice.paid', { invoiceId: inv.id, number: inv.number, branchId: inv.branch_id, memberId: inv.member_id, kind: inv.kind, gross: inv.gross, credit: inv.credit, amount: inv.amount, on: ctx.today });
   return r;
 }
@@ -134,5 +136,6 @@ async function cancelPaid(q, ctx, inv) {
     await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, cause_id, expires_on, at) select gym_id, member_id, invoice_id, kind, -delta, 'upgrade_refund', cause_id, expires_on, $2 from quota_entry where cause_id = $1 and reason = 'upgrade'", [inv.id, ctx.now]);
   }
   await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, expires_on, at) select gym_id, member_id, invoice_id, kind, -sum(delta), 'refund', max(expires_on), $2 from quota_entry where invoice_id = $1 group by gym_id, member_id, invoice_id, kind having sum(delta) <> 0", [inv.id, ctx.now]);
+  await cancelReferral(q, ctx, inv.id);
   await q.query("update invoice set status = 'refunded' where id = $1", [inv.id]);
 }

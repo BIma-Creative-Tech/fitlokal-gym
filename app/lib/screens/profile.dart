@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
 import 'account.dart';
+import 'rewards.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -49,6 +50,13 @@ class ProfileScreen extends StatelessWidget {
               ),
             ],
           ),
+          if (s.rewards case final r?)
+            Panel(
+              onTap: () => openRewards(context),
+              children: [
+                Line('Reward dan ajak teman', '${ang(r['points'])} poin', trailing: const Icon(Icons.chevron_right)),
+              ],
+            ),
           Panel(
             title: 'Membership',
             children: [

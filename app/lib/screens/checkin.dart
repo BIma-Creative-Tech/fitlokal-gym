@@ -9,6 +9,7 @@ import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
+import 'rewards.dart';
 
 class CheckinScreen extends StatefulWidget {
   const CheckinScreen({super.key});
@@ -74,6 +75,8 @@ class _CheckinScreenState extends State<CheckinScreen> {
             color: context.tone.goodBg,
             children: [
               Line('Sudah check-in di ${v['branch']}', 'Masuk pukul ${jam(DateTime.parse(v['in_at']).toLocal())}'),
+              if (s.rewards case final r?)
+                Muted('${streakHint(r['streak'], r['rules'])} Saldo ${ang(r['points'])} poin.'),
             ],
           ),
         Panel(

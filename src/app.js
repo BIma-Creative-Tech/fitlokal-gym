@@ -8,12 +8,13 @@ import * as bill from './billing.js';
 import * as mem from './members.js';
 import { scan } from './visits.js';
 import * as train from './training.js';
+import * as reward from './rewards.js';
 import { calibrate, loadFoods } from './foods.js';
 import { giveBackScan, mimeOf, takeScan } from './vision.js';
 
-const id = z.uuid(), text = (n, min = 1) => z.string().trim().min(min).max(n).refine(storable, 'Ada karakter yang tidak didukung.'), day = z.iso.date(), money = z.number().int().min(0).max(1e10);
+const id = z.uuid(), text = (n, min = 1) => z.string().trim().min(min).max(n).refine(storable, 'Ada karakter yang tidak didukung.'), day = z.iso.date(), money = z.number().int().min(0).max(1e10), pts = z.number().int().min(0).max(1e5);
 const consents = z.strictObject(Object.fromEntries(mem.CONSENTS.map(k => [k, z.boolean().optional()])));
-const person = { name: text(80, 2), phone: text(20, 8), email: z.email().max(120).optional(), branchId: id, consents: consents.default({}) };
+const person = { name: text(80, 2), phone: text(20, 8), email: z.email().max(120).optional(), branchId: id, consents: consents.default({}), referralCode: text(20).optional() };
 const S = {
   login: z.strictObject({ gym: text(40), username: text(60), password: z.string().min(1).max(200) }),
   password: z.strictObject({ current: z.string().min(1).max(200), next: z.string().min(10, 'Password minimal 10 karakter.').max(200) }),
@@ -32,13 +33,13 @@ const S = {
   decide: z.strictObject({ approve: z.boolean(), note: text(300).optional() }).refine(d => d.approve || d.note, 'Isi alasan penolakan.'),
   scan: z.strictObject({ branchId: id, token: text(120).optional(), memberId: id.optional() }).refine(s => !s.token !== !s.memberId, 'Kirim kode QR atau member.'),
   cond: z.strictObject({ phase: z.enum(['in', 'out']), energy: z.number().int().min(1).max(5).optional(), sleepHours: z.number().min(0).max(24).optional(), pain: text(100).optional(), weightKg: z.number().min(20).max(350).optional() }),
-  rules: z.strictObject({ cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6) }).partial(),
+  rules: z.strictObject({ cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6), pointVisit: pts, streakDays: z.number().int().min(1).max(7), streakWeeks: z.number().int().min(1).max(52), pointStreak: pts, pointReferral: pts, pointDays: z.number().int().min(30).max(1095) }).partial(),
   photo: z.strictObject({ image: z.base64().min(100).max(950_000, 'Foto terlalu besar.') }),
   consents,
 };
 const parse = (s, v) => { const r = s.safeParse(v ?? {}); if (!r.success) { const i = r.error.issues[0]; throw new Reject(400, 'invalid', /^(Invalid|Too|Unrecognized)/.test(i.message) ? `Isian ${i.path.join('.') || 'data'} tidak valid.` : i.message, { field: i.path.join('.') }); } return r.data; };
 /** Aturan yang ditambahkan setelah gym dibuat. Nilai di database menang. */
-const RULES = { scanPerDay: 10, scanPerMonth: 3000 };
+const RULES = { scanPerDay: 10, scanPerMonth: 3000, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365 };
 const WEB = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
 export async function buildApp({ db, qrSecret, now = () => new Date(), vision = null, foods = loadFoods(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300, token: 1500 } }) {
@@ -111,7 +112,8 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
     for (const d of ok) await mem.createMember(q, ctx, { ...d, consents: { privacy: false } }); return { imported: ok.length, valid: ok.length, errors };
   });
   const view = async (q, ctx, m) => ({ member: m, membership: await bill.activeUntil(q, m.id, ctx.today), quota: await bill.quotas(q, m.id, ctx.today), invoices: await invoices(q, m.id), visits: await q.rows(`select v.id, v.in_at, v.out_at, v.estimated, v.manual, b.name as branch${ctx.member ? ', v.condition' : ''} from visit v join branch b on b.id = v.branch_id where member_id = $1 order by in_at desc limit 30`, [m.id]) });
-  on('GET', '/members/:id', STAFF, async ({ q, ctx, req }) => view(q, ctx, await memberFor(q, ctx, req.params.id)));
+  on('GET', '/members/:id', STAFF, async ({ q, ctx, req }) => { const m = await memberFor(q, ctx, req.params.id); return { ...await view(q, ctx, m), rewards: await reward.forStaff(q, ctx, m) }; });
+  on('POST', '/members/:id/referral', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return reward.setReferral(q, ctx, req.params.id, parse(z.strictObject({ code: text(20) }), req.body).code); });
   on('PATCH', '/members/:id', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return mem.updateMember(q, ctx, req.params.id, parse(S.memberEdit, req.body)); });
   on('GET', '/staff', ['owner'], ({ q }) => q.rows("select a.id, a.username, a.name, a.role, a.active, array(select b.name from account_branch x join branch b on b.id = x.branch_id where x.account_id = a.id order by b.name) as branches from account a where a.role in ('admin','trainer') order by a.name"));
   on('POST', '/staff', ['owner'], ({ q, ctx, req }) => mem.createStaff(q, ctx, parse(S.staff, req.body)));
@@ -163,7 +165,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
 
   // --- aplikasi member
-  on('GET', '/my', ME, async ({ q, ctx }) => view(q, ctx, ctx.member));
+  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member) }));
   on('GET', '/my/qr', ME, ({ ctx }) => qrToken(qrSecret, ctx.gym.id, ctx.member.id, +ctx.now));
   on('POST', '/my/invoices', ME, ({ q, ctx, req }) => bill.createInvoice(q, ctx, { memberId: ctx.member.id, ...parse(S.invoice, req.body) }));
   on('GET', '/my/consents', ME, async ({ q, ctx }) => Object.fromEntries((await q.rows('select distinct on (kind) kind, granted from consent where member_id = $1 order by kind, id desc', [ctx.member.id])).map(x => [x.kind, x.granted])));

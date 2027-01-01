@@ -50,6 +50,8 @@ void main() {
     await a.refresh();
     expect(a.unavailable, {'Leg press'});
     expect(a.openVisit, isNotNull);
+    expect([a.rewards!['points'], a.rewards!['streak']['weeks']], [20, 1]);
+    expect(a.rewards!['referral']['code'], matches(r'^[A-Z]+[A-Z2-9]{4}$'));
 
     // Semua jenis catatan diterima server dengan bentuk yang dikirim aplikasi.
     await a.setConsent('health', true);

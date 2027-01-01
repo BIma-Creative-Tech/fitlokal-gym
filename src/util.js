@@ -9,7 +9,8 @@ export const checkPassword = async (pw, stored) => { const [, s, h] = stored.spl
 export const storable = s => s.isWellFormed() && !s.includes('\0');
 export const sha = x => createHash('sha256').update(x).digest('base64url');
 const ABC = 'abcdefghjkmnpqrstuvwxyz23456789';
-export const tempPassword = () => Array.from({ length: 12 }, () => ABC[randomInt(ABC.length)]).join('');
+export const randomCode = n => Array.from({ length: n }, () => ABC[randomInt(ABC.length)]).join('');
+export const tempPassword = () => randomCode(12);
 
 export const phone = v => { let d = String(v).replace(/[^\d+]/g, ''); if (d.startsWith('0')) d = '+62' + d.slice(1); else if (d.startsWith('62')) d = '+' + d; else if (!d.startsWith('+')) d = '+62' + d; return d; };
 export const localDate = (now, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);

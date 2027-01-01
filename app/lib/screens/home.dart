@@ -8,6 +8,7 @@ import '../training/logic.dart';
 import 'logger.dart';
 import 'nutrition.dart';
 import 'profile.dart';
+import 'rewards.dart';
 import 'shell.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -87,6 +88,7 @@ class HomeScreen extends StatelessWidget {
               ),
             ],
           ),
+        if (s.rewards case final r?) RewardPanel(r),
         if (s.prefs.target case final t?)
           Panel(
             title: 'Makan hari ini',

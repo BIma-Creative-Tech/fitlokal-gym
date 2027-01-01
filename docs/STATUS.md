@@ -22,12 +22,13 @@ Sudah ada dan lolos test:
 - Alat per cabang lewat API, belum ada layarnya di web admin.
 - Nutrisi: target harian dari rumus Mifflin-St Jeor atau diisi sendiri, catatan per waktu makan, daftar makanan, makanan sendiri, air minum, dan grafik 14 hari. Tetap berjalan tanpa internet.
 - Scan makanan: foto diperkecil dan lokasinya dihapus di ponsel, dinilai layanan AI, lalu diperiksa member sebelum disimpan. Foto tidak disimpan di server. Jatah per member dan per gym diatur pemilik di Aturan.
+- Streak mingguan, poin dari kunjungan, bonus streak, dan ajakan teman. Reward ajakan keluar setelah pembayaran pertama teman lunas, dan ditarik bila pembayaran itu dikembalikan. Besar poin, syarat streak, dan masa berlaku diatur pemilik.
 
 Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasilnya perlu dibandingkan dengan makanan yang ditimbang.
 
-Belum: streak, poin, referral, pertanyaan awal, pendaftaran dari aplikasi, notifikasi, foto perkembangan, kirim rutinitas ke teman, bandingkan latihan, Health Connect, menu coach, admin, dan pemilik di aplikasi.
+Belum: pertanyaan awal, pendaftaran dari aplikasi, notifikasi, foto perkembangan, kirim rutinitas ke teman, bandingkan latihan, Health Connect, menu coach, admin, dan pemilik di aplikasi.
 
 ## Berikutnya
 - M2: sisa di atas.
 - M3: kalender bersama, kelas, PT, absensi, gaji.
-- M4: dashboard pemilik, toko, voucher, penawaran.
+- M4: dashboard pemilik, toko, voucher, penawaran, tukar poin, badge, challenge antar cabang.

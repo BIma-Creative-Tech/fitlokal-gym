@@ -33,10 +33,11 @@ test('jatah scan per hari dan per gym, dan kembali bila AI gagal', async t => {
   let gagal = null, n = 0; const w = await dunia(t, { vision: async () => { n++; if (gagal) throw gagal; return HASIL; } }), a = await w.member('081211112222', { scan_ai: true }), b = await w.member('081233334444', { scan_ai: true });
   eq((await w.call(w.own, 'PATCH', '/rules', { scanPerDay: 2, scanPerMonth: 3 })).s, 200); gagal = unprocessed('mati'); eq((await w.scan(a)).b.error, 'scan_failed'); gagal = null;
   const r = await Promise.all([w.scan(a), w.scan(a), w.scan(a)]); eq(r.filter(x => x.s === 200).length, 2); eq(r.find(x => x.s !== 200).b.error, 'scan_limit');
-  eq((await w.scan(b)).s, 200); eq((await w.scan(b)).b.error, 'gym_scan_limit'); w.plus(864e5); eq((await w.scan(b)).b.error, 'gym_scan_limit'); const mati = await dunia(t), c = await mati.member('081211112222', { scan_ai: true }); eq((await mati.scan(c)).b.error, 'scan_off');
+  eq((await w.scan(b)).s, 200); eq((await w.scan(b)).b.error, 'gym_scan_limit'); w.plus(864e5); eq((await w.scan(b)).b.error, 'gym_scan_limit');
   // Jawaban yang tidak terbaca tetap berbiaya, jadi tetap memotong jatah.
   eq((await w.call(await w.login('pemilik'), 'PATCH', '/rules', { scanPerMonth: 100 })).s, 200); gagal = new Error('tidak terbaca'); n = 0; w.plus(864e5); const l = []; for (let i = 0; i < 4; i++) l.push((await w.scan(a)).b.error); assert.deepEqual(l, ['scan_failed', 'scan_failed', 'scan_limit', 'scan_limit']); eq(n, 2);
 });
+test('scan ditolak bila layanan AI belum diatur', async t => { const w = await dunia(t); eq((await w.scan(await w.member('081211112222', { scan_ai: true }))).b.error, 'scan_off'); });
 test('karakter yang ditolak database hanya menolak satu catatan', async t => {
   const w = await dunia(t), tok = await w.member('081211112222', { health: true }), f = (n, name) => ({ kind: 'food', id: U(n), updatedAt: at, data: { on: '2027-01-04', meal: 'Siang', name, qty: 1, kcal: 1, protein: 0, carbs: 0, fat: 0, source: 'scan' } });
   const r = await w.call(tok, 'POST', '/my/sync', { since: 0, changes: [f(1, 'a\0b'), f(2, 'x\ud83c'), f(3, 'Nasi 🍚')] }); eq(r.s, 200); eq(r.b.rejected.length, 2); eq(r.b.docs.length, 1);

@@ -1,7 +1,7 @@
 -- Kode verifikasi lewat WhatsApp. Kodenya hanya disimpan sebagai HMAC, dan nomor tujuan dicatat saat kode dibuat.
 create table otp (
   gym_id uuid not null, id uuid not null, member_id uuid not null, purpose text not null check (purpose in ('login', 'photo')),
-  phone text not null, origin text not null, code_mac text not null, tries int not null default 0, created_at timestamptz not null, expires_at timestamptz not null, used_at timestamptz,
+  phone text not null, origin text not null, code_mac text not null, tries int not null default 0, unsent boolean not null default false, created_at timestamptz not null, expires_at timestamptz not null, used_at timestamptz,
   primary key (gym_id, id), foreign key (gym_id, member_id) references member on delete cascade
 );
 create index on otp (gym_id, member_id, created_at);

@@ -50,9 +50,9 @@ export class Session {
   }
   /** Satu pesan pada satu waktu dengan jeda acak. Kode verifikasi memakai jeda pendek dan tetap dikirim setelah STOP, karena member sendiri yang memintanya. */
   send(to, kind, text, { id, waitMs = 15_000 } = {}) {
-    const now = this.now(); for (const [k, x] of this.#ids) if (now - x.at > 864e5) this.#ids.delete(k); const old = id && this.#ids.get(id); if (old) return old.r;
+    const now = this.now(); for (const [k, x] of this.#ids) if (now - x.at > 864e5) this.#ids.delete(k); const old = id && this.#ids.get(id); if (old && !old.again) return old.r;
     const r = this.#tail.then(() => this.#send(to.replace(/\D/g, ''), kind, text, now + waitMs)); this.#tail = r.catch(() => {});
-    if (id) { this.#ids.set(id, { at: now, r }); r.catch(e => { if (!e.maybeSent) this.#ids.delete(id); }); } return r; // yang pasti belum terkirim boleh dicoba lagi
+    if (id) { const x = { at: now, r }; this.#ids.set(id, x); r.catch(e => { if (!e.maybeSent) this.#ids.delete(id); else if (!old) x.again = true; }); } return r; // yang pasti belum terkirim boleh dicoba lagi, yang tidak jelas hanya sekali
   }
   async #send(to, kind, text, until) {
     const check = () => { if (!this.ready) throw new Unavailable(); if (this.now() > until) throw new Late(); }; check(); if (kind === 'info' && this.store.get('stop|' + to)) throw new Stopped();

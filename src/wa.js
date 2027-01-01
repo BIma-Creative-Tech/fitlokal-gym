@@ -7,7 +7,7 @@ export const sendError = (message, permanent = false, unsent = permanent) => Obj
 const oneLine = s => String(s).replace(/\s+/g, ' ').trim().slice(0, 60);
 const post = async (url, token, body, timeoutMs) => {
   try { return await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(body) }); }
-  catch { throw sendError('Pengirim WhatsApp tidak bisa dihubungi.'); }
+  catch (e) { throw sendError('Pengirim WhatsApp tidak bisa dihubungi.', false, ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'].includes(e.cause?.code)); }
 };
 
 /** Nomor WhatsApp biasa lewat service di folder wa/. */

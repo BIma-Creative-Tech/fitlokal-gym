@@ -38,6 +38,9 @@ test('sambungan: kode penautan sekali, sambung ulang, dan berhenti bila diblokir
   w.emit('connection.update', putus(515)); t.mock.timers.tick(500); eq(w.socks.length, 2); w.socks[0].ev.emit('connection.update', { connection: 'open' }); eq(w.s.ready, false, 'koneksi lama diabaikan'); w.socks[1].cfg.auth.creds.account = {}; w.open(); eq(w.s.ready, true);
   w.emit('connection.update', putus(428)); eq(w.s.ready, false); t.mock.timers.tick(2000); eq(w.socks.length, 3); w.store.set([['stop|1', '1']]); w.emit('connection.update', putus(401)); t.mock.timers.tick(30_000); eq(w.socks.length, 4); eq(w.store.get('stop|1'), '1'); eq(w.store.get('creds'), null); w.emit('connection.update', putus(403)); t.mock.timers.tick(3e5); eq(w.socks.length, 4);
 });
+test('kiriman yang tidak jelas nasibnya diulang paling banyak sekali', async t => {
+  const w = palsu(t); w.open(); let n = 0; w.socks[0].sendMessage = async () => { n++; throw new Error('putus'); }; for (let i = 0; i < 4; i++) await assert.rejects(w.s.send(A, 'info', 'halo', { id: 'p' })); eq(n, 2);
+});
 test('pesan dengan id sama tidak dobel, yang terlambat dibuang, dan putus sebelum tertaut meminta kode baru', async t => {
   const w = palsu(t); w.open(); let lepas; const sock = w.socks[0], asli = sock.onWhatsApp; sock.onWhatsApp = async n => { await new Promise(r => { lepas = r; }); return asli(n); };
   const a = w.s.send(A, 'otp', '1', { id: 'x' }), b = w.s.send(A, 'otp', '1', { id: 'x' }), c = w.s.send(A, 'otp', '2', { id: 'y', waitMs: 5 }); await new Promise(r => setTimeout(r, 30)); sock.onWhatsApp = asli; lepas(); await a; await b; await assert.rejects(c, Late); eq(w.sent.length, 1);

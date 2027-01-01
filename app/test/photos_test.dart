@@ -187,9 +187,8 @@ void main() {
     final api = PhotoApi()..locked = true, a = phone(api);
     await a.add(on, 'depan', b);
     await a.sync();
-    final (ticket, to) = await a.askCode();
-    expect(to, '+6281••••001');
-    await a.recover(ticket, '123456', '482915');
+    expect(await a.askCode(), '+6281••••001');
+    await a.recover('123456', '482915');
     expect([a.locked, await a.pending(), api.all.length], [false, 0, 1]);
   });
   test('menghapus semua foto di tengah unduhan tidak meninggalkan file', () async {

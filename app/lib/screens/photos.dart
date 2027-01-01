@@ -196,7 +196,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
       return [
         PinForm(
           _newPin ? 'Ganti PIN foto' : 'Buat PIN foto',
-          'PIN ini diminta bila gym membuat ulang password Anda, supaya orang lain tidak bisa membuka foto Anda. Simpan baik-baik, karena gym tidak bisa melihat atau menggantinya.${_p.recovery == null ? '' : ' Bila lupa, kode pemulihan dikirim ke WhatsApp ${_p.recovery}. Bila itu bukan nomor Anda, hubungi gym dulu.'}',
+          'PIN ini diminta bila gym membuat ulang password Anda, supaya orang lain tidak bisa membuka foto Anda. Simpan baik-baik, karena gym tidak bisa melihat atau menggantinya.${_p.recovery == null ? ' PIN yang lupa belum bisa dipulihkan, karena nomor WhatsApp Anda belum dibuktikan. Untuk mengaktifkannya, keluar lalu masuk lagi lewat "Login pertama atau lupa password".' : ' Bila lupa, kode pemulihan dikirim ke WhatsApp ${_p.recovery}. Bila itu bukan nomor Anda, hubungi gym dulu.'}',
           'Simpan PIN',
           (pin) async {
             await _p.setPin(pin);
@@ -326,14 +326,18 @@ class PinRecovery extends StatefulWidget {
 
 class _PinRecoveryState extends State<PinRecovery> {
   final _code = TextEditingController();
-  (String, String)? _sent;
+  String? _sent;
 
-  /// Tiket lama tetap dipakai bila kiriman ulang ditolak.
   Future<void> _ask() async {
-    final r = await widget.store.askCode();
-    if (!mounted) return;
-    setState(() => _sent = r);
-    toast(context, 'Kode dikirim ke ${r.$2}.');
+    String to;
+    try {
+      to = await widget.store.askCode();
+    } on ApiError catch (e) {
+      if (!e.offline) rethrow;
+      to = _sent ?? 'nomor pemulihan Anda';
+      if (mounted) toast(context, 'Koneksi terputus. Bila kodenya tetap masuk, Anda bisa memakainya.');
+    }
+    if (mounted) setState(() => _sent = to);
   }
 
   @override
@@ -350,11 +354,11 @@ class _PinRecoveryState extends State<PinRecovery> {
     }
     final form = PinForm(
       'Buat PIN baru',
-      'Kode dikirim ke ${sent.$2}, nomor yang tercatat saat PIN dibuat. Bila nomor itu sudah tidak Anda pakai, foto hanya bisa dihapus dengan mencabut izin foto di Profil.',
+      'Kode dikirim ke $sent, nomor yang dibuktikan saat PIN dibuat. Bila nomor itu sudah tidak Anda pakai, foto hanya bisa dihapus dengan mencabut izin foto di Profil.',
       'Simpan PIN baru',
       (pin) async {
         if (_code.text.length != 6) throw ApiError('bad_code', 'Kode harus 6 angka.');
-        await widget.store.recover(sent.$1, _code.text, pin);
+        await widget.store.recover(_code.text, pin);
       },
       twice: true,
       before: TextField(

@@ -1,0 +1,25 @@
+name: ci
+on:
+  pull_request:
+  push: { branches: [main] }
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      db:
+        image: postgres:16.15-bookworm
+        env: { POSTGRES_PASSWORD: uji, POSTGRES_DB: gym_test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high
+      - run: node --test --test-concurrency=1 test/*.test.js
+        env: { TEST_DATABASE_URL: "postgres://postgres:uji@127.0.0.1:5432/gym_test" }
+      - run: docker build -t fitlokal-gym:ci .

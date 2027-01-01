@@ -1,0 +1,28 @@
+# FitLokal Gym
+
+Inti platform gym dengan banyak gym dalam satu sistem: member, paket, tagihan, pembayaran, check-in, dan web admin. Progres pengerjaan di `docs/STATUS.md`.
+
+## Menjalankan di komputer sendiri
+```
+npm ci
+npm run dev
+```
+Buka http://127.0.0.1:3900, kode gym `contoh`, login `dewi.admin` atau `pemilik`, password `contoh-password`. Data ada di memori dan hilang saat dihentikan.
+
+## Test
+`npm test` memakai PGlite. Untuk PostgreSQL asli, isi `TEST_DATABASE_URL` (nama database harus memuat `test`, isinya dihapus) lalu jalankan `node --test --test-concurrency=1 test/*.test.js`.
+
+## Aturan kode
+- Data gym hanya diakses lewat `db.gym(gymId, fn)`. Tabel baru wajib punya `gym_id`, RLS, dan policy `tenant`.
+- Endpoint baru dibuat lewat `on(method, url, roles, fn)`, lalu cek cabang dengan `ctx.mine(branchId)`.
+- Kunci baris member dulu (`lockMember`), baru tagihan. Urutan ini mencegah deadlock.
+- Uang disimpan sebagai rupiah bulat. Pembayaran, kuota, dan log hanya bertambah, tidak diubah atau dihapus.
+- Waktu selalu dari `ctx.now` dan `ctx.today` (zona waktu gym), bukan `new Date()`.
+
+## Menyiapkan server
+1. Jalankan `node scripts/migrate.js` dengan `MIGRATE_DATABASE_URL` milik pemilik tabel.
+2. Buat user aplikasi yang hanya anggota `gym_app`: `create role gym_login login password '...'; grant gym_app to gym_login;`
+3. Isi `.env` dari `.env.example`, lalu jalankan `node src/server.js`.
+
+## Lisensi
+Kode ini milik Bima Creative. Repo dibuka supaya bisa dibaca, bukan untuk dipakai ulang tanpa izin.

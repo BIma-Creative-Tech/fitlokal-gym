@@ -1,0 +1,53 @@
+import { Reject, hashPassword, phone, tempPassword } from './util.js';
+import { audit, lockMember, nextNumber } from './billing.js';
+export const CONSENTS = ['health', 'trainer', 'photo', 'scan_ai', 'promo'];
+export const hasConsent = async (q, id, kind) => !!(await q.one('select granted from consent where member_id = $1 and kind = $2 order by id desc limit 1', [id, kind]))?.granted;
+export async function setConsents(q, ctx, id, c) { for (const [k, v] of Object.entries(c)) await q.query('insert into consent (gym_id, member_id, kind, granted, recorded_by, at) values ($1,$2,$3,$4,$5,$6)', [ctx.gym.id, id, k, v, ctx.actorId, ctx.now]); if (c.health === false) { await q.query('delete from member_health where member_id = $1', [id]); await q.query('update visit set condition = null where member_id = $1 and condition is not null', [id]); } }
+
+export async function createMember(q, ctx, d) {
+  const ph = phone(d.phone); if (!/^\+[0-9]{9,15}$/.test(ph)) throw new Reject(422, 'bad_phone', 'Nomor WhatsApp tidak valid.');
+  if (!await q.one('select 1 from branch where id = $1 and active', [d.branchId])) throw new Reject(404, 'not_found', 'Cabang tidak ditemukan.');
+  if (await q.one('select 1 from member where phone = $1', [ph])) throw new Reject(409, 'phone_used', 'Nomor WhatsApp ini sudah terdaftar.');
+  const code = ctx.gym.member_prefix + String(await nextNumber(q, ctx.gym.id, 'member')).padStart(5, '0');
+  const m = await q.one('insert into member (gym_id, code, name, phone, email, born, sex, address, emergency_name, emergency_phone, branch_id, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *', [ctx.gym.id, code, d.name, ph, d.email ?? null, d.born ?? null, d.sex ?? null, d.address ?? null, d.emergencyName ?? null, d.emergencyPhone ?? null, d.branchId, ctx.now]);
+  await setConsents(q, ctx, m.id, { privacy: true, ...d.consents });
+  if (d.consents?.health && d.health) await q.query('insert into member_health (gym_id, member_id, height_cm, weight_kg, injury, updated_at) values ($1,$2,$3,$4,$5,$6)', [ctx.gym.id, m.id, d.health.heightCm ?? null, d.health.weightKg ?? null, d.health.injury ?? null, ctx.now]);
+  await audit(q, ctx, 'member.create', 'member', m.id, { code }); return m;
+}
+
+/** Membuat atau mengganti login member. Password sementara hanya dikembalikan sekali dan tidak disimpan. */
+export async function issueLogin(q, ctx, id) {
+  const m = await lockMember(q, id); if (m.status !== 'joined') throw new Reject(409, 'not_joined', 'Login dibuat setelah pembayaran pertama lunas.');
+  const pw = tempPassword(), h = await hashPassword(pw), exp = new Date(+ctx.now + 7 * 864e5); let id_ = m.account_id, username;
+  if (id_) { username = (await q.one('update account set password_hash = $2, must_change = true, temp_expires_at = $3 where id = $1 returning username', [id_, h, exp])).username; await q.query('delete from login_fail where account_id = $1', [id_]); await q.query('delete from session where account_id = $1', [id_]); }
+  else {
+    const base = m.name.toLowerCase().normalize('NFKD').replace(/[^a-z ]/g, '').trim().split(/ +/).slice(0, 2).join('.') || 'member'; username = base;
+    for (let n = 2; await q.one('select 1 from account where username = $1', [username]); n++) username = base + n;
+    id_ = (await q.one("insert into account (gym_id, role, username, name, password_hash, temp_expires_at) values ($1,'member',$2,$3,$4,$5) returning id", [ctx.gym.id, username, m.name, h, exp])).id;
+    await q.query('update member set account_id = $2 where id = $1', [m.id, id_]);
+  }
+  await audit(q, ctx, 'member.login_issued', 'member', m.id, { username }); return { username, temporaryPassword: pw, expiresAt: exp };
+}
+
+const EDIT = { name: 'name', email: 'email', born: 'born', sex: 'sex', address: 'address', emergencyName: 'emergency_name', emergencyPhone: 'emergency_phone' };
+export async function updateMember(q, ctx, id, { privacyAccepted, ...d }) {
+  await lockMember(q, id); const k = Object.keys(d); // nama kolom hanya dari daftar EDIT
+  if (k.length) await q.query(`update member set ${k.map((x, i) => `${EDIT[x]} = $${i + 2}`).join(', ')} where id = $1`, [id, ...k.map(x => d[x])]);
+  if (privacyAccepted) await setConsents(q, ctx, id, { privacy: true });
+  await audit(q, ctx, 'member.update', 'member', id, { fields: [...k, ...(privacyAccepted ? ['privacy'] : [])] }); return q.one('select * from member where id = $1', [id]);
+}
+
+export async function createStaff(q, ctx, d) {
+  const pw = tempPassword(), exp = new Date(+ctx.now + 7 * 864e5); if (await q.one('select 1 from account where username = $1', [d.username])) throw new Reject(409, 'username_used', 'Username sudah dipakai.');
+  if ((await q.rows('select id from branch where id = any($1)', [d.branchIds])).length !== new Set(d.branchIds).size) throw new Reject(404, 'not_found', 'Cabang tidak ditemukan.');
+  const a = await q.one('insert into account (gym_id, role, username, name, password_hash, temp_expires_at) values ($1,$2,$3,$4,$5,$6) returning id', [ctx.gym.id, d.role, d.username, d.name, await hashPassword(pw), exp]);
+  for (const b of new Set(d.branchIds)) await q.query('insert into account_branch (gym_id, account_id, branch_id) values ($1,$2,$3)', [ctx.gym.id, a.id, b]);
+  await audit(q, ctx, 'staff.create', 'account', a.id, { role: d.role, username: d.username }); return { id: a.id, username: d.username, temporaryPassword: pw, expiresAt: exp };
+}
+/** Menonaktifkan atau mengganti password staf. Semua sesi staf itu langsung berakhir. */
+export async function updateStaff(q, ctx, id, { active, resetPassword }) {
+  const a = await q.one("select * from account where id = $1 and role in ('admin','trainer') for update", [id]); if (!a) throw new Reject(404, 'not_found', 'Staf tidak ditemukan.'); const out = { username: a.username };
+  if (active !== undefined) await q.query('update account set active = $2 where id = $1', [id, active]);
+  if (resetPassword) { out.temporaryPassword = tempPassword(); out.expiresAt = new Date(+ctx.now + 7 * 864e5); await q.query('update account set password_hash = $2, must_change = true, temp_expires_at = $3 where id = $1', [id, await hashPassword(out.temporaryPassword), out.expiresAt]); await q.query('delete from login_fail where account_id = $1', [id]); }
+  await q.query('delete from session where account_id = $1', [id]); await audit(q, ctx, 'staff.update', 'account', id, { active, resetPassword: !!resetPassword }); return out;
+}

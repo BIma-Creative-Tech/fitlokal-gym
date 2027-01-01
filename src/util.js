@@ -1,0 +1,22 @@
+import { createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+const kdf = promisify(scrypt), OPT = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+
+export class Reject extends Error { constructor(status, code, message, extra) { super(message); Object.assign(this, { status, code, extra }); } }
+export const hashPassword = async pw => { const salt = randomBytes(16); return `s1$${salt.toString('base64')}$${(await kdf(pw, salt, 32, OPT)).toString('base64')}`; };
+export const checkPassword = async (pw, stored) => { const [, s, h] = stored.split('$'), a = Buffer.from(h, 'base64'); return timingSafeEqual(a, await kdf(pw, Buffer.from(s, 'base64'), 32, OPT)); };
+export const sha = x => createHash('sha256').update(x).digest('base64url');
+const ABC = 'abcdefghjkmnpqrstuvwxyz23456789';
+export const tempPassword = () => Array.from({ length: 12 }, () => ABC[randomInt(ABC.length)]).join('');
+
+export const phone = v => { let d = String(v).replace(/[^\d+]/g, ''); if (d.startsWith('0')) d = '+62' + d.slice(1); else if (d.startsWith('62')) d = '+' + d; else if (!d.startsWith('+')) d = '+62' + d; return d; };
+export const localDate = (now, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+
+// QR member berganti tiap 30 detik. Kode sebelumnya masih diterima supaya tidak gagal di pergantian.
+const STEP = 30_000, sign = (secret, gym, id, n) => createHmac('sha256', secret).update(`${gym}.${id}.${n}`).digest('base64url').slice(0, 22);
+export const qrToken = (secret, gym, id, now) => { const n = Math.floor(now / STEP); return { token: `${id}.${n}.${sign(secret, gym, id, n)}`, expiresIn: Math.ceil(((n + 1) * STEP - now) / 1000) }; };
+export function readQr(secret, gym, token, now) {
+  const [id, n, mac] = String(token).split('.'), cur = Math.floor(now / STEP); if (!mac || !/^[0-9a-f-]{36}$/.test(id) || ![cur, cur - 1].includes(+n)) return null;
+  const a = Buffer.from(mac), b = Buffer.from(sign(secret, gym, id, +n)); return a.length === b.length && timingSafeEqual(a, b) ? id : null;
+}

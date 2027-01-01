@@ -433,6 +433,17 @@ class AppState extends ChangeNotifier {
     _soon();
   }
 
+  /// Mengganti rencana lama. Rutinitas buatan member sendiri tidak berubah.
+  Future<void> usePlan(List<Routine> l, Plan plan, Map<String, dynamic> change) async {
+    for (final r in routines.where((r) => r.folder == Coach.planFolder)) {
+      await remove('routine', r.id);
+    }
+    for (final r in l) {
+      await put('routine', r.id, r.toJson());
+    }
+    await setPrefs({...change, 'plan': plan.toJson()});
+  }
+
   Future<void> toggle(String key, String name) {
     final l = [...?prefs.j[key]].cast<String>();
     return setPrefs({

@@ -216,7 +216,6 @@ class Routine {
   List<int> days;
   List<RoutineItem> items;
   int get totalSets => items.fold(0, (a, x) => a + x.sets);
-  int get minutes => (totalSets * 2.6).round();
   Map<String, dynamic> toJson() => {'name': name, 'folder': folder, 'days': days, 'items': items};
   factory Routine.fromJson(String id, Map<String, dynamic> j) => Routine(
     id: id,
@@ -267,6 +266,9 @@ class Prefs {
   final Map<String, dynamic> j;
   String get goal => j['goal'] ?? 'sehat';
   int get level => j['level'] ?? 1;
+  bool get welcomed => j['welcomed'] == true;
+  String? get quizOn => j['quiz']?['on'];
+  double? get targetKg => (j['targetKg'] as num?)?.toDouble();
   double? get heightCm => (j['heightCm'] as num?)?.toDouble();
   List<String> get injury => [...?j['injury']];
   bool get rir => j['rir'] ?? false;

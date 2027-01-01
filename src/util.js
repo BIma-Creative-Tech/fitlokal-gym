@@ -14,6 +14,7 @@ export const tempPassword = () => randomCode(12);
 
 export const phone = v => { let d = String(v).replace(/[^\d+]/g, ''); if (d.startsWith('0')) d = '+62' + d.slice(1); else if (d.startsWith('62')) d = '+' + d; else if (!d.startsWith('+')) d = '+62' + d; return d; };
 export const localDate = (now, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+export const ageOn = (born, today) => +today.slice(0, 4) - +born.slice(0, 4) - (today.slice(5) < born.slice(5) ? 1 : 0);
 export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 
 // QR member berganti tiap 30 detik. Kode sebelumnya masih diterima supaya tidak gagal di pergantian.

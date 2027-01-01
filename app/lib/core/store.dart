@@ -9,7 +9,7 @@ import 'api.dart';
 import 'util.dart';
 
 /// Field pengaturan yang termasuk data kesehatan.
-const healthPrefs = ['heightCm', 'injury', 'nutrition'], healthKinds = ['measure', 'food', 'water'];
+const healthPrefs = ['heightCm', 'injury', 'nutrition', 'targetKg'], healthKinds = ['measure', 'food', 'water'];
 
 class Doc {
   Doc(this.kind, this.id, this.data, this.updatedAt, {this.dirty = false, this.error, this.patch});

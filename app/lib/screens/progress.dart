@@ -156,6 +156,12 @@ class _ProgressScreenState extends State<ProgressScreen> {
                   ? 'Tetap sejak ${tgl(w.first.on)}.'
                   : '${diff > 0 ? 'Naik' : 'Turun'} ${ang(diff.abs(), 1)} kg sejak ${tgl(w.first.on)}.',
             ),
+          if (s.prefs.targetKg case final t? when w.isNotEmpty)
+            Muted(
+              (w.last.values['weight']! - t).abs() < .05
+                  ? 'Target ${ang(t, 1)} kg sudah tercapai.'
+                  : 'Target ${ang(t, 1)} kg, selisih ${ang((w.last.values['weight']! - t).abs(), 1)} kg.',
+            ),
         ],
       ),
       Panel(

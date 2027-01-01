@@ -37,7 +37,7 @@ class DemoApi extends Api {
     ('Susu rendah lemak', '1 gelas', 90, 7, 10, 2.5),
   ];
   int _scans = 0;
-  static const _packages = [
+  static final _packages = <Map<String, Object?>>[
     {
       'id': 'p1',
       'kind': 'membership',
@@ -71,6 +71,24 @@ class DemoApi extends Api {
       'class_sessions': 0,
       'free_sessions': 0,
     },
+    for (final (id, name, goal, price, days, pt, kelas, text) in [
+      ('p4', 'Turun Berat 8 Minggu', 'kurus', 2400000, 56, 8, 16, 'Sesi PT, kelas grup, dan evaluasi tiap 2 minggu.'),
+      ('p5', 'Otot Dasar 6 Minggu', 'otot', 1650000, 42, 6, 0, 'Sesi PT dan beban yang naik setiap minggu.'),
+      ('p6', 'Pemula 4 Minggu', 'pemula', 650000, 28, 2, 8, 'Pengenalan alat bersama trainer dan kelas grup.'),
+    ])
+      {
+        'id': id,
+        'kind': 'program',
+        'name': name,
+        'goal': goal,
+        'description': text,
+        'price': price,
+        'months': null,
+        'valid_days': days,
+        'pt_sessions': pt,
+        'class_sessions': kelas,
+        'free_sessions': 0,
+      },
   ];
 
   void _seed() {
@@ -172,6 +190,7 @@ class DemoApi extends Api {
     void doc(String kind, Map<String, dynamic> data, [String? id]) =>
         _put({'kind': kind, 'id': id ?? uuid(), 'data': data, 'updatedAt': t.toUtc().toIso8601String()});
     doc('prefs', {
+      'welcomed': true,
       'goal': 'otot',
       'level': 2,
       'heightCm': 162,
@@ -298,6 +317,11 @@ class DemoApi extends Api {
           'gym': {'name': 'Gym Contoh'},
           'branches': branches,
         };
+      case 'GET /gyms/contoh/branches':
+        return {'name': 'Gym Contoh', 'branches': branches};
+      case 'POST /register':
+        if (b['referralCode'] == 'SALAH') throw ApiError('bad_referral', 'Kode ajakan tidak ditemukan.', 422);
+        return {'ok': true};
       case 'GET /my':
         return _my;
       case 'GET /my/consents':

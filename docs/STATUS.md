@@ -4,12 +4,12 @@
 Sudah ada dan lolos test:
 - Pemisahan data antar gym di database, role pemilik, admin, trainer, dan member, serta batas per cabang.
 - Login, password sementara 7 hari, terkunci setelah 5 kali salah.
-- Member: pendaftaran mandiri, input admin, impor, persetujuan data pribadi.
+- Member: pendaftaran mandiri, input admin, edit data, impor, persetujuan data pribadi. Di bawah 18 tahun wajib ada nama orang tua atau wali.
 - Paket, tagihan, pembayaran sebagian, perpanjangan beberapa bulan, upgrade dengan sisa nilai.
 - Pembatalan tagihan dan pengembalian karena salah bayar dengan persetujuan pemilik.
 - Akun staf, dan gym baru lewat `scripts/create-gym.js`.
 - QR yang berganti tiap 30 detik, check-in, check-out, penutupan otomatis, kondisi badan.
-- Web admin untuk semua hal di atas, kecuali impor, edit member, dan akun staf yang baru berupa API.
+- Web admin untuk semua hal di atas, kecuali impor dan akun staf yang baru berupa API.
 
 Belum: kirim ke Odoo (kejadiannya sudah masuk tabel `outbox`), payment gateway, kirim login lewat email dan WhatsApp, freeze membership, tagihan lintas cabang.
 
@@ -23,10 +23,14 @@ Sudah ada dan lolos test:
 - Nutrisi: target harian dari rumus Mifflin-St Jeor atau diisi sendiri, catatan per waktu makan, daftar makanan, makanan sendiri, air minum, dan grafik 14 hari. Tetap berjalan tanpa internet.
 - Scan makanan: foto diperkecil dan lokasinya dihapus di ponsel, dinilai layanan AI, lalu diperiksa member sebelum disimpan. Foto tidak disimpan di server. Jatah per member dan per gym diatur pemilik di Aturan.
 - Streak mingguan, poin dari kunjungan, bonus streak, dan ajakan teman. Reward ajakan keluar setelah pembayaran pertama teman lunas, dan ditarik bila pembayaran itu dikembalikan. Besar poin, syarat streak, dan masa berlaku diatur pemilik.
+- Pendaftaran dari aplikasi dengan pemberitahuan privasi. Pendaftar masuk menu Pendaftaran di web admin untuk dihubungi, dilengkapi, atau dihapus bila tidak jadi.
+- 10 pertanyaan setelah login pertama. Hasilnya saran program, rencana latihan, dan target makan. Program yang disarankan mengikuti pilihan "Disarankan untuk" di menu Paket. Ukuran badan dan cedera hanya diminta setelah member mengizinkan.
 
 Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasilnya perlu dibandingkan dengan makanan yang ditimbang.
 
-Belum: pertanyaan awal, pendaftaran dari aplikasi, notifikasi, foto perkembangan, kirim rutinitas ke teman, bandingkan latihan, Health Connect, menu coach, admin, dan pemilik di aplikasi.
+Belum: notifikasi, foto perkembangan, kirim rutinitas ke teman, bandingkan latihan, Health Connect, menu coach, admin, dan pemilik di aplikasi.
+
+Teks pemberitahuan privasi di aplikasi masih rancangan dan perlu diperiksa penasihat hukum sebelum dipakai.
 
 ## Berikutnya
 - M2: sisa di atas.

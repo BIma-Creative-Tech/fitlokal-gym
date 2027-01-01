@@ -58,7 +58,7 @@ test('pembayaran teman dikembalikan membatalkan reward, lalu keluar lagi bila di
 test('paket gratis tidak memberi reward, dan pendaftaran mandiri tidak membocorkan nomor yang terdaftar', async t => {
   const w = await dunia(t), a = (await w.daftar('Rani Puspita')).b; await w.beli(a.id); const tok = await w.masuk(a.id), kode = (await w.my(tok)).referral.code; let r;
   const gratis = (await w.staf('POST', '/packages', { kind: 'membership', name: 'Coba Gratis', price: 0, months: 1 })).b, b = (await w.daftar('Budi Santoso', { referralCode: kode })).b; await w.beli(b.id, gratis.id); eq((await w.my(tok)).points, 0); await w.beli(b.id); eq((await w.my(tok)).points, 150);
-  const reg = (phone, referralCode) => w.call(null, 'POST', '/register', { gym: 'contoh', name: 'Tono Baru', phone, branchId: w.a.branches[0], privacyAccepted: true, referralCode });
+  const reg = (phone, referralCode) => w.call(null, 'POST', '/register', { gym: 'contoh', name: 'Tono Baru', born: '1995-03-02', phone, branchId: w.a.branches[0], privacyAccepted: true, referralCode });
   assert.deepEqual((await reg(b.phone, kode)).b, (await reg('081299990000', kode)).b); eq((await reg(b.phone, 'NGAWUR22')).b.error, 'bad_referral'); 
   // Daftar teman juga tidak boleh membedakan nomor yang sudah terdaftar dari yang belum.
   eq((await w.my(tok)).referral.friends.length, 1); const tono = (await w.staf('GET', '/members?q=Tono')).b[0]; await w.beli(tono.id); r = await w.my(tok); eq(r.referral.friends.length, 2); eq(r.points, 300);
@@ -67,7 +67,7 @@ test('paket gratis tidak memberi reward, dan pendaftaran mandiri tidak membocork
 });
 test('admin bisa mengoreksi pengajak sampai pembayaran pertama', async t => {
   const w = await dunia(t), a = (await w.daftar('Rani Puspita')).b, c = (await w.daftar('Sinta Dewi')).b; await w.beli(a.id); await w.beli(c.id); const ta = await w.masuk(a.id), tc = await w.masuk(c.id), ka = (await w.my(ta)).referral.code, kc = (await w.my(tc)).referral.code;
-  await w.call(null, 'POST', '/register', { gym: 'contoh', name: 'Budi Santoso', phone: '081299990000', branchId: w.a.branches[0], privacyAccepted: true, referralCode: ka }); const b = (await w.staf('GET', '/members?q=Budi')).b[0], isi = code => w.staf('POST', `/members/${b.id}/referral`, { code });
+  await w.call(null, 'POST', '/register', { gym: 'contoh', name: 'Budi Santoso', born: '1995-03-02', phone: '081299990000', branchId: w.a.branches[0], privacyAccepted: true, referralCode: ka }); const b = (await w.staf('GET', '/members?q=Budi')).b[0], isi = code => w.staf('POST', `/members/${b.id}/referral`, { code });
   eq((await isi(kc)).b.referrer, 'Sinta Dewi'); eq((await w.my(ta)).referral.friends.length, 0); eq((await w.my(tc)).referral.friends[0].status, 'pending');
   const gratis = (await w.staf('POST', '/packages', { kind: 'membership', name: 'Coba Gratis', price: 0, months: 1 })).b; await w.beli(b.id, gratis.id); eq((await isi(kc)).s, 200, 'paket gratis bukan pembayaran'); const kb = (await w.my(await w.masuk(b.id))).referral.code; eq((await isi(kb)).b.error, 'bad_referral');
   const d = (await w.daftar('Dodi', { referralCode: kb })).b; await w.beli(d.id, gratis.id); eq((await isi((await w.my(await w.masuk(d.id))).referral.code)).b.error, 'referral_loop');

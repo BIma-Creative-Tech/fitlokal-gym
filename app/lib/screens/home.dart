@@ -8,6 +8,7 @@ import '../training/logic.dart';
 import 'logger.dart';
 import 'nutrition.dart';
 import 'profile.dart';
+import 'quiz.dart';
 import 'rewards.dart';
 import 'shell.dart';
 
@@ -72,7 +73,7 @@ class HomeScreen extends StatelessWidget {
             title: 'Jadwal hari ini: ${r.name}',
             children: [
               Muted(
-                '${r.items.length} gerakan, sekitar ${r.minutes} menit${week != null && r.folder == Coach.planFolder ? ' · minggu ${week.number} dari ${plan!.weeks}' : ''}',
+                '${r.items.length} gerakan, sekitar ${s.coach.minutesOf(r)} menit${week != null && r.folder == Coach.planFolder ? ' · minggu ${week.number} dari ${plan!.weeks}' : ''}',
               ),
               FilledButton(onPressed: () => startRoutine(context, r), child: const Text('Mulai')),
             ],
@@ -85,6 +86,19 @@ class HomeScreen extends StatelessWidget {
                 'Anda sedang di ${s.openVisit!['branch']}',
                 'Masuk pukul ${jam(DateTime.parse(s.openVisit!['in_at']).toLocal())}',
                 trailing: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+        if (s.prefs.quizOn == null)
+          Panel(
+            title: 'Temukan program yang cocok',
+            children: [
+              const Muted(
+                'Jawab 10 pertanyaan singkat untuk mendapat saran program, rencana latihan, dan target makan.',
+              ),
+              FilledButton(
+                onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const QuizScreen())),
+                child: const Text('Mulai'),
               ),
             ],
           ),

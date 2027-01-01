@@ -58,20 +58,25 @@ class GymApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AppScope(
     state: state,
-    child: MaterialApp(
-      title: appName,
-      debugShowCheckedModeBanner: false,
-      theme: gymTheme(Brightness.light),
-      darkTheme: gymTheme(Brightness.dark),
-      themeMode: mode,
-      home: Builder(
-        builder: (c) => switch (AppState.of(c).phase) {
-          Phase.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
-          Phase.login => LoginScreen(demo: demo),
-          Phase.changePassword => const Scaffold(body: SafeArea(child: PasswordForm(first: true))),
-          Phase.otherRole => const OtherRoleScreen(),
-          Phase.ready => const Shell(),
-        },
+    // Sesi baru berarti Navigator baru, jadi layar dan dialog dari sesi lama ikut tertutup.
+    child: ValueListenableBuilder(
+      valueListenable: state.session,
+      builder: (_, n, _) => MaterialApp(
+        key: ValueKey(n),
+        title: appName,
+        debugShowCheckedModeBanner: false,
+        theme: gymTheme(Brightness.light),
+        darkTheme: gymTheme(Brightness.dark),
+        themeMode: mode,
+        home: Builder(
+          builder: (c) => switch (AppState.of(c).phase) {
+            Phase.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
+            Phase.login => LoginScreen(demo: demo),
+            Phase.changePassword => const Scaffold(body: SafeArea(child: PasswordForm(first: true))),
+            Phase.otherRole => const OtherRoleScreen(),
+            Phase.ready => const Shell(),
+          },
+        ),
       ),
     ),
   );

@@ -30,7 +30,7 @@ test('catatan yang salah ditolak tanpa menggagalkan yang lain', async t => {
 });
 test('ukuran badan butuh izin, dan dihapus saat izin dicabut', async t => {
   const w = await dunia(t), tok = await w.member('081211112222'), at = '2027-01-04T02:00:00Z', u = { kind: 'measure', id: U(1), updatedAt: at, data: { on: '2027-01-04', weight: 68.5, waist: 80 } }, p = { kind: 'prefs', id: U(0), updatedAt: at, data: { goal: 'otot', heightCm: 165, injury: ['lutut'] } };
-  const a = await w.sync(tok, 0, u, p); eq(a.docs.length, 0); eq(a.rejected[0].error, 'no_consent'); await w.call(tok, 'PATCH', '/my/consents', { health: true }); const b = await w.sync(tok, 0, u, p); eq(b.docs.length, 2);
+  const a = await w.sync(tok, 0, u, p); eq(a.rejected.length, 1); eq(a.rejected[0].error, 'no_consent'); assert.deepEqual(a.docs.map(d => d.data), [{ goal: 'otot' }]); await w.call(tok, 'PATCH', '/my/consents', { health: true }); const b = await w.sync(tok, 0, u, p); eq(b.docs.length, 2);
   w.plus(6e4); await w.call(tok, 'PATCH', '/my/consents', { health: false }); const c = await w.sync(tok, b.cursor); eq(c.docs.find(d => d.kind === 'measure').data, null); assert.deepEqual(c.docs.find(d => d.kind === 'prefs').data, { goal: 'otot' });
 });
 test('catatan latihan member lain tidak terlihat', async t => {
@@ -40,4 +40,9 @@ test('catatan latihan member lain tidak terlihat', async t => {
 test('alat per cabang diatur admin cabang itu', async t => {
   const w = await dunia(t), tok = await w.member('081211112222'), [a, b] = w.a.branches, d = { equipment: 'Leg press', status: 'perbaikan' }; eq((await w.call(w.adm, 'PUT', `/branches/${a}/equipment`, d)).s, 200); eq((await w.call(w.adm, 'PUT', `/branches/${b}/equipment`, d)).s, 403); eq((await w.call(tok, 'PUT', `/branches/${a}/equipment`, d)).s, 403);
   assert.deepEqual((await w.call(tok, 'GET', '/equipment')).b, [{ branchId: a, equipment: 'Leg press', status: 'perbaikan' }]); await w.call(w.adm, 'PUT', `/branches/${a}/equipment`, { ...d, status: 'ada' }); eq((await w.call(tok, 'GET', '/equipment')).b.length, 0);
+});
+test('pengaturan dari dua ponsel digabung per field', async t => {
+  const w = await dunia(t), tok = await w.member('081211112222'), p = (data, at) => ({ kind: 'prefs', id: U(0), updatedAt: at, data });
+  await w.sync(tok, 0, p({ goal: 'otot', favorites: ['Plank'], rir: true }, '2027-01-04T02:00:00Z')); const r = await w.sync(tok, 0, p({ level: 2, rir: null }, '2027-01-04T01:00:00Z'));
+  assert.deepEqual(r.docs[0].data, { goal: 'otot', favorites: ['Plank'], level: 2 }); eq((await w.sync(tok, 0, p({ aneh: 1 }, '2027-01-04T02:00:00Z'))).rejected[0].error, 'invalid');
 });

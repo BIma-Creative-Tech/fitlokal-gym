@@ -208,6 +208,11 @@ void main() {
     });
   });
 
+  test('gerakan sendiri yang sudah dihapus tetap dihitung repetisi', () {
+    final x = coach([]).item('Gerakan lama', sets: 3, reps: 12);
+    expect([x.unit, x.sets.length, x.sets.first.reps], ['repetisi', 3, 12]);
+  });
+
   test('piringan dan pemanasan', () {
     expect(Coach.plates(62.5, 20).side, [20, 1.25]);
     expect(Coach.plates(61, 20).left, 1);
@@ -275,20 +280,59 @@ void main() {
     });
     test('hapus dari server menghapus di ponsel, yang ditolak ditandai dan tidak dikirim terus', () async {
       await s.put('routine', 'a', {'name': 'A'});
-      await s.put('measure', 'b', {'on': '2027-01-04'});
+      await s.put('exercise', 'b', {'name': 'B'});
       api.onSync = (_) async => {
         ...r0,
         'docs': [
           {'kind': 'routine', 'id': 'a', 'deleted': true, 'data': null, 'updatedAt': '2027-01-04T00:00:00Z'},
         ],
         'rejected': [
-          {'kind': 'measure', 'id': 'b', 'message': 'Belum diizinkan'},
+          {'kind': 'exercise', 'id': 'b', 'error': 'invalid', 'message': 'Tidak valid'},
         ],
       };
       await s.sync();
       expect(s.of('routine'), isEmpty);
-      expect(s.failed.single.error, 'Belum diizinkan');
+      expect(s.failed.single.error, 'Tidak valid');
       expect(s.pending, 0);
+      expect(s.unsaved, 1, reason: 'member harus diperingatkan sebelum keluar');
+      final s2 = Store(api, disk, 'm1');
+      await s2.load();
+      s2.retryFailed();
+      api.onSync = (_) async => r0;
+      await s2.sync();
+      expect(api.sent.last['changes'].single['id'], 'b');
+      expect(s2.unsaved, 0);
+    });
+    test('izin dicabut di ponsel lain menghapus ukuran yang belum terkirim', () async {
+      await s.put('measure', 'b', {'on': '2027-01-04', 'weight': 68});
+      api.onSync = (_) async => {
+        ...r0,
+        'rejected': [
+          {'kind': 'measure', 'id': 'b', 'error': 'no_consent', 'message': 'x'},
+        ],
+      };
+      await s.sync();
+      expect(s.of('measure'), isEmpty);
+      expect(s.consentLost, true);
+      expect(disk.files['latihan-m1.json'], isNot(contains('68')));
+    });
+    test('pengaturan dikirim per field, termasuk yang dihapus', () async {
+      api.onSync = (_) async => r0;
+      await s.patch('prefs', 'p', {'goal': 'otot', 'heightCm': 165});
+      await s.sync();
+      await s.patch('prefs', 'p', {'rir': true});
+      await s.patch('prefs', 'p', {'goal': null});
+      await s.sync();
+      expect(api.sent.last['changes'].single['data'], {'rir': true, 'goal': null});
+      expect(s.get('prefs', 'p')!.data, {'heightCm': 165, 'rir': true});
+      await s.patch('prefs', 'p', {
+        'injury': ['lutut'],
+        'level': 2,
+      });
+      await s.dropHealth();
+      await s.sync();
+      expect(api.sent.last['changes'].single['data'], {'level': 2});
+      expect(s.get('prefs', 'p')!.data, {'rir': true, 'level': 2});
     });
     test('lebih dari 50 catatan dikirim bertahap', () async {
       for (var i = 0; i < 120; i++) {

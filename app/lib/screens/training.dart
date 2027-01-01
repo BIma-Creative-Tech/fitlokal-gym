@@ -65,7 +65,10 @@ class _Today extends StatelessWidget {
             children: [
               Expanded(
                 child: OutlinedButton(
-                  onPressed: () => sheet(context, (_) => const QuickSheet()),
+                  onPressed: () async {
+                    final w = await sheet<Workout>(context, (_) => const QuickSheet());
+                    if (w != null && context.mounted) await beginWorkout(context, w);
+                  },
                   child: const Text('Latihan cepat'),
                 ),
               ),
@@ -209,8 +212,7 @@ class _QuickSheetState extends State<QuickSheet> {
         onPressed: l.isEmpty
             ? null
             : () {
-                Navigator.pop(context);
-                beginWorkout(context, c.start(_focus == 'Otot yang siap' ? 'Latihan cepat' : _focus, l));
+                Navigator.pop(context, c.start(_focus == 'Otot yang siap' ? 'Latihan cepat' : _focus, l));
               },
         child: const Text('Mulai'),
       ),

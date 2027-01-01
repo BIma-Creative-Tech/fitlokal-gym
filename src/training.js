@@ -22,14 +22,16 @@ const KINDS = {
     plan: z.strictObject({ startedOn: z.iso.date(), weeks: int(2, 16), progressive: z.boolean(), deload: z.boolean() }).optional(),
   }),
 };
-/** Data kesehatan hanya diterima setelah member mengizinkan. */
-const HEALTH = d => d.kind === 'measure' || d.kind === 'prefs' && (d.data.heightCm !== undefined || d.data.injury !== undefined);
+/** Pengaturan dikirim per field. Null berarti field itu dihapus, dan field yang tidak dikirim tidak berubah. */
+const PREFS_PATCH = z.strictObject(Object.fromEntries(Object.entries(KINDS.prefs.shape).map(([k, v]) => [k, v.nullable()])));
+/** Field pengaturan yang termasuk data kesehatan. Sama seperti `measure`, hanya disimpan setelah member mengizinkan. */
+const HEALTH_PREFS = ['heightCm', 'injury'];
 const change = z.strictObject({ kind: z.enum(Object.keys(KINDS)), id: z.uuid(), updatedAt: z.iso.datetime(), deleted: z.boolean().default(false), data: z.unknown().optional() });
 export const syncBody = z.strictObject({ since: int(0, Number.MAX_SAFE_INTEGER).default(0), changes: z.array(z.unknown()).max(100).default([]) });
 const PAGE = 500;
 
 /**
- * Kirim perubahan dan ambil yang baru dalam satu panggilan. Perubahan terakhir menang, dan jam ponsel yang terlalu maju
+ * Kirim perubahan dan ambil yang baru dalam satu panggilan. Perubahan terakhir menang (pengaturan digabung per field), dan jam ponsel yang terlalu maju
  * dipotong ke jam server. Satu catatan yang ditolak tidak menggagalkan catatan lain.
  */
 export async function sync(q, ctx, { since, changes }) {
@@ -40,10 +42,18 @@ export async function sync(q, ctx, { since, changes }) {
     if (!c.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid.' }); continue; }
     const d = c.data; let body = null;
     if (!d.deleted) {
-      const p = KINDS[d.kind].safeParse(d.data); if (!p.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid: ' + (p.error.issues[0].path.join('.') || p.error.issues[0].message) }); continue; }
-      body = p.data; if (!health && HEALTH({ ...d, data: body })) { rejected.push({ ...ref, error: 'no_consent', message: 'Izinkan pencatatan data kesehatan dulu di menu Privasi.' }); continue; }
+      const p = (d.kind === 'prefs' ? PREFS_PATCH : KINDS[d.kind]).safeParse(d.data); if (!p.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid: ' + (p.error.issues[0].path.join('.') || p.error.issues[0].message) }); continue; }
+      body = p.data; if (!health && d.kind === 'measure') { rejected.push({ ...ref, error: 'no_consent', message: 'Izinkan pencatatan data kesehatan dulu di menu Privasi.' }); continue; }
     }
     const at = new Date(Math.min(Date.parse(d.updatedAt), +ctx.now));
+    if (d.kind === 'prefs' && body) {
+      if (!health) for (const k of HEALTH_PREFS) delete body[k]; // sisanya tetap disimpan, dan ponsel menerima versi tanpa data kesehatan
+      const gone = Object.keys(body).filter(k => body[k] === null), keep = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null));
+      await q.query(`insert into training_doc (gym_id, member_id, kind, id, data, deleted, updated_at) values ($1,$2,'prefs',$3,$4,false,$5)
+        on conflict (gym_id, member_id, kind, id) do update set data = (coalesce(training_doc.data, '{}'::jsonb) - $6::text[]) || excluded.data, deleted = false,
+        updated_at = greatest(training_doc.updated_at, excluded.updated_at), rev = nextval('training_rev')`, [ctx.gym.id, mId, d.id, keep, at, gone]);
+      continue;
+    }
     const saved = await q.one(`insert into training_doc (gym_id, member_id, kind, id, data, deleted, updated_at) values ($1,$2,$3,$4,$5,$6,$7)
       on conflict (gym_id, member_id, kind, id) do update set data = excluded.data, deleted = excluded.deleted, updated_at = excluded.updated_at, rev = nextval('training_rev')
       where training_doc.updated_at < excluded.updated_at returning 1`, [ctx.gym.id, mId, d.kind, d.id, body, d.deleted, at]);

@@ -109,19 +109,20 @@ class ProfileScreen extends StatelessWidget {
                 trailing: TextButton(onPressed: s.syncNow, child: const Text('Kirim')),
               ),
             for (final d in s.store!.failed) Note('Satu catatan ditolak server: ${d.error}'),
+            if (s.store!.failed.isNotEmpty) BusyButton('Kirim ulang', s.retryFailed, outlined: true),
             OutlinedButton(
               onPressed: () => sheet(context, (_) => const PasswordForm()),
               child: const Text('Ganti password'),
             ),
             BusyButton('Keluar', () async {
               await s.syncNow();
-              final n = s.store?.pending ?? 0;
+              final n = s.store?.unsaved ?? 0;
               if (!context.mounted) return;
               final ok = await confirm(
                 context,
                 'Keluar dari aplikasi?',
                 n > 0 || s.active != null
-                    ? '${n > 0 ? '$n catatan belum terkirim' : 'Latihan yang sedang berjalan belum disimpan'} dan akan hilang dari ponsel ini.'
+                    ? '${n > 0 ? '$n catatan belum tersimpan di server' : 'Latihan yang sedang berjalan belum disimpan'} dan akan hilang dari ponsel ini.'
                     : 'Semua catatan sudah tersimpan di server.',
                 yes: 'Keluar',
                 danger: n > 0 || s.active != null,

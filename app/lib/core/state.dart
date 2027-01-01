@@ -46,6 +46,10 @@ class AppState extends ChangeNotifier {
   Timer? _tick, _syncSoon;
   static const _accountFile = 'akun.json';
 
+  /// Naik setiap kali sesi berakhir. Jawaban server untuk sesi lama dibuang, dan semua layar ditutup.
+  final session = ValueNotifier(0);
+  int _consentRev = 0;
+
   static AppState of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
 
   Map<String, dynamic> get member => my['member'] ?? {};
@@ -92,14 +96,19 @@ class AppState extends ChangeNotifier {
   Future<void> boot() async {
     api.token = await vault.read();
     final cached = await disk.read(_accountFile);
-    if (api.token == null) return _to(Phase.login);
+    if (api.token == null) {
+      await disk.delete(_accountFile); // sisa sesi yang terputus, jangan sampai terbaca oleh member berikutnya
+      return _to(Phase.login);
+    }
     if (cached != null) {
       try {
         _read(jsonDecode(cached));
         await _openStore();
-        _to(Phase.ready);
-        unawaited(refresh());
-        return;
+        if (store!.synced) {
+          _to(Phase.ready);
+          unawaited(refresh());
+          return;
+        }
       } catch (_) {
         await disk.delete(_accountFile);
       }
@@ -126,6 +135,7 @@ class AppState extends ChangeNotifier {
       'username': username.trim().toLowerCase(),
       'password': password,
     });
+    await disk.delete(_accountFile);
     api.token = r['token'];
     await vault.write(api.token);
     notice = null;
@@ -134,15 +144,22 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _enter() async {
+    final n = session.value;
     try {
-      me = await api.call('GET', '/me');
+      final who = await api.call('GET', '/me');
+      if (n != session.value) return;
+      me = who;
       if (me['mustChange'] == true) return _to(Phase.changePassword);
       if (me['role'] != 'member') return _to(Phase.otherRole);
-      await _fetch();
+      if (!await _fetch()) return;
       await _openStore();
+      // Catatan lama diambil dulu, supaya daftar favorit dan rencana tidak diubah dari keadaan kosong.
+      if (n == session.value && !store!.synced) await store!.sync();
+      if (n != session.value) return;
       _to(Phase.ready);
       unawaited(syncNow());
     } on ApiError catch (e) {
+      if (n != session.value) return;
       notice = e.message;
       if (e.status == 401) await _dropSession();
       _to(Phase.login);
@@ -157,53 +174,88 @@ class AppState extends ChangeNotifier {
   Future<void> _openStore() async {
     if (store?.memberId == member['id']) return;
     store?.close();
-    final s = Store(api, disk, member['id']);
+    final n = session.value, s = Store(api, disk, member['id']);
     await s.load();
+    final a = await s.loadActive();
+    if (n != session.value) return s.close();
     s.addListener(notifyListeners);
     store = s;
-    final a = await s.loadActive();
     if (a != null) active = Workout.fromJson(a['id'], a);
   }
 
-  Future<void> _fetch() async {
+  /// False bila sesinya sudah berganti selama menunggu, sehingga jawabannya dibuang.
+  Future<bool> _fetch() async {
+    final n = session.value, c = _consentRev;
     final r = await Future.wait([
       api.call('GET', '/my'),
       api.call('GET', '/my/consents'),
       api.call('GET', '/packages'),
       api.call('GET', '/equipment'),
     ]);
+    if (n != session.value) return false;
     my = r[0];
-    consents = r[1];
+    if (c == _consentRev) consents = r[1];
     packages = r[2];
     equipment = r[3];
     offline = false;
-    await disk.write(
-      _accountFile,
-      jsonEncode({'me': me, 'my': my, 'consents': consents, 'packages': packages, 'equipment': equipment}),
-    );
+    await _saveAccount();
+    if (!consent('health')) await store?.dropHealth();
+    return n == session.value;
+  }
+
+  Future<void> _saveAccount() => disk.write(
+    _accountFile,
+    jsonEncode({'me': me, 'my': my, 'consents': consents, 'packages': packages, 'equipment': equipment}),
+  );
+
+  /// Hanya membership dan kunjungan. Dipakai layar QR yang mengecek berkala.
+  Future<void> refreshMy() async {
+    final n = session.value;
+    try {
+      final r = await api.call('GET', '/my');
+      if (n != session.value) return;
+      my = r;
+      offline = false;
+      notifyListeners();
+      await _saveAccount();
+    } on ApiError catch (e) {
+      if (n == session.value) await _problem(e);
+    }
   }
 
   /// Mengambil data terbaru. Tanpa koneksi, data terakhir tetap dipakai.
   Future<void> refresh() async {
+    final n = session.value;
     try {
-      await _fetch();
+      if (!await _fetch()) return;
       notifyListeners();
       await store?.sync();
     } on ApiError catch (e) {
-      await _problem(e);
+      if (n == session.value) await _problem(e);
     }
   }
 
   Future<void> syncNow() async {
+    final n = session.value;
     try {
       await store?.sync();
+      if (n != session.value) return;
       if (offline) {
         offline = false;
         notifyListeners();
       }
+      if (store?.consentLost ?? false) {
+        store!.consentLost = false;
+        await refresh();
+      }
     } on ApiError catch (e) {
-      await _problem(e);
+      if (n == session.value) await _problem(e);
     }
+  }
+
+  Future<void> retryFailed() {
+    store?.retryFailed();
+    return syncNow();
   }
 
   Future<void> _problem(ApiError e) async {
@@ -217,10 +269,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Semua keadaan dikosongkan sebelum menunggu apa pun, supaya tidak ada layar yang sempat membaca separuhnya.
   Future<void> _dropSession() async {
+    phase = Phase.loading;
     api.token = null;
-    await vault.write(null);
-    await disk.delete(_accountFile);
+    _syncSoon?.cancel();
     store?.close();
     store = null;
     active = null;
@@ -228,15 +281,19 @@ class AppState extends ChangeNotifier {
     me = {};
     my = {};
     consents = {};
+    session.value++;
+    await disk.delete(_accountFile);
+    await vault.write(null);
   }
 
   Future<void> logout() async {
+    final n = session.value, s = store;
     try {
       await api.call('POST', '/logout');
     } on ApiError catch (_) {
       // Tanpa koneksi pun member tetap keluar dari ponsel ini.
     }
-    final s = store;
+    if (n != session.value) return;
     await _dropSession();
     await s?.wipe();
     notice = null;
@@ -244,14 +301,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setConsent(String k, bool v) async {
+    final n = session.value;
     await api.call('PATCH', '/my/consents', {k: v});
+    if (n != session.value) return;
+    _consentRev++;
     consents = {...consents, k: v};
-    if (k == 'health' && !v) {
-      // Termasuk ukuran yang belum sempat terkirim.
-      for (final m in measures) {
-        await store!.remove('measure', m.id);
-      }
-    }
+    if (k == 'health' && !v) await store?.dropHealth(); // termasuk yang belum sempat terkirim
     notifyListeners();
     await refresh();
   }
@@ -262,18 +317,28 @@ class AppState extends ChangeNotifier {
     _syncSoon = Timer(const Duration(seconds: 3), () => unawaited(syncNow()));
   }
 
+  Store get _open => store ?? (throw ApiError('no_session', 'Sesi Anda sudah habis. Login lagi.'));
+
   Future<void> put(String kind, String id, Map<String, dynamic> data) async {
-    await store!.put(kind, id, data);
+    await _open.put(kind, id, data);
     _soon();
   }
 
   Future<void> remove(String kind, String id) async {
-    await store!.remove(kind, id);
+    await _open.remove(kind, id);
     _soon();
   }
 
-  Future<void> setPrefs(Map<String, dynamic> patch) =>
-      put('prefs', Prefs.id, {...prefs.j, ...patch}..removeWhere((_, v) => v == null));
+  Future<void> setPrefs(Map<String, dynamic> change) async {
+    final c = {
+      for (final e in change.entries)
+        if (consent('health') || !healthPrefs.contains(e.key)) e.key: e.value,
+    };
+    if (c.isEmpty) return;
+    await _open.patch('prefs', Prefs.id, c);
+    _soon();
+  }
+
   Future<void> toggle(String key, String name) {
     final l = [...?prefs.j[key]].cast<String>();
     return setPrefs({
@@ -355,6 +420,7 @@ class AppState extends ChangeNotifier {
     _tick?.cancel();
     _syncSoon?.cancel();
     store?.close();
+    session.dispose();
     super.dispose();
   }
 }

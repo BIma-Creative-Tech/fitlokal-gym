@@ -113,9 +113,17 @@ void main() {
     expect(b.invoices.where((i) => i['status'] == 'open').single['amount'], 1050000);
     expect(b.openVisit!['condition']['in']['energy'], 4);
 
+    // A mencatat saat offline, lalu izin dicabut di B. Tidak ada data kesehatan yang tertinggal di A.
+    await a.setPrefs({'heightCm': 170, 'level': 3});
+    await a.put('measure', uuid(), {'on': '2027-01-05', 'weight': 67});
     await b.setConsent('health', false);
+    await b.toggle('favorites', 'Lat pulldown');
     await b.syncNow();
     await a.syncNow();
+    expect(a.consent('health'), false);
+    expect(a.store!.unsaved, 0);
+    expect(a.prefs.j['level'], 3, reason: 'pengaturan lain tetap tersimpan');
+    expect(a.prefs.j['favorites'], ['Plank', 'Lat pulldown']);
     expect(a.measures, isEmpty);
     expect(a.prefs.heightCm, isNull);
     expect(a.prefs.goal, 'kuat');

@@ -327,7 +327,16 @@ class Coach {
   );
   WorkItem item(String name, {int sets = 3, int? reps, int? rest, bool light = false}) {
     final e = find(name);
-    if (e == null || e.cardio) {
+    if (e == null) {
+      // Gerakan sendiri yang sudah dihapus tetapi masih dipakai rutinitas. Targetnya tetap repetisi.
+      return WorkItem(
+        exercise: name,
+        unit: 'repetisi',
+        rest: rest ?? prefs.restIsolation,
+        sets: [for (var i = 0; i < sets; i++) SetRow(reps: reps ?? 10)],
+      );
+    }
+    if (e.cardio) {
       return WorkItem(
         exercise: name,
         unit: 'menit',

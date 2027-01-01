@@ -1,18 +1,33 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/demo.dart';
 import 'package:gym_app/core/state.dart';
 import 'package:gym_app/core/store.dart';
 import 'package:gym_app/main.dart';
+import 'package:gym_app/screens/exercise.dart';
+import 'package:gym_app/screens/logger.dart';
 import 'package:gym_app/training/models.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Isi SHOTS=folder untuk menyimpan gambar setiap layar.
 final shots = Platform.environment['SHOTS'];
+
+/// Server contoh yang jawabannya bisa ditahan, untuk meniru jaringan lambat.
+class GateApi extends DemoApi {
+  Completer<void>? gate;
+  @override
+  Future<dynamic> call(String method, String path, [Object? body]) async {
+    final g = gate, r = await super.call(method, path, body);
+    await g?.future;
+    return r;
+  }
+}
 
 Future<void> fonts() async {
   for (final (f, l) in [
@@ -32,15 +47,22 @@ Future<void> fonts() async {
   }
 }
 
-Future<AppState> start(WidgetTester t, {double scale = 1, ThemeMode mode = ThemeMode.light, double width = 390}) async {
+Future<AppState> start(
+  WidgetTester t, {
+  double scale = 1,
+  ThemeMode mode = ThemeMode.light,
+  double width = 390,
+  Api? api,
+  MemoryDisk? disk,
+}) async {
   t.view.physicalSize = Size(width * 2, 844 * 2);
   t.view.devicePixelRatio = 2;
   t.platformDispatcher.textScaleFactorTestValue = scale;
   addTearDown(t.view.reset);
   addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
   final s = AppState(
-    api: DemoApi(),
-    disk: MemoryDisk(),
+    api: api ?? DemoApi(),
+    disk: disk ?? MemoryDisk(),
     vault: MemoryVault(),
     library: Library.parse(File('assets/gerakan.json').readAsStringSync()),
     gym: 'contoh',
@@ -140,6 +162,82 @@ void main() {
     await t.tap(find.text('Badan'));
     await t.pumpAndSettle();
     expect(find.text('Izinkan pencatatan'), findsOneWidget);
+    await t.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('latihan cepat di luar gym tetap bisa dimulai', (t) async {
+    final s = await start(t);
+    s.my = {...s.my, 'visits': []};
+    s.startWorkout(s.coach.start('x', []));
+    s.discardWorkout();
+    await tab(t, 'Latihan');
+    await t.tap(find.text('Latihan cepat'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Mulai').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mulai').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Di luar gym'));
+    await t.pumpAndSettle();
+    expect(s.active!.outside, true);
+    expect(find.byType(LoggerScreen), findsOneWidget);
+  });
+
+  testWidgets('ganti gerakan tidak menghapus set yang sudah selesai', (t) async {
+    final s = await start(t);
+    await tab(t, 'Latihan');
+    await t.tap(find.text('Mulai').first);
+    await t.pumpAndSettle();
+    final x = s.active!.items.first, n = s.active!.items.length;
+    x.sets.first.done = true;
+    await t.tap(find.byIcon(Icons.more_vert).first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Ganti gerakan'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(ExerciseLine).last);
+    await t.pumpAndSettle();
+    expect(s.active!.items.length, n + 1);
+    expect(s.active!.items[0].sets.single.done, true);
+    expect(s.active!.items[1].exercise, isNot(x.exercise));
+    expect(s.active!.items[1].sets.length, 2);
+  });
+
+  testWidgets('sesi habis menutup semua layar dan membuang jawaban lama', (t) async {
+    final api = GateApi(), disk = MemoryDisk();
+    final s = await start(t, api: api, disk: disk);
+    await tab(t, 'Latihan');
+    await t.tap(find.text('Mulai').first);
+    await t.pumpAndSettle();
+    final gate = api.gate = Completer<void>();
+    final late = s.refresh();
+    api.gate = null;
+    await s.logout();
+    gate.complete();
+    await late;
+    await t.pumpAndSettle();
+    expect(find.byType(LoggerScreen), findsNothing);
+    expect(find.text('Coba dengan data contoh'), findsOneWidget);
+    expect(s.my, isEmpty);
+    expect(disk.files, isEmpty);
+  });
+
+  testWidgets('ubah kondisi badan mempertahankan isian lama', (t) async {
+    final s = await start(t);
+    final id = s.openVisit!['id'];
+    await s.api.call('PUT', '/my/visits/$id/condition', {'phase': 'in', 'energy': 4, 'sleepHours': 7});
+    await s.refresh();
+    await tab(t, 'QR');
+    await t.pump(const Duration(seconds: 1));
+    await t.scrollUntilVisible(find.text('Ubah'), 200, scrollable: list);
+    await t.tap(find.text('Ubah'));
+    await t.pump();
+    await t.scrollUntilVisible(find.text('Simpan'), 200, scrollable: list);
+    await t.enterText(find.widgetWithText(TextField, 'Nyeri atau cedera'), 'bahu');
+    await t.tap(find.text('Simpan'));
+    await t.pump(const Duration(seconds: 1));
+    final c = s.openVisit!['condition']['in'];
+    expect([c['energy'], c['sleepHours'], c['pain']], [4, 7, 'bahu']);
+    await tab(t, 'Beranda');
     await t.pump(const Duration(seconds: 4));
   });
 

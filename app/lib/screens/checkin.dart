@@ -24,7 +24,10 @@ class _CheckinScreenState extends State<CheckinScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
     // Status berubah setelah petugas memindai, jadi dicek berkala selama layar ini terbuka.
-    _poll = Timer.periodic(const Duration(seconds: 10), (_) => mounted ? AppState.of(context).refresh() : null);
+    _poll = Timer.periodic(const Duration(seconds: 10), (_) {
+      final front = WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed;
+      if (mounted && front == AppLifecycleState.resumed) AppState.of(context).refreshMy();
+    });
   }
 
   @override
@@ -149,6 +152,14 @@ class _ConditionFormState extends State<ConditionForm> {
     super.dispose();
   }
 
+  void _change(Map saved) => setState(() {
+    _energy = saved['energy'];
+    _sleep = (saved['sleepHours'] as num?)?.round();
+    _weight.text = saved['weightKg'] == null ? '' : '${saved['weightKg']}'.replaceAll('.', ',');
+    _pain.text = saved['pain'] ?? '';
+    _edit = true;
+  });
+
   Future<void> _save() async {
     final s = AppState.of(context), w = _weight.text.trim().isEmpty ? null : parseNum(_weight.text);
     if (_weight.text.trim().isNotEmpty && (w == null || w < 20 || w > 350)) {
@@ -162,7 +173,7 @@ class _ConditionFormState extends State<ConditionForm> {
     };
     if (body.isEmpty) return toast(context, 'Isi minimal satu hal.');
     await s.api.call('PUT', '/my/visits/${widget.visit['id']}/condition', {'phase': widget.phase, ...body});
-    if (w != null) {
+    if (w != null && w != widget.visit['condition']?[widget.phase]?['weightKg']) {
       // Berat badan dari kunjungan ikut masuk ke grafik Progres. Satu titik per hari.
       final t = isoDay(now()), old = s.measures.where((m) => isoDay(m.on) == t).firstOrNull;
       await s.put('measure', old?.id ?? uuid(), {...?old?.toJson(), 'on': t, 'weight': w});
@@ -192,7 +203,7 @@ class _ConditionFormState extends State<ConditionForm> {
     if (saved != null && !_edit) {
       return Panel(
         title: title,
-        action: TextButton(onPressed: () => setState(() => _edit = true), child: const Text('Ubah')),
+        action: TextButton(onPressed: () => _change(saved), child: const Text('Ubah')),
         children: [
           Muted(
             [

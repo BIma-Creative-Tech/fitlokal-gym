@@ -171,7 +171,18 @@ class DemoApi extends Api {
     }
   }
 
-  void _put(Map<String, dynamic> c) => _docs['${c['kind']}:${c['id']}'] = {
+  void _put(Map<String, dynamic> c) {
+    if (c['kind'] == 'prefs') {
+      final old = _docs['prefs:${c['id']}']?['data'] as Map? ?? {};
+      c = {
+        ...c,
+        'data': {...old, ...c['data']}..removeWhere((_, v) => v == null),
+      };
+    }
+    _store(c);
+  }
+
+  void _store(Map<String, dynamic> c) => _docs['${c['kind']}:${c['id']}'] = {
     'kind': c['kind'],
     'id': c['id'],
     'data': c['deleted'] == true ? null : c['data'],

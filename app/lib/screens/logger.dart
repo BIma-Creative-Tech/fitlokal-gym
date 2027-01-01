@@ -422,10 +422,18 @@ class _ItemMenuState extends State<_ItemMenu> {
               ]),
             );
             if (r == null || !context.mounted) return;
-            act(
-              () =>
-                  w.items[i] = c.item(r.name, sets: x.work.length.clamp(1, 20), light: w.light)..superset = x.superset,
-            );
+            act(() {
+              final left = x.work.where((q) => !q.done).length;
+              final y = c.item(r.name, sets: left.clamp(1, 20), light: w.light)..superset = x.superset;
+              if (!x.sets.any((q) => q.done)) {
+                w.items[i] = y;
+              } else {
+                // Set yang sudah dikerjakan tetap tercatat di gerakan lama.
+                x.sets.removeWhere((q) => !q.done);
+                x.superset = false;
+                w.items.insert(i + 1, y);
+              }
+            });
           },
         ),
       ],

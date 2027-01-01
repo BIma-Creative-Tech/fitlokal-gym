@@ -8,12 +8,18 @@ import 'package:flutter/foundation.dart';
 import 'api.dart';
 import 'util.dart';
 
+/// Field pengaturan yang termasuk data kesehatan.
+const healthPrefs = ['heightCm', 'injury'];
+
 class Doc {
-  Doc(this.kind, this.id, this.data, this.updatedAt, {this.dirty = false, this.error});
+  Doc(this.kind, this.id, this.data, this.updatedAt, {this.dirty = false, this.error, this.patch});
   final String kind, id;
   final Map<String, dynamic>? data;
   final DateTime updatedAt;
   bool dirty;
+
+  /// Hanya untuk `prefs`: field yang berubah dan belum diterima server. Null berarti field dihapus.
+  Map<String, dynamic>? patch;
   String? error;
 
   Map<String, dynamic> toJson() => {
@@ -23,9 +29,17 @@ class Doc {
     'at': updatedAt.toIso8601String(),
     if (dirty) 'dirty': true,
     'error': ?error,
+    'patch': ?patch,
   };
-  factory Doc.fromJson(Map<String, dynamic> j) =>
-      Doc(j['kind'], j['id'], j['data'], DateTime.parse(j['at']), dirty: j['dirty'] == true, error: j['error']);
+  factory Doc.fromJson(Map<String, dynamic> j) => Doc(
+    j['kind'],
+    j['id'],
+    j['data'],
+    DateTime.parse(j['at']),
+    dirty: j['dirty'] == true,
+    error: j['error'],
+    patch: j['patch'],
+  );
 }
 
 /// Tempat menyimpan isi file. Di test cukup di memori.
@@ -81,10 +95,19 @@ class Store extends ChangeNotifier {
   int _cursor = 0;
   Future<void>? _running;
   bool _again = false, _closed = false;
+
+  /// Sudah pernah mengambil semua catatan dari server di ponsel ini.
+  bool synced = false;
+
+  /// Server menolak data kesehatan karena izinnya sudah dicabut di ponsel lain.
+  bool consentLost = false;
   String get _file => 'latihan-$memberId.json';
   String get _activeFile => 'aktif-$memberId.json';
 
   int get pending => _docs.values.where((d) => d.dirty).length;
+
+  /// Belum ada di server, termasuk yang ditolak. Semuanya hilang bila member keluar.
+  int get unsaved => _docs.values.where((d) => d.dirty || d.error != null).length;
   List<Doc> get failed => _docs.values.where((d) => d.error != null).toList();
   Iterable<Doc> of(String kind) => _docs.values.where((d) => d.kind == kind && d.data != null);
   Doc? get(String kind, String id) => _docs['$kind:$id'];
@@ -98,6 +121,7 @@ class Store extends ChangeNotifier {
         _docs['${d.kind}:${d.id}'] = d;
       }
       _cursor = j['cursor'];
+      synced = j['synced'] == true;
     } catch (_) {
       // File rusak disimpan sebagai cadangan, isinya diambil ulang dari server.
       await disk.write('rusak-$_file', s);
@@ -107,21 +131,62 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> _save() async {
-    if (!_closed) await disk.write(_file, jsonEncode({'cursor': _cursor, 'docs': _docs.values.toList()}));
+    if (!_closed) {
+      await disk.write(_file, jsonEncode({'cursor': _cursor, 'synced': synced, 'docs': _docs.values.toList()}));
+    }
   }
 
-  Future<void> put(String kind, String id, Map<String, dynamic>? data) async {
+  Future<void> put(String kind, String id, Map<String, dynamic>? data) => _put(kind, id, data);
+
+  /// Mengubah sebagian field. Yang dikirim hanya field itu, supaya perubahan dari ponsel lain tidak tertimpa.
+  Future<void> patch(String kind, String id, Map<String, dynamic> change) {
+    final old = get(kind, id);
+    return _put(
+      kind,
+      id,
+      {...?old?.data, ...change}..removeWhere((_, v) => v == null),
+      patch: jsonDecode(jsonEncode({...?old?.patch, ...change})),
+    );
+  }
+
+  Future<void> _put(String kind, String id, Map<String, dynamic>? data, {Map<String, dynamic>? patch}) async {
     final old = get(kind, id)?.updatedAt;
     var t = now().toUtc();
     if (old != null && !t.isAfter(old)) t = old.add(const Duration(milliseconds: 1));
     // Disalin lewat JSON supaya bentuknya sama dengan yang datang dari server dan tidak ikut berubah dari layar.
     final copy = data == null ? null : jsonDecode(jsonEncode(data)) as Map<String, dynamic>;
-    _docs['$kind:$id'] = Doc(kind, id, copy, t, dirty: true);
+    _docs['$kind:$id'] = Doc(kind, id, copy, t, dirty: true, patch: patch);
     notifyListeners();
     await _save();
   }
 
   Future<void> remove(String kind, String id) => put(kind, id, null);
+
+  /// Mengirim ulang catatan yang pernah ditolak server.
+  void retryFailed() {
+    for (final d in failed) {
+      d.dirty = true;
+      d.error = null;
+    }
+    notifyListeners();
+  }
+
+  /// Menghapus data kesehatan dari ponsel. Server menghapus miliknya sendiri saat izin dicabut.
+  Future<void> dropHealth() async {
+    final n = _docs.length;
+    _docs.removeWhere((_, d) => d.kind == 'measure');
+    var changed = n != _docs.length;
+    for (final d in _docs.values.where((d) => d.kind == 'prefs')) {
+      for (final k in healthPrefs) {
+        if (d.data?.containsKey(k) ?? false) changed = true;
+        d.data?.remove(k);
+        d.patch?.remove(k);
+      }
+    }
+    if (!changed) return;
+    notifyListeners();
+    await _save();
+  }
 
   /// Hanya satu sinkronisasi berjalan. Permintaan yang datang di tengah jalan diulang sekali setelahnya.
   Future<void> sync() {
@@ -150,7 +215,7 @@ class Store extends ChangeNotifier {
               'kind': d.kind,
               'id': d.id,
               'updatedAt': d.updatedAt.toIso8601String(),
-              if (d.data == null) 'deleted': true else 'data': d.data,
+              if (d.data == null) 'deleted': true else 'data': d.patch ?? d.data,
             },
         ],
       });
@@ -160,19 +225,32 @@ class Store extends ChangeNotifier {
         d.error = null;
       }
       for (final x in r['rejected']) {
-        _docs['${x['kind']}:${x['id']}']?.error = x['message'];
+        final d = send.where((d) => d.kind == x['kind'] && d.id == x['id']).firstOrNull;
+        if (d == null) continue;
+        if (x['error'] == 'no_consent') {
+          _docs.remove('${d.kind}:${d.id}');
+          consentLost = true;
+        } else {
+          d.error = x['message'];
+        }
+      }
+      for (final d in send) {
+        if (d.error == null) d.patch = null;
       }
       for (final x in r['docs']) {
         final k = '${x['kind']}:${x['id']}';
-        if (_docs[k]?.dirty ?? false) continue; // diubah lagi selama pengiriman, tunggu giliran berikutnya
+        final mine = _docs[k], at = DateTime.parse(x['updatedAt']);
+        if (mine?.dirty ?? false) continue; // diubah lagi selama pengiriman, tunggu giliran berikutnya
+        if (mine?.error != null && !at.isAfter(mine!.updatedAt)) continue; // versi yang ditolak belum ada di server
         if (x['deleted'] == true) {
           _docs.remove(k);
         } else {
-          _docs[k] = Doc(x['kind'], x['id'], x['data'], DateTime.parse(x['updatedAt']));
+          _docs[k] = Doc(x['kind'], x['id'], x['data'], at);
         }
       }
       _cursor = r['cursor'];
       more = r['more'] == true || dirty.length > send.length;
+      if (!more) synced = true;
       await _save();
       notifyListeners();
     }

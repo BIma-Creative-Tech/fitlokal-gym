@@ -36,10 +36,12 @@ const S = {
 const parse = (s, v) => { const r = s.safeParse(v ?? {}); if (!r.success) { const i = r.error.issues[0]; throw new Reject(400, 'invalid', /^(Invalid|Too|Unrecognized)/.test(i.message) ? `Isian ${i.path.join('.') || 'data'} tidak valid.` : i.message, { field: i.path.join('.') }); } return r.data; };
 const WEB = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
-export async function buildApp({ db, qrSecret, now = () => new Date(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300 } }) {
+export async function buildApp({ db, qrSecret, now = () => new Date(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300, token: 1500 } }) {
   if (!qrSecret || qrSecret.length < 32) throw new Error('QR_SECRET minimal 32 karakter');
   const app = Fastify({ logger: logger && { ...(logger === true ? {} : logger), serializers: { req: r => ({ method: r.method, path: r.url.split('?')[0], ip: r.ip }) } }, trustProxy, bodyLimit: 1e6 });
-  await app.register(rateLimit, { max: limits.all, timeWindow: '1 minute', errorResponseBuilder: () => new Reject(429, 'rate', 'Terlalu banyak permintaan. Coba lagi sebentar.') });
+  // Banyak ponsel memakai satu IP di WiFi gym. Permintaan dengan token punya batas sendiri per IP yang lebih longgar.
+  const byIp = req => req.ip, hasToken = req => /^Bearer ./.test(req.headers.authorization ?? '') || (req.headers.cookie ?? '').includes(auth.COOKIE + '=');
+  await app.register(rateLimit, { keyGenerator: req => (hasToken(req) ? 't:' : '') + req.ip, max: (req, key) => key.startsWith('t:') ? limits.token : limits.all, timeWindow: '1 minute', errorResponseBuilder: () => new Reject(429, 'rate', 'Terlalu banyak permintaan. Coba lagi sebentar.') });
   app.addHook('onSend', async (req, rep) => { rep.headers({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" }); if (req.url.startsWith('/v1/')) rep.header('cache-control', 'no-store'); });
   app.setErrorHandler((e, req, rep) => {
     if (e instanceof Reject) return rep.code(e.status).send({ error: e.code, message: e.message, ...e.extra });
@@ -71,7 +73,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), cookieSec
   const invoices = (q, memberId) => q.rows('select i.*, (select coalesce(sum(amount),0)::bigint from payment p where p.invoice_id = i.id and not p.excess) as paid from invoice i where member_id = $1 order by created_at desc', [memberId]);
 
   // --- akun
-  app.post('/v1/login', { config: { rateLimit: { max: limits.login, timeWindow: '1 minute' } } }, async (req, rep) => {
+  app.post('/v1/login', { config: { rateLimit: { keyGenerator: byIp, max: limits.login, timeWindow: '1 minute' } } }, async (req, rep) => {
     const b = parse(S.login, req.body), { maxAge, ...r } = await auth.login(db, await db.findGym(b.gym), b.username, b.password, now(), req.ip);
     if (req.headers['x-requested-with'] !== 'gym') return r;
     rep.header('set-cookie', `${auth.COOKIE}=${r.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${cookieSecure ? '; Secure' : ''}`); const { token, ...web } = r; return web;
@@ -79,7 +81,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), cookieSec
   on('POST', '/logout', ANY, async ({ q, ctx, rep }) => { await q.query('delete from session where token_hash = $1', [sha(ctx.token)]); rep.header('set-cookie', `${auth.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`); return { ok: true }; }, { allowTemp: true });
   on('POST', '/password', ANY, async ({ q, ctx, req }) => { await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); return { ok: true }; }, { allowTemp: true });
   on('GET', '/me', ANY, async ({ q, ctx }) => ({ name: ctx.me.name, role: ctx.me.role, mustChange: ctx.me.must_change, gym: { name: ctx.gym.name, rules: ctx.me.role === 'member' ? undefined : ctx.gym.rules }, today: ctx.today, branches: (await q.rows('select id, name from branch where active order by name')).filter(b => !ctx.me.branches || ctx.me.role === 'member' || ctx.me.branches.includes(b.id)) }), { allowTemp: true });
-  app.post('/v1/register', { config: { rateLimit: { max: limits.register, timeWindow: '1 minute' } } }, async req => {
+  app.post('/v1/register', { config: { rateLimit: { keyGenerator: byIp, max: limits.register, timeWindow: '1 minute' } } }, async req => {
     const b = parse(S.register, req.body), gym = await db.findGym(b.gym); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.');
     // Jawaban sama walaupun nomor sudah terdaftar, supaya keanggotaan seseorang tidak bisa ditebak dari luar.
     await db.gym(gym.id, async q => mem.createMember(q, await ctxOf(q, gym.id, null), b)).catch(e => { if (!['phone_used', '23505'].includes(e.code)) throw e; });

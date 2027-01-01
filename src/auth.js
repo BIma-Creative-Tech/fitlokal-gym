@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { Reject, checkPassword, hashPassword, sha } from './util.js';
+import { Reject, checkPassword, hashPassword, phone, sha } from './util.js';
 import { audit } from './billing.js';
 const MAX_FAIL = 5, LOCK_MS = 15 * 6e4, H = 36e5, TTL = { member: 60 * 24 * H, trainer: 30 * 24 * H, admin: 12 * H, owner: 12 * H };
 const DUMMY = await hashPassword('tidak-ada-akun');
@@ -7,21 +7,26 @@ export const COOKIE = 'gym_session';
 
 const SALAH = 'Username atau password salah. Setelah 5 kali salah, tunggu 15 menit.';
 
+export async function openSession(q, gymId, a, now) {
+  const token = `${gymId}.${randomBytes(32).toString('base64url')}`, exp = new Date(+now + TTL[a.role]);
+  await q.query('insert into session (gym_id, token_hash, account_id, expires_at, created_at) values ($1,$2,$3,$4,$5)', [gymId, sha(token), a.id, exp, now]);
+  return { token, expiresAt: exp, role: a.role, name: a.name, mustChange: a.must_change, maxAge: TTL[a.role] / 1000 };
+}
+
 export async function login(db, gym, username, password, now, origin) {
   const o = sha(String(origin));
   // Hasil dikembalikan dulu supaya hitungan gagal tetap tersimpan, baru ditolak di luar transaksi.
   const r = gym && await db.gym(gym.id, async q => {
-    const a = await q.one('select * from account where username = $1 for update', [username.trim().toLowerCase()]); if (!a || !a.active) return null;
+    // Nomor WhatsApp juga diterima. Username yang sama persis selalu didahulukan.
+    const u = username.trim().toLowerCase(), a = await q.one('select * from account where username = $1 or id = (select account_id from member where phone = $2) order by username = $1 desc limit 1 for update', [u, /^\+?[0-9][0-9 -]{7,}$/.test(u) ? phone(u) : null]); if (!a || !a.active) return null;
     const f = await q.one('select * from login_fail where account_id = $1 and origin = $2', [a.id, o]); if (f?.locked_until > now) return null;
     if (!await checkPassword(password, a.password_hash)) {
       const n = (f?.failed ?? 0) + 1, lock = n >= MAX_FAIL;
       await q.query('insert into login_fail (gym_id, account_id, origin, failed, locked_until) values ($1,$2,$3,$4,$5) on conflict (gym_id, account_id, origin) do update set failed = excluded.failed, locked_until = excluded.locked_until', [gym.id, a.id, o, lock ? 0 : n, lock ? new Date(+now + LOCK_MS) : null]); return { bad: true };
     }
     if (a.must_change && a.temp_expires_at && a.temp_expires_at < now) return { expired: true };
-    const token = `${gym.id}.${randomBytes(32).toString('base64url')}`, exp = new Date(+now + TTL[a.role]);
     await q.query('delete from login_fail where account_id = $1 and origin = $2', [a.id, o]); await q.query('delete from session where account_id = $1 and expires_at < $2', [a.id, now]);
-    await q.query('insert into session (gym_id, token_hash, account_id, expires_at, created_at) values ($1,$2,$3,$4,$5)', [gym.id, sha(token), a.id, exp, now]);
-    return { token, expiresAt: exp, role: a.role, name: a.name, mustChange: a.must_change, maxAge: TTL[a.role] / 1000 };
+    return openSession(q, gym.id, a, now);
   });
   if (!r) await checkPassword(password, DUMMY); // akun tidak ada dan akun terkunci dijawab sama
   if (!r || r.bad) throw new Reject(401, 'bad_login', SALAH);

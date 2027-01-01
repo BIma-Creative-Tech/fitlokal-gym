@@ -311,6 +311,26 @@ class AppState extends ChangeNotifier {
       'username': username.trim().toLowerCase(),
       'password': password,
     });
+    await _signIn(r);
+  }
+
+  /// Kode dikirim ke WhatsApp. Jawabannya sama untuk nomor yang tidak terdaftar.
+  Future<String> requestCode(String gym, String phone) async =>
+      (await api.call('POST', '/login/code', {'gym': gym.trim().toLowerCase(), 'phone': phone.trim()}))['ticket'];
+
+  /// Membuat password baru dengan kode, lalu langsung masuk. Mengembalikan username.
+  Future<String> loginWithCode(String gym, String ticket, String code, String password) async {
+    final r = await api.call('POST', '/login/code/confirm', {
+      'gym': gym.trim().toLowerCase(),
+      'ticket': ticket,
+      'code': code,
+      'next': password,
+    });
+    await _signIn(r);
+    return r['username'];
+  }
+
+  Future<void> _signIn(Map r) async {
     await disk.delete(_accountFile);
     api.token = r['token'];
     await vault.write(api.token);

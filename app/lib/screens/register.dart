@@ -16,7 +16,10 @@ class PrivacyNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const Lines([
     Line('Yang disimpan', 'Identitas, kontak, pembayaran, kunjungan, dan catatan yang Anda isi sendiri'),
-    Line('Dipakai untuk', 'Menjalankan membership, mencatat progres, dan mengirim tagihan serta jadwal'),
+    Line(
+      'Dipakai untuk',
+      'Menjalankan membership, mencatat progres, serta mengirim kode login, tagihan, dan jadwal lewat WhatsApp atau aplikasi',
+    ),
     Line('Yang bisa melihat', 'Petugas gym sesuai tugasnya, dan trainer bila Anda mengizinkan'),
     Line('Kondisi badan', 'Hanya disimpan setelah Anda mengizinkannya secara terpisah'),
     Line(
@@ -133,7 +136,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     Icon(Icons.check_circle, size: 64, color: context.tone.good),
     Text('Pendaftaran terkirim', style: context.text.headlineMedium, textAlign: TextAlign.center),
     const Text(
-      'Admin akan menghubungi Anda lewat WhatsApp untuk melengkapi data dan pembayaran. Username dan password diberikan setelah lunas.',
+      'Admin akan menghubungi Anda lewat WhatsApp untuk melengkapi data dan pembayaran. Setelah lunas, Anda menerima petunjuk login dan membuat password sendiri.',
       textAlign: TextAlign.center,
     ),
     FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Kembali ke login')),

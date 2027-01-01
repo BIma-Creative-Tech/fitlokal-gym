@@ -3,7 +3,9 @@
 ## M1 Membership
 Sudah ada dan lolos test:
 - Pemisahan data antar gym di database, role pemilik, admin, trainer, dan member, serta batas per cabang.
-- Login, password sementara 7 hari, terkunci setelah 5 kali salah.
+- Login dengan username atau nomor WhatsApp, terkunci setelah 5 kali salah.
+- Setelah pembayaran pertama, petunjuk login dikirim lewat WhatsApp. Member membuat password sendiri setelah memasukkan kode, juga saat lupa password. Password sementara dari admin tetap ada sebagai cadangan.
+- Pengirim WhatsApp: nomor biasa lewat service `wa/`, atau WhatsApp resmi dari Meta.
 - Member: pendaftaran mandiri, input admin, edit data, impor, persetujuan data pribadi. Di bawah 18 tahun wajib ada nama orang tua atau wali.
 - Paket, tagihan, pembayaran sebagian, perpanjangan beberapa bulan, upgrade dengan sisa nilai.
 - Pembatalan tagihan dan pengembalian karena salah bayar dengan persetujuan pemilik.
@@ -11,7 +13,7 @@ Sudah ada dan lolos test:
 - QR yang berganti tiap 30 detik, check-in, check-out, penutupan otomatis, kondisi badan.
 - Web admin untuk semua hal di atas, kecuali impor dan akun staf yang baru berupa API.
 
-Belum: kirim ke Odoo (kejadiannya sudah masuk tabel `outbox`), payment gateway, kirim login lewat email dan WhatsApp, freeze membership, tagihan lintas cabang.
+Belum: kirim ke Odoo (kejadiannya sudah masuk tabel `outbox`), payment gateway, kirim petunjuk login lewat email, freeze membership, tagihan lintas cabang.
 
 ## M2 Aplikasi member
 Sudah ada dan lolos test:
@@ -27,9 +29,11 @@ Sudah ada dan lolos test:
 - 10 pertanyaan setelah login pertama. Hasilnya saran program, rencana latihan, dan target makan. Program yang disarankan mengikuti pilihan "Disarankan untuk" di menu Paket. Ukuran badan dan cedera hanya diminta setelah member mengizinkan. Umur diambil dari data member bila sudah ada.
 - Kotak pemberitahuan: tagihan baru, pembayaran, pembatalan, pengembalian uang, dan poin dari ajakan atau streak.
 - Pengingat yang dijadwalkan di ponsel dan jalan tanpa internet: jadwal latihan, masa aktif (7, 3, 1, dan 0 hari), tagihan jatuh tempo, dan hitung mundur istirahat di layar kunci.
-- Foto perkembangan dengan perbandingan, untuk usia 18 tahun ke atas dan setelah member mengizinkan. Foto dienkripsi di API sebelum masuk database, ikut pindah saat ganti ponsel, dan hanya bisa dibuka pemiliknya. Bila staf membuat ulang password member, foto terkunci sampai PIN foto dimasukkan. Mencabut izin menghapus semuanya. Di ponsel, layarnya tidak bisa di-screenshot.
+- Foto perkembangan dengan perbandingan, untuk usia 18 tahun ke atas dan setelah member mengizinkan. Foto dienkripsi di API sebelum masuk database, ikut pindah saat ganti ponsel, dan hanya bisa dibuka pemiliknya. Bila staf membuat ulang password member, foto terkunci sampai PIN foto dimasukkan. PIN yang lupa dipulihkan dengan kode WhatsApp. Mencabut izin menghapus semuanya. Di ponsel, layarnya tidak bisa di-screenshot.
 
 Belum ada push notification: kejadian dari server baru terlihat saat aplikasi dibuka. Untuk mengirimnya saat aplikasi tertutup, perlu proyek Firebase.
+
+Belum diuji: kirim WhatsApp dengan nomor asli dan dengan akun Meta asli.
 
 Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasilnya perlu dibandingkan dengan makanan yang ditimbang.
 

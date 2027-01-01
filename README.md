@@ -28,12 +28,28 @@ Buka http://127.0.0.1:3900, kode gym `contoh`, login `dewi.admin` atau `pemilik`
 - `data/makanan.csv` hanya daftar contoh. Daftar lengkap dibaca dari file di `FOODS_FILE` dengan kolom yang sama.
 - Scan makanan aktif bila `AI_URL` dan `AI_MODEL` diisi. Layanannya harus memakai format chat completions dan bisa membaca gambar.
 
+## WhatsApp
+Dipakai untuk petunjuk login setelah pembayaran pertama, kode login pertama atau lupa password, dan kode pemulihan PIN foto. Password tidak pernah dikirim lewat chat. Kode hanya disimpan sebagai HMAC, berlaku 10 menit, 5 percobaan, dan paling banyak 5 kode per member dalam 24 jam.
+
+`WA_FILE` menunjuk file JSON, satu pengirim per gym. File ini berisi token, jadi simpan sebagai secret:
+```
+{
+  "gym-a": { "kind": "gateway", "url": "http://wa-gym-a:3100", "token": "sama dengan WA_TOKEN" },
+  "gym-b": { "kind": "cloud", "phoneNumberId": "123", "token": "...", "templates": { "otp": "kode_login", "invite": "petunjuk_login" } }
+}
+```
+- `cloud` memakai WhatsApp resmi dari Meta. Template `otp` harus kategori authentication dengan tombol salin kode, dan template `invite` punya dua isian: nama member dan nama gym.
+- `gateway` memakai nomor WhatsApp biasa lewat service di folder `wa/`, satu container per nomor. Jalur ini tidak resmi, dan nomornya bisa diblokir WhatsApp.
+- **Pada jalur `gateway`, kode yang terkirim terlihat di ponsel pemilik nomor.** Orang yang memegang ponsel itu bisa masuk sebagai member. Pakai nomor khusus yang dipegang pemilik, bukan ponsel meja depan.
+
+Menyalakan `wa/`: isi `WA_NUMBER`, `WA_KEY` (`openssl rand -base64 32`), dan `WA_TOKEN` (`openssl rand -hex 32`), pasang volume di `/data`, lalu masukkan kode penautan dari log ke WhatsApp di ponsel. Jangan buka port-nya ke internet.
+
 ## Foto perkembangan
 - Aktif bila `PHOTO_KEY` diisi. Foto dienkripsi AES-256-GCM di API sebelum masuk database, dengan kunci berbeda untuk setiap member. Kunci member dibungkus `PHOTO_KEY`.
 - Simpan `PHOTO_KEY` di secret manager, terpisah dari backup database. Backup database tanpa kunci ini tidak bisa membuka foto, dan kunci yang hilang berarti fotonya hilang.
 - Enkripsi ini tidak melindungi dari orang yang menguasai server sekaligus kuncinya.
 - Ganti kunci: isi `PHOTO_KEY=baru,lama`, restart semua server aplikasi, lalu jalankan `node scripts/rotate-photo-key.js`. Buang kunci lama hanya setelah script itu melaporkan 0 gagal. Backup database lama tetap memerlukan kunci lama.
-- Member membuat PIN foto. Bila staf membuat ulang password member, fotonya terkunci sampai PIN dimasukkan, paling banyak 5 percobaan sehari. Mencabut izin tidak membuka kunci itu. Member yang lupa password dan PIN sekaligus bisa menghapus fotonya, tetapi belum bisa memakai fitur foto lagi sampai ada verifikasi lewat kode ke ponselnya.
+- Member membuat PIN foto. Bila staf membuat ulang password member, fotonya terkunci sampai PIN dimasukkan, paling banyak 5 percobaan sehari. Mencabut izin tidak membuka kunci itu. PIN yang lupa dipulihkan dengan kode WhatsApp ke nomor yang tercatat saat PIN dibuat, bukan ke nomor yang diganti staf setelahnya.
 
 ## Aplikasi Android
 Ada di folder `app/` (Flutter). Cara menjalankan, test, dan build ada di `app/README.md`.

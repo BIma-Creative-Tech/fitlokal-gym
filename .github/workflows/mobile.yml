@@ -38,7 +38,7 @@ jobs:
           cat "$RUNNER_TEMP/server.log"; exit 1
       - run: flutter test
         working-directory: app
-        env: { SERVER: "http://127.0.0.1:3900" }
+        env: { SERVER: "http://127.0.0.1:3900", SERVER_LOG: "${{ runner.temp }}/server.log" }
   apk:
     needs: test
     runs-on: ubuntu-24.04

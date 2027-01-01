@@ -396,11 +396,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> setConsent(String k, bool v) async {
     final n = session.value;
-    await api.call('PATCH', '/my/consents', {k: v});
+    final r = await api.call('PATCH', '/my/consents', {k: v});
     if (n != session.value) return;
     _consentRev++;
     consents = {...consents, k: v};
     if (k == 'health' && !v) await store?.dropHealth(); // termasuk yang belum sempat terkirim
+    await store?.consentChanged(r['healthEpoch']);
     notifyListeners();
     await refresh();
   }

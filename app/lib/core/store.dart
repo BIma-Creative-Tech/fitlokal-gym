@@ -93,6 +93,9 @@ class Store extends ChangeNotifier {
   final String memberId;
   final _docs = <String, Doc>{};
   int _cursor = 0;
+
+  /// Penanda pencabutan izin kesehatan terakhir yang diketahui ponsel ini. Dikirim supaya catatan lama tidak masuk lagi.
+  int? _healthEpoch;
   Future<void>? _running;
   bool _again = false, _closed = false;
 
@@ -121,6 +124,7 @@ class Store extends ChangeNotifier {
         _docs['${d.kind}:${d.id}'] = d;
       }
       _cursor = j['cursor'];
+      _healthEpoch = j['healthEpoch'];
       synced = j['synced'] == true;
     } catch (_) {
       // File rusak disimpan sebagai cadangan, isinya diambil ulang dari server.
@@ -132,7 +136,10 @@ class Store extends ChangeNotifier {
 
   Future<void> _save() async {
     if (!_closed) {
-      await disk.write(_file, jsonEncode({'cursor': _cursor, 'synced': synced, 'docs': _docs.values.toList()}));
+      await disk.write(
+        _file,
+        jsonEncode({'cursor': _cursor, 'synced': synced, 'healthEpoch': ?_healthEpoch, 'docs': _docs.values.toList()}),
+      );
     }
   }
 
@@ -169,6 +176,12 @@ class Store extends ChangeNotifier {
       d.error = null;
     }
     notifyListeners();
+  }
+
+  /// Dipanggil setelah member mengubah izinnya sendiri di ponsel ini.
+  Future<void> consentChanged(int? epoch) {
+    _healthEpoch = epoch;
+    return _save();
   }
 
   /// Menghapus data kesehatan dari ponsel. Server menghapus miliknya sendiri saat izin dicabut.
@@ -209,6 +222,7 @@ class Store extends ChangeNotifier {
       final dirty = _docs.values.where((d) => d.dirty).toList(), send = dirty.sublist(0, min(dirty.length, 50));
       final r = await api.call('POST', '/my/sync', {
         'since': _cursor,
+        'healthEpoch': ?_healthEpoch,
         'changes': [
           for (final d in send)
             {
@@ -237,6 +251,9 @@ class Store extends ChangeNotifier {
       for (final d in send) {
         if (d.error == null) d.patch = null;
       }
+      // Izin dicabut di ponsel lain: semua data kesehatan yang dibuat sebelumnya dibuang, lalu diisi dari jawaban server.
+      if (_healthEpoch != null && _healthEpoch != r['healthEpoch']) await dropHealth();
+      _healthEpoch = r['healthEpoch'];
       for (final x in r['docs']) {
         final k = '${x['kind']}:${x['id']}';
         final mine = _docs[k], at = DateTime.parse(x['updatedAt']);

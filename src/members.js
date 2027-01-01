@@ -52,10 +52,10 @@ export async function updateMember(q, ctx, id, { privacyAccepted, ...d }) {
 }
 
 const QUEUE = "(m.status = 'registered' or m.reapplied_at is not null) and ($1::uuid[] is null or m.branch_id = any($1))";
-/** Yang paling lama menunggu tampil lebih dulu. */
+/** Yang paling lama menunggu tampil lebih dulu. Mendaftar lagi tidak memindahkan antreannya ke belakang. */
 export const registrations = async (q, branches, offset) => ({
   total: (await q.one(`select count(*)::int as n from member m where ${QUEUE}`, [branches])).n,
-  rows: await q.rows(`select m.id, m.name, m.phone, m.status, b.name as branch, m.reapplied_at is not null as again, r.name as again_branch, coalesce(m.reapplied_at, m.created_at) as at from member m join branch b on b.id = m.branch_id left join branch r on r.id = m.reapplied_branch_id where ${QUEUE} order by 8, m.id limit 50 offset $2`, [branches, offset]),
+  rows: await q.rows(`select m.id, m.name, m.phone, m.status, b.name as branch, m.reapplied_at is not null as again, r.name as again_branch, coalesce(m.reapplied_at, m.created_at) as at, case when m.status = 'registered' then m.created_at else m.reapplied_at end as since from member m join branch b on b.id = m.branch_id left join branch r on r.id = m.reapplied_branch_id where ${QUEUE} order by since, m.id limit 50 offset $2`, [branches, offset]),
 });
 export async function reapply(q, ctx, d) {
   const m = await q.one('update member set reapplied_at = $2, reapplied_branch_id = $3 where phone = $1 returning id', [phone(d.phone), ctx.now, d.branchId]);

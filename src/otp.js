@@ -6,14 +6,14 @@ import { phoneProven, recoveryPhone, savePin, unlockSession } from './photos.js'
 import { Reject, maskPhone, phone as clean, sha } from './util.js';
 
 // Jatah login dan foto terpisah, dan satu alamat jaringan tidak bisa menghabiskan jatah login seseorang.
-const MINUTES = 10, TRIES = 5, PER_DAY = { login: 10, photo: 5 }, PER_ORIGIN = 4, ALL = 30, GAP = 60_000;
+const MINUTES = 10, TRIES = 5, PER_DAY = { login: 10, photo: 5 }, PER_ORIGIN = 4, ALL = 30, FAILED_ORIGIN = 10, GAP = 60_000;
 const mac = (secret, id, code) => createHmac('sha256', secret).update(`otp|${id}|${code}`).digest('base64url');
 const SALAH = () => new Reject(422, 'bad_code', 'Kode salah atau sudah tidak berlaku. Cek lagi, atau minta kode baru.');
 
 /** Membuat kode, atau menyebut batas yang tercapai. `id` dibuat aplikasi, jadi jawaban yang hilang di jaringan tidak menghilangkan kodenya. Baris member sudah dikunci. */
 async function create(q, ctx, secret, { id, memberId, purpose, phone, ip }) {
-  const day = new Date(+ctx.now - 864e5), origin = sha('otp|' + ip), r = await q.one('select count(*)::int as total, count(*) filter (where not unsent)::int as n, count(*) filter (where origin = $4 and not unsent)::int as mine, max(created_at) filter (where not unsent) as last from otp where member_id = $1 and created_at > $2 and purpose = $3', [memberId, day, purpose, origin]);
-  if (r.last && ctx.now - r.last < GAP) return { limit: 'wait' }; if (r.total >= ALL || r.n >= PER_DAY[purpose] || purpose === 'login' && r.mine >= PER_ORIGIN) return { limit: 'day' };
+  const day = new Date(+ctx.now - 864e5), origin = sha('otp|' + ip), r = await q.one('select count(*)::int as total, count(*) filter (where origin = $4 and unsent)::int as failed, count(*) filter (where not unsent)::int as n, count(*) filter (where origin = $4 and not unsent)::int as mine, max(created_at) filter (where not unsent) as last from otp where member_id = $1 and created_at > $2 and purpose = $3', [memberId, day, purpose, origin]);
+  if (r.last && ctx.now - r.last < GAP) return { limit: 'wait' }; if (r.total >= ALL || r.n >= PER_DAY[purpose] || purpose === 'login' && (r.mine >= PER_ORIGIN || r.failed >= FAILED_ORIGIN)) return { limit: 'day' };
   await q.query("select pg_advisory_xact_lock(hashtext('otp'), hashtext($1))", [ctx.gym.id]);
   const g = await q.one('select count(*)::int as n, count(*) filter (where origin = $2)::int as mine from otp where created_at > $1 and not unsent', [day, origin]); if (g.n >= ctx.gym.rules.otpPerDay || g.mine >= ctx.gym.rules.otpPerDay / 2) return { limit: 'gym' };
   const code = String(randomInt(1e6)).padStart(6, '0'), x = await q.one('insert into otp (gym_id, id, member_id, purpose, phone, origin, code_mac, created_at, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict do nothing returning id', [ctx.gym.id, id, memberId, purpose, phone, origin, mac(secret, id, code), ctx.now, new Date(+ctx.now + MINUTES * 6e4)]);
@@ -23,7 +23,7 @@ async function create(q, ctx, secret, { id, memberId, purpose, phone, ip }) {
 export const dropCode = (q, id, now) => q.query('update otp set expires_at = $2, unsent = tries = 0 where id = $1 and used_at is null', [id, now]);
 /** Percobaan dihitung sebelum kodenya dibandingkan. */
 async function use(q, ctx, secret, id, purpose, memberId, code) {
-  const r = await q.one('update otp set tries = tries + 1 where id = $1 and purpose = $2 and member_id = $3 and used_at is null and tries < $4 and expires_at > $5 returning *', [id, purpose, memberId, TRIES, ctx.now]); if (!r) return null;
+  const r = await q.one('update otp set tries = tries + 1 where id = $1 and purpose = $2 and member_id = $3 and used_at is null and not unsent and tries < $4 and expires_at > $5 returning *', [id, purpose, memberId, TRIES, ctx.now]); if (!r) return null;
   const a = Buffer.from(mac(secret, id, code)), b = Buffer.from(r.code_mac); if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   await q.query('update otp set used_at = $2 where id = $1', [id, ctx.now]); return r;
 }

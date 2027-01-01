@@ -88,3 +88,7 @@ test('PIN pertama hanya mencatat nomor yang sudah dibuktikan dengan kode', async
   const staf = (await w.masuk(B, 'dibuat-oleh-staf')).token; eq((await w.call(staf, 'GET', '/my/photos')).s, 423); eq((await w.call(staf, 'POST', '/my/photo-code', { ticket: randomUUID() })).b.error, 'no_recovery');
   await w.call(w.adm, 'PATCH', '/members/' + id, { phone: A }); const m = await w.masuk(A); eq((await w.call(m.token, 'GET', '/my/photos')).s, 423); eq((await w.call(m.token, 'POST', '/my/photo-unlock', { pin: '482915' })).s, 200); eq(await nomor(), A);
 });
+test('pengirim mati: satu jaringan tidak bisa memblokir kode member setelah pengirim pulih', async t => {
+  const w = await dunia(t); await w.member(A); w.wa.down = 'pasti'; for (let i = 0; i < 35; i++) { await w.minta(A); await new Promise(x => setTimeout(x, 5)); } w.wa.down = false; eq((await w.exec('select count(*)::int as n from otp')).rows[0].n, 10);
+  await w.minta(A, 'contoh', undefined, '10.0.0.9'); eq(w.out.length, 1);
+});

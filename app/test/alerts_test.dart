@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app/core/alerts.dart';
 import 'package:gym_app/core/photos.dart';
+import 'package:gym_app/core/util.dart';
 import 'package:gym_app/device.dart';
 import 'package:gym_app/training/models.dart';
 
@@ -114,8 +115,8 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final box = FilePhotoBox(dir.path), b = Uint8List.fromList([1, 2, 3]);
     expect(await box.list('a'), isEmpty);
-    await box.add('a', DateTime(2027, 1, 4), 'depan', b);
-    await box.add('a', DateTime(2026, 11, 2), 'samping', b);
+    await box.add(Shot('a', uuid(), DateTime(2027, 1, 4), 'depan'), b);
+    await box.add(Shot('a', uuid(), DateTime(2026, 11, 2), 'samping'), b);
     await File('${dir.path}/foto/a/2027-01-05_depan_x.jpg.tmp').writeAsBytes(b); // sisa penulisan yang terputus
     final l = await box.list('a');
     expect([for (final s in l) s.pose], ['samping', 'depan']);

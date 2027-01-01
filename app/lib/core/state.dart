@@ -59,6 +59,7 @@ class AppState extends ChangeNotifier {
 
   final Alerts alerts;
   final PhotoBox photos;
+  PhotoStore? photoStore;
 
   /// Menutup layar dari screenshot dan daftar aplikasi terakhir.
   final void Function(bool hide) hideScreen;
@@ -355,6 +356,7 @@ class AppState extends ChangeNotifier {
     if (n != session.value) return s.close();
     s.addListener(notifyListeners);
     store = s;
+    photoStore = PhotoStore(api, disk, photos, s.memberId);
     if (a != null) active = Workout.fromJson(a['id'], a);
   }
 
@@ -375,6 +377,7 @@ class AppState extends ChangeNotifier {
     offline = false;
     await _saveAccount();
     if (!consent('health')) await store?.dropHealth();
+    if (!consent('photo')) await photoStore?.wipe();
     await _loadFoods();
     return n == session.value;
   }
@@ -406,6 +409,7 @@ class AppState extends ChangeNotifier {
       if (!await _fetch()) return;
       notifyListeners();
       await store?.sync();
+      if (consent('photo')) await photoStore?.push();
     } on ApiError catch (e) {
       if (n == session.value) await _problem(e);
     }
@@ -455,6 +459,8 @@ class AppState extends ChangeNotifier {
     _syncSoon?.cancel();
     store?.close();
     store = null;
+    photoStore?.close();
+    photoStore = null;
     active = null;
     _stopRest();
     me = {};
@@ -466,7 +472,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    final n = session.value, s = store;
+    final n = session.value, s = store, p = photoStore;
     try {
       await api.call('POST', '/logout');
     } on ApiError catch (_) {
@@ -475,6 +481,7 @@ class AppState extends ChangeNotifier {
     if (n != session.value) return;
     await _dropSession();
     await s?.wipe();
+    await p?.wipe();
     notice = null;
     _to(Phase.login);
   }
@@ -487,6 +494,7 @@ class AppState extends ChangeNotifier {
     consents = {...consents, k: v};
     if (k == 'health' && !v) await store?.dropHealth(); // termasuk yang belum sempat terkirim
     await store?.consentChanged(r['healthEpoch']);
+    if (k == 'photo' && !v) await photoStore?.wipe();
     notifyListeners();
     await refresh();
   }

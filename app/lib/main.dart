@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image_picker/image_picker.dart';
@@ -43,6 +44,8 @@ class SecureVault implements Vault {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!_demo && _apiUrl.isEmpty) throw StateError('Build tanpa API_URL. Lihat app/README.md.');
+  // Foto dan data kesehatan hanya boleh lewat koneksi terenkripsi.
+  if (kReleaseMode && !_demo && !_apiUrl.startsWith('https://')) throw StateError('API_URL harus memakai https.');
   final lib = Library.parse(await rootBundle.loadString('assets/gerakan.json'));
   final dir = (await getApplicationSupportDirectory()).path;
   final cache = await getTemporaryDirectory();

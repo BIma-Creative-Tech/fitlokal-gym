@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
 import '../nutrition/logic.dart' show ageOn;
+import 'nutrition.dart' show cleanPhoto;
 
 class PhotoPanel extends StatelessWidget {
   const PhotoPanel({super.key});
@@ -26,7 +27,7 @@ class PhotoScreen extends StatefulWidget {
 
 class _PhotoScreenState extends State<PhotoScreen> {
   late final AppState _s = AppState.read(context);
-  late final String _member = _s.member['id'];
+  late final PhotoStore _p = _s.photoStore!;
   late final int? _age = ageOn(_s.member['born'], now());
   final _bytes = <String, Future<Uint8List?>>{};
   List<Shot>? _all;
@@ -37,22 +38,25 @@ class _PhotoScreenState extends State<PhotoScreen> {
   void initState() {
     super.initState();
     _s.hideScreen(true);
+    _p.addListener(_load);
     _load();
+    if (_s.consent('photo')) _p.sync();
   }
 
   @override
   void dispose() {
+    _p.removeListener(_load);
     _s.hideScreen(false);
     super.dispose();
   }
 
   Future<void> _load() async {
-    final l = await _s.photos.list(_member);
+    final l = await _p.list();
     if (mounted) setState(() => _all = l);
   }
 
   Widget _image(Shot s, {double? height, BoxFit fit = BoxFit.cover}) => FutureBuilder(
-    future: _bytes[s.file] ??= _s.photos.read(s),
+    future: _bytes[s.file] ??= _p.box.read(s),
     builder: (_, r) => r.data == null
         ? SizedBox(
             height: height,
@@ -78,6 +82,11 @@ class _PhotoScreenState extends State<PhotoScreen> {
       return;
     }
     if (raw == null || !mounted) return;
+    final photo = await cleanPhoto(raw); // tanpa lokasi dan data tersembunyi lain
+    if (!mounted) return;
+    if (photo == null || photo.length > 700000) {
+      return toast(context, photo == null ? 'Foto ini tidak bisa dibaca. Coba foto lain.' : 'Foto ini terlalu besar.');
+    }
     var on = dayOf(now());
     if (!camera) {
       final d = await showDatePicker(
@@ -93,12 +102,10 @@ class _PhotoScreenState extends State<PhotoScreen> {
       on = d;
     }
     try {
-      await _s.photos.add(_member, on, _pose, raw);
+      await _p.add(on, _pose, photo);
     } catch (_) {
       if (mounted) toast(context, 'Foto belum tersimpan. Cek sisa penyimpanan ponsel.');
-      return;
     }
-    await _load();
   }
 
   Future<void> _open(Shot s) => showDialog<void>(
@@ -115,15 +122,14 @@ class _PhotoScreenState extends State<PhotoScreen> {
                 final ok = await confirm(
                   c,
                   'Hapus foto ini?',
-                  'Foto hanya ada di ponsel ini, jadi tidak bisa dikembalikan.',
+                  'Foto dihapus dari ponsel dan server, dan tidak bisa dikembalikan.',
                   yes: 'Hapus',
                   danger: true,
                 );
                 if (!ok) return;
-                await _s.photos.remove(s);
+                await _p.remove(s);
                 _bytes.remove(s.file);
                 if (c.mounted) Navigator.pop(c);
-                await _load();
               },
             ),
           ],
@@ -161,6 +167,18 @@ class _PhotoScreenState extends State<PhotoScreen> {
         ),
       ];
     }
+    if (!AppState.of(context).consent('photo')) {
+      return [
+        const Text('Simpan foto dari bulan ke bulan, lalu bandingkan perubahannya.'),
+        const Muted(
+          'Foto dienkripsi sebelum disimpan di server dan hanya bisa dibuka dari akun Anda. Staf dan trainer tidak punya menu untuk melihatnya. Anda bisa mencabut izin kapan saja di Profil, dan semua foto ikut terhapus.',
+        ),
+        BusyButton('Izinkan dan mulai', () async {
+          await _s.setConsent('photo', true);
+          await _p.sync();
+        }),
+      ];
+    }
     final l = _all!.where((s) => s.pose == _pose).toList();
     return [
       Segments(
@@ -171,6 +189,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
           _a = _b = null;
         }),
       ),
+      if (_p.problem case final x?) Note(x),
       if (l.length > 1) _compare(l),
       if (l.isEmpty)
         const Muted(
@@ -188,7 +207,27 @@ class _PhotoScreenState extends State<PhotoScreen> {
             for (final s in l.reversed)
               InkWell(
                 onTap: () => _open(s),
-                child: ClipRRect(borderRadius: BorderRadius.circular(12), child: _image(s)),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRRect(borderRadius: BorderRadius.circular(12), child: _image(s)),
+                    if (!_p.isSent(s))
+                      const Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: CircleAvatar(
+                          radius: 13,
+                          backgroundColor: Colors.black54,
+                          child: Icon(
+                            Icons.cloud_upload_outlined,
+                            size: 16,
+                            color: Colors.white,
+                            semanticLabel: 'Belum tersimpan di server',
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
           ],
         ),
@@ -199,7 +238,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
       ),
       OutlinedButton(onPressed: () => _add(false), child: const Text('Pilih dari galeri')),
       const Muted(
-        'Foto disimpan di ponsel ini saja dan tidak dikirim ke gym. Foto hilang bila aplikasi dihapus atau Anda ganti ponsel, jadi simpan salinannya sendiri bila perlu.',
+        'Foto tersimpan terenkripsi di server dan ikut pindah saat Anda ganti ponsel. Hanya Anda yang bisa membukanya.',
       ),
     ];
   }

@@ -11,6 +11,7 @@ class DemoApi extends Api {
   }
   final _docs = <String, Map<String, dynamic>>{};
   int _rev = 0;
+  final _photos = <String, Map<String, dynamic>>{};
   final _consents = <String, dynamic>{
     'privacy': true,
     'health': true,
@@ -350,10 +351,24 @@ class DemoApi extends Api {
           for (final n in _my['notices']) {...n as Map, 'read': true},
         ];
         return {'ok': true};
+      case 'GET /my/photos':
+        return {
+          'epoch': 0,
+          'limit': 60,
+          'photos': [
+            for (final e in _photos.entries) {'id': e.key, 'on': e.value['on'], 'pose': e.value['pose']},
+          ],
+        };
+      case final p when p.contains(' /my/photos/'):
+        final id = path.split('/').last;
+        if (method == 'GET') return {'image': _photos[id]!['image']};
+        method == 'PUT' ? _photos[id] = b.cast() : _photos.remove(id);
+        return {'ok': true};
       case 'GET /my/consents':
         return {..._consents};
       case 'PATCH /my/consents':
         _consents.addAll(b.cast());
+        if (b['photo'] == false) _photos.clear();
         if (b['health'] == false) _docs.removeWhere((_, d) => ['measure', 'food', 'water'].contains(d['kind']));
         return {'ok': true, 'healthEpoch': 0};
       case 'GET /packages':

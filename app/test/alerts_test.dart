@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app/core/alerts.dart';
 import 'package:gym_app/core/photos.dart';
+import 'package:gym_app/device.dart';
 import 'package:gym_app/training/models.dart';
 
 void main() {
@@ -48,7 +49,7 @@ void main() {
     expect(plan(prefs: on, until: null), isEmpty);
     expect(plan(prefs: const {'due': false}), isEmpty);
   });
-  test('masa aktif diingatkan 7, 3, 1, dan 0 hari sebelumnya, tanpa dobel dengan tagihan', () {
+  test('masa aktif diingatkan 7, 3, 1, dan 0 hari sebelumnya, juga saat tagihannya belum dibayar', () {
     expect(plan(until: '2027-01-06'), ['1/5 9.0 Membership habis 1 hari lagi', '1/6 9.0 Membership habis hari ini']);
     expect(plan().length, 4);
     final i = {
@@ -59,7 +60,22 @@ void main() {
       'paid': 100000,
       'snapshot': {'name': 'Membership Bulanan'},
     };
-    expect(plan(until: '2027-01-06', invoices: [i]), ['1/7 9.0 Tagihan jatuh tempo hari ini']);
+    expect(plan(until: '2027-01-08', invoices: [i]), [
+      '1/5 9.0 Membership habis 3 hari lagi',
+      '1/7 9.0 Membership habis 1 hari lagi',
+      '1/7 9.0 Tagihan jatuh tempo hari ini',
+      '1/8 9.0 Membership habis hari ini',
+    ]);
+    // Tagihan yang lewat jatuh tempo tidak menghentikan pengingat masa aktif.
+    expect(
+      plan(
+        until: '2027-01-08',
+        invoices: [
+          {...i, 'due_on': '2027-01-03'},
+        ],
+      ).length,
+      3,
+    );
     expect(
       plan(
         invoices: [
@@ -76,6 +92,22 @@ void main() {
       ).length,
       4,
     );
+  });
+  test('salinan sementara pemilih foto dihapus, file lain tidak', () async {
+    final d = await Directory.systemTemp.createTemp('cache'), u = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    addTearDown(() => d.delete(recursive: true));
+    for (final f in [
+      '$u/IMG_1.jpg',
+      'scaled_IMG_1.jpg',
+      '${u}8123456789012345678.jpg',
+      'lain/IMG_2.jpg',
+      'catatan.json',
+    ]) {
+      await (await File('${d.path}/$f').create(recursive: true)).writeAsString('x');
+    }
+    await clearPicked(d);
+    final left = [for (final f in d.listSync(recursive: true).whereType<File>()) f.path.substring(d.path.length + 1)];
+    expect(left..sort(), ['catatan.json', 'lain/IMG_2.jpg']);
   });
   test('foto disimpan per member dan urut tanggal', () async {
     final dir = await Directory.systemTemp.createTemp('foto');

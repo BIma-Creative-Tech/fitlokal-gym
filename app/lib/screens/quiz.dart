@@ -179,7 +179,7 @@ class _QuizScreenState extends State<QuizScreen> {
     });
     if (health && _a.kg != null && _a.kg != _last) await _s.saveWeight(_a.kg!);
     if (!mounted) return;
-    if (_a.time != 'bebas') unawaited(_s.alerts.ask().catchError((_) => false));
+    unawaited(_s.checkAlerts(ask: true));
     _plan = _a.plan(_s.coach);
     _go(_count);
   }

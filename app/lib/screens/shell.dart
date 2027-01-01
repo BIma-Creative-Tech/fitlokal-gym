@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/state.dart';
 import '../core/theme.dart';
+import '../core/widgets.dart';
 import 'checkin.dart';
 import 'home.dart';
 import 'notices.dart';
@@ -26,6 +27,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final s = AppState.read(context);
+    unawaited(s.checkAlerts());
+    if (s.photoLost) {
+      s.photoLost = false;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => toast(context, 'Foto terakhir belum tersimpan karena ponsel menutup aplikasi. Silakan ambil lagi.'),
+      );
+    }
   }
 
   @override
@@ -40,6 +49,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused) s.background(true);
     if (state != AppLifecycleState.resumed) return;
     s.background(false);
+    unawaited(s.checkAlerts());
     unawaited(s.refresh());
   }
 

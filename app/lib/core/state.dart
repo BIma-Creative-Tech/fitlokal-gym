@@ -228,6 +228,22 @@ class AppState extends ChangeNotifier {
     unawaited(alerts.plan(l));
   }
 
+  /// Notifikasi aplikasi ini diizinkan di ponsel. Dicek lagi setiap aplikasi dibuka.
+  bool alertsAllowed = true;
+  Future<void> checkAlerts({bool ask = false}) async {
+    try {
+      final ok = await (ask ? alerts.ask() : alerts.allowed());
+      if (ok == alertsAllowed) return;
+      alertsAllowed = ok;
+      notifyListeners();
+    } catch (_) {
+      // Ponsel yang tidak bisa menjawab dianggap mengizinkan, supaya tidak muncul peringatan yang salah.
+    }
+  }
+
+  /// Foto terakhir hilang karena Android menutup aplikasi saat kamera terbuka.
+  bool photoLost = false;
+
   /// Dipanggil saat aplikasi ditutup ke belakang dan saat dibuka lagi.
   void background(bool hidden) => unawaited(alerts.rest(hidden && prefs.remind.rest ? restUntil : null));
 
@@ -434,8 +450,7 @@ class AppState extends ChangeNotifier {
     phase = Phase.loading;
     // Pengingat milik member ini tidak boleh muncul untuk pemakai ponsel berikutnya.
     _planned = '';
-    unawaited(alerts.plan([]));
-    unawaited(alerts.rest(null));
+    unawaited(alerts.clear());
     api.token = null;
     _syncSoon?.cancel();
     store?.close();

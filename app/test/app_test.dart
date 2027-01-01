@@ -79,6 +79,12 @@ class FakeAlerts extends Alerts {
   @override
   Future<void> plan(List<Reminder> l) async => planned = l;
   @override
+  Future<void> clear() async {
+    planned = [];
+    until = null;
+  }
+
+  @override
   Future<void> rest(DateTime? t) async => until = t;
 }
 

@@ -52,6 +52,10 @@ class _NoticeScreenState extends State<NoticeScreen> {
       body: PageList(
         onRefresh: s.refresh,
         children: [
+          if (!s.alertsAllowed) ...[
+            const Note('Notifikasi aplikasi ini belum diizinkan, jadi pengingat tidak akan muncul.'),
+            OutlinedButton(onPressed: () => openReminders(context), child: const Text('Atur pengingat')),
+          ],
           if (s.notices.isEmpty)
             const Muted('Belum ada pemberitahuan. Tagihan, pembayaran, dan reward akan tampil di sini.')
           else
@@ -88,7 +92,8 @@ class ReminderSheet extends StatefulWidget {
 
 class _ReminderSheetState extends State<ReminderSheet> with WidgetsBindingObserver {
   late final AppState _s = AppState.read(context);
-  bool _allowed = true, _exact = true;
+  bool _exact = true;
+  bool get _allowed => _s.alertsAllowed;
   @override
   void initState() {
     super.initState();
@@ -109,12 +114,9 @@ class _ReminderSheetState extends State<ReminderSheet> with WidgetsBindingObserv
   }
 
   Future<void> _check() async {
-    final a = await _s.alerts.allowed(), e = await _s.alerts.exact();
-    if (!mounted) return;
-    setState(() {
-      _allowed = a;
-      _exact = e;
-    });
+    await _s.checkAlerts();
+    final e = await _s.alerts.exact();
+    if (mounted) setState(() => _exact = e);
   }
 
   Future<void> _save({String? Function()? workout, bool? due, bool? rest}) async {
@@ -126,10 +128,8 @@ class _ReminderSheetState extends State<ReminderSheet> with WidgetsBindingObserv
   }
 
   Future<void> _ask() async {
-    final ok = await _s.alerts.ask();
-    if (!mounted) return;
-    setState(() => _allowed = ok);
-    if (!ok) toast(context, 'Izinkan lewat Pengaturan ponsel, Aplikasi, Notifikasi.');
+    await _s.checkAlerts(ask: true);
+    if (mounted && !_allowed) toast(context, 'Izinkan lewat Pengaturan ponsel, Aplikasi, Notifikasi.');
   }
 
   @override

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -43,15 +45,24 @@ class AndroidAlerts extends Alerts {
   // Waktunya sudah berupa titik waktu yang pasti, jadi zona waktunya cukup UTC.
   static tz.TZDateTime _at(DateTime t) => tz.TZDateTime.from(t, tz.UTC);
 
+  // Nomor dihitung dari waktunya, jadi pengingat yang sama selalu bernomor sama dan tidak menimpa yang lain.
+  static int _id(DateTime t, int i) => _first + t.millisecondsSinceEpoch ~/ 60000 * 16 + i % 16;
+
   @override
   Future<void> plan(List<Reminder> l) => _queue(() async {
+    for (final x in await _p.getActiveNotifications()) {
+      if ((x.id ?? 0) >= _first) await _p.cancel(id: x.id!, tag: x.tag);
+    }
+    final t = DateTime.now();
     for (final x in await _p.pendingNotificationRequests()) {
-      if (x.id >= _first) await _p.cancel(id: x.id);
+      // Android boleh menunda alarm beberapa menit. Yang jamnya baru lewat dibiarkan muncul.
+      final late = x.id >= _first && x.id < _id(t, 0) && x.id > _id(t.subtract(const Duration(hours: 1)), 0);
+      if (x.id >= _first && !late) await _p.cancel(id: x.id);
     }
     for (final (i, r) in l.indexed) {
-      if (!r.at.isAfter(DateTime.now())) continue;
+      if (!r.at.isAfter(t)) continue;
       await _p.zonedSchedule(
-        id: _first + i,
+        id: _id(r.at, i),
         scheduledDate: _at(r.at),
         title: r.title,
         body: r.body,
@@ -62,6 +73,9 @@ class AndroidAlerts extends Alerts {
       );
     }
   });
+
+  @override
+  Future<void> clear() => _queue(_p.cancelAll);
 
   @override
   Future<void> rest(DateTime? until) => _queue(() async {
@@ -107,4 +121,20 @@ class AndroidAlerts extends Alerts {
       ),
     );
   });
+}
+
+const _uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+/// Menghapus salinan yang ditinggalkan pemilih foto di folder cache: folder dan foto kamera bernama UUID, serta hasil perkecilannya.
+/// Foto asli di galeri tidak berada di folder ini.
+Future<void> clearPicked(Directory cache) async {
+  final dir = RegExp('^$_uuid\$'), file = RegExp('^(scaled_.*|$_uuid\\d*\\.jpe?g)\$', caseSensitive: false);
+  try {
+    await for (final f in cache.list(followLinks: false)) {
+      final n = f.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+      if (f is Directory ? dir.hasMatch(n) : file.hasMatch(n)) await f.delete(recursive: true);
+    }
+  } on FileSystemException catch (_) {
+    // Dicoba lagi saat memilih foto berikutnya atau saat aplikasi dibuka.
+  }
 }

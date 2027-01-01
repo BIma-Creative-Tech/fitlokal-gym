@@ -27,8 +27,11 @@ class Alerts {
   Future<bool> exact() async => true;
   Future<void> askExact() async {}
 
-  /// Mengganti semua jadwal lama.
+  /// Mengganti semua jadwal lama, termasuk yang sudah tampil tetapi tidak berlaku lagi.
   Future<void> plan(List<Reminder> l) async {}
+
+  /// Menghapus semua jadwal dan yang masih tampil.
+  Future<void> clear() async {}
 
   /// Hitung mundur istirahat selama aplikasi tidak terbuka. Null menghapusnya.
   Future<void> rest(DateTime? until) async {}
@@ -69,15 +72,17 @@ List<Reminder> planReminders({
     }
   }
   if (prefs.due) {
-    // Perpanjangan yang sudah dibuat tagihannya cukup diingatkan lewat tagihan itu.
-    final renewing = open.any((i) => const ['membership', 'upgrade'].contains(i['kind']));
-    if (end != null && !renewing) {
+    // Tagihan yang belum dibayar belum memperpanjang apa pun, jadi masa aktif tetap diingatkan.
+    final renewing = open.any((i) => i['kind'] == 'membership');
+    if (end != null) {
       for (final n in const [7, 3, 1, 0]) {
         l.add(
           Reminder(
             on(end, -n, 9),
             n == 0 ? 'Membership habis hari ini' : 'Membership habis $n hari lagi',
-            'Berlaku sampai ${tglIso(until)}. Perpanjang lewat Profil atau di meja depan.',
+            renewing
+                ? 'Berlaku sampai ${tglIso(until)}. Bayar tagihan perpanjangan Anda di meja depan.'
+                : 'Berlaku sampai ${tglIso(until)}. Perpanjang lewat Profil atau di meja depan.',
           ),
         );
       }

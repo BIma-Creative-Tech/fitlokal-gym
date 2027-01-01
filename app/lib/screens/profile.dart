@@ -123,7 +123,9 @@ class ProfileScreen extends StatelessWidget {
             children: [
               Line(
                 'Pengingat',
-                s.prefs.remind.workout == null
+                !s.alertsAllowed
+                    ? 'Notifikasi belum diizinkan, jadi pengingat tidak muncul'
+                    : s.prefs.remind.workout == null
                     ? 'Jadwal latihan, masa aktif, dan waktu istirahat'
                     : 'Latihan pukul ${s.prefs.remind.workout!.replaceAll(':', '.')}',
                 trailing: const Icon(Icons.chevron_right),

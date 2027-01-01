@@ -107,8 +107,5 @@ export async function deletePhoto(q, ctx, id) {
   await lockMember(q, ctx.member.id); const r = await pinRow(q, ctx); await notLocked(q, ctx, r); if (!r) return { ok: true };
   await q.query('delete from photo where id = $1 and member_id = $2', [id, ctx.member.id]); await q.query('insert into photo_gone (gym_id, member_id, id) values ($1,$2,$3) on conflict do nothing', [ctx.gym.id, ctx.member.id, id]); return { ok: true };
 }
-/** Izin dicabut: semua foto dan kuncinya dihapus. PIN ikut dihapus kecuali sesi ini masih terkunci, supaya staf tidak bisa menggantinya dengan PIN sendiri. */
-export async function wipePhotos(q, ctx, memberId) {
-  for (const t of ['photo', 'photo_gone', 'photo_key']) await q.query(`delete from ${t} where member_id = $1`, [memberId]);
-  await q.query('delete from photo_pin where member_id = $1 and (not locked or exists (select 1 from session where token_hash = $2 and photo_ok))', [memberId, sha(ctx.token ?? '')]);
-}
+/** Izin dicabut: semua foto dan kuncinya dihapus. PIN sengaja tetap ada. Bila ikut terhapus, staf yang membuat ulang password bisa memasang PIN sendiri. */
+export async function wipePhotos(q, memberId) { for (const t of ['photo', 'photo_gone', 'photo_key']) await q.query(`delete from ${t} where member_id = $1`, [memberId]); }

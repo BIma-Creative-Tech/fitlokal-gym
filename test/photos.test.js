@@ -72,6 +72,8 @@ test('mencabut izin saat terkunci tidak membuka jalan untuk PIN buatan staf', as
   eq((await izin(staf, false)).s, 200); eq(await jumlah(), 0); await izin(staf, true); eq((await buat(staf, '739164')).b.error, 'photo_locked'); eq((await w.simpan(staf, randomUUID())).s, 423);
   // Member membuka dengan PIN lamanya. Setelah itu sesi staf tetap tertutup.
   const m = await w.login(a.username, 'contoh', 'dibuat-oleh-staf'), id = randomUUID(); eq((await w.call(m, 'GET', '/my/photos')).s, 423); eq((await w.call(m, 'POST', '/my/photo-unlock', { pin: PIN })).s, 200); eq((await w.simpan(m, id)).s, 200); eq((await w.call(staf, 'GET', '/my/photos/' + id)).s, 423);
-  // Yang sudah memasukkan PIN boleh mulai dari awal dengan PIN baru.
-  await izin(m, false); await izin(m, true); eq((await buat(m, '739164')).s, 200); eq((await w.simpan(m, randomUUID())).s, 200);
+  // Yang sudah memasukkan PIN boleh mulai dari awal dengan PIN baru, dan sesi staf tetap tertutup.
+  const baru = randomUUID(); await izin(m, false); await izin(m, true); eq((await buat(m, '739164')).s, 200); eq((await w.simpan(m, baru)).s, 200); eq((await w.call(staf, 'GET', '/my/photos/' + baru)).s, 423);
+  // Izin sudah dicabut sebelum password dibuat ulang: staf tetap tidak bisa memasang PIN.
+  const b = await w.member('081211110002'); await izin(b.tok, false); const l2 = (await w.call(w.adm, 'POST', `/members/${b.id}/login`)).b, staf2 = await w.login(l2.username, 'contoh', l2.temporaryPassword); await w.call(staf2, 'POST', '/password', { current: l2.temporaryPassword, next: 'dibuat-oleh-staf' }); await izin(staf2, true); eq((await buat(staf2, '739164')).s, 423);
 });

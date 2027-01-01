@@ -5,7 +5,7 @@ create table photo_key (
   primary key (gym_id, member_id), foreign key (gym_id, member_id) references member on delete cascade
 );
 -- PIN foto dari member. locked menyala saat staf membuat ulang password, supaya password baru saja tidak cukup untuk membuka foto.
--- Terpisah dari photo_key, karena selama terkunci PIN harus tetap ada walaupun izin foto dicabut.
+-- Terpisah dari photo_key, karena PIN harus tetap ada walaupun izin foto dicabut.
 create table photo_pin (
   gym_id uuid not null, member_id uuid not null, pin_hash text not null, locked boolean not null default false, tries int not null default 0, tries_on date,
   primary key (gym_id, member_id), foreign key (gym_id, member_id) references member on delete cascade

@@ -88,7 +88,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
     rep.header('set-cookie', `${auth.COOKIE}=${r.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${cookieSecure ? '; Secure' : ''}`); const { token, ...web } = r; return web;
   });
   on('POST', '/logout', ANY, async ({ q, ctx, rep }) => { await q.query('delete from session where token_hash = $1', [sha(ctx.token)]); rep.header('set-cookie', `${auth.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`); return { ok: true }; }, { allowTemp: true });
-  on('POST', '/password', ANY, async ({ q, ctx, req }) => { await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); return { ok: true }; }, { allowTemp: true });
+  on('POST', '/password', ANY, async ({ q, ctx, req }) => { await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); if (ctx.member) await photo.passwordChanged(q, ctx); return { ok: true }; }, { allowTemp: true });
   on('GET', '/me', ANY, async ({ q, ctx }) => ({ name: ctx.me.name, role: ctx.me.role, mustChange: ctx.me.must_change, gym: { name: ctx.gym.name, rules: ctx.me.role === 'member' ? undefined : ctx.gym.rules }, today: ctx.today, branches: (await q.rows('select id, name from branch where active order by name')).filter(b => !ctx.me.branches || ctx.me.role === 'member' || ctx.me.branches.includes(b.id)) }), { allowTemp: true });
   app.post('/v1/register', { config: { rateLimit: { keyGenerator: byIp, max: limits.register, timeWindow: '1 minute' } } }, async req => {
     const b = parse(S.register, req.body), gym = await db.findGym(b.gym); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.');
@@ -170,15 +170,18 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
 
   // --- aplikasi member
-  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id) }));
+  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id), photoEpoch: await photo.photoEpoch(q, ctx.member.id) }));
   on('POST', '/my/notices/read', ME, ({ q, ctx, req }) => markRead(q, ctx, parse(z.strictObject({ upTo: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }), req.body).upTo));
   on('GET', '/my/qr', ME, ({ ctx }) => qrToken(qrSecret, ctx.gym.id, ctx.member.id, +ctx.now));
   on('POST', '/my/invoices', ME, ({ q, ctx, req }) => bill.createInvoice(q, ctx, { memberId: ctx.member.id, ...parse(S.invoice, req.body) }));
   // Foto perkembangan: hanya pemiliknya, selalu terenkripsi di database, dan tidak boleh disimpan di cache perantara.
   on('GET', '/my/photos', ME, ({ q, ctx }) => photo.listPhotos(q, ctx, photoKeys));
-  on('GET', '/my/photos/:id', ME, ({ q, ctx, req, rep }) => { rep.header('cache-control', 'no-store'); return photo.readPhoto(q, ctx, photoKeys, parse(z.uuid(), req.params.id)); });
-  on('PUT', '/my/photos/:id', ME, ({ q, ctx, req }) => photo.savePhoto(q, ctx, photoKeys, parse(z.uuid(), req.params.id), parse(photo.photoBody, req.body)));
-  on('DELETE', '/my/photos/:id', ME, ({ q, ctx, req }) => photo.deletePhoto(q, ctx, parse(z.uuid(), req.params.id)));
+  const photoId = req => parse(z.uuid(), req.params.id).toLowerCase(); // huruf besar atau kecil menunjuk foto yang sama
+  on('GET', '/my/photos/:id', ME, ({ q, ctx, req, rep }) => { rep.header('cache-control', 'no-store'); return photo.readPhoto(q, ctx, photoKeys, photoId(req)); });
+  on('PUT', '/my/photos/:id', ME, ({ q, ctx, req }) => photo.savePhoto(q, ctx, photoKeys, photoId(req), parse(photo.photoBody, req.body)));
+  on('DELETE', '/my/photos/:id', ME, ({ q, ctx, req }) => photo.deletePhoto(q, ctx, photoId(req)));
+  on('POST', '/my/photo-pin', ME, ({ q, ctx, req }) => photo.setPin(q, ctx, photoKeys, parse(photo.pinBody, req.body)));
+  on('POST', '/my/photo-unlock', ME, ({ q, ctx, req }) => photo.unlock(q, ctx, photoKeys, parse(photo.pinBody, req.body)));
   on('GET', '/my/consents', ME, async ({ q, ctx }) => Object.fromEntries((await q.rows('select distinct on (kind) kind, granted from consent where member_id = $1 order by kind, id desc', [ctx.member.id])).map(x => [x.kind, x.granted])));
   on('PATCH', '/my/consents', ME, async ({ q, ctx, req }) => { await bill.lockMember(q, ctx.member.id); await mem.setConsents(q, ctx, ctx.member.id, parse(S.consents, req.body)); return { ok: true, healthEpoch: await train.healthEpoch(q, ctx.member.id) }; });
   on('PUT', '/my/visits/:id/condition', ME, async ({ q, ctx, req }) => { const { phase, ...c } = parse(S.cond, req.body); if (!await mem.hasConsent(q, ctx.member.id, 'health')) throw new Reject(403, 'no_consent', 'Izinkan pencatatan data kesehatan dulu di menu Privasi.'); const v = await q.one("update visit set condition = coalesce(condition, '{}') || jsonb_build_object($3::text, $4::jsonb) where id = $1 and member_id = $2 and in_on = $5::date returning id, condition", [req.params.id, ctx.member.id, phase, c, ctx.today]); if (!v) throw new Reject(404, 'not_found', 'Kunjungan hari ini tidak ditemukan.'); return v; });

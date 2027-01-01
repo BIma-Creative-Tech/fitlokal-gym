@@ -27,7 +27,7 @@ Sudah ada dan lolos test:
 - 10 pertanyaan setelah login pertama. Hasilnya saran program, rencana latihan, dan target makan. Program yang disarankan mengikuti pilihan "Disarankan untuk" di menu Paket. Ukuran badan dan cedera hanya diminta setelah member mengizinkan. Umur diambil dari data member bila sudah ada.
 - Kotak pemberitahuan: tagihan baru, pembayaran, pembatalan, pengembalian uang, dan poin dari ajakan atau streak.
 - Pengingat yang dijadwalkan di ponsel dan jalan tanpa internet: jadwal latihan, masa aktif (7, 3, 1, dan 0 hari), tagihan jatuh tempo, dan hitung mundur istirahat di layar kunci.
-- Foto perkembangan dengan perbandingan, untuk usia 18 tahun ke atas dan setelah member mengizinkan. Foto dienkripsi di API sebelum masuk database, ikut pindah saat ganti ponsel, dan hanya bisa dibuka pemiliknya. Mencabut izin menghapus semuanya. Di ponsel, layarnya tidak bisa di-screenshot.
+- Foto perkembangan dengan perbandingan, untuk usia 18 tahun ke atas dan setelah member mengizinkan. Foto dienkripsi di API sebelum masuk database, ikut pindah saat ganti ponsel, dan hanya bisa dibuka pemiliknya. Bila staf membuat ulang password member, foto terkunci sampai PIN foto dimasukkan. Mencabut izin menghapus semuanya. Di ponsel, layarnya tidak bisa di-screenshot.
 
 Belum ada push notification: kejadian dari server baru terlihat saat aplikasi dibuka. Untuk mengirimnya saat aplikasi tertutup, perlu proyek Firebase.
 

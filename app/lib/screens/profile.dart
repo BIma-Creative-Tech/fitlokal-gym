@@ -12,7 +12,7 @@ import 'rewards.dart';
 
 const consentTexts = {
   'health': ('Kondisi badan dan makan', 'Energi, tidur, nyeri, berat, ukuran badan, dan catatan makan'),
-  'photo': ('Foto perkembangan', 'Disimpan terenkripsi di server, hanya bisa dibuka Anda'),
+  'photo': ('Foto perkembangan', 'Disimpan terenkripsi di server dan dilindungi PIN Anda'),
   'scan_ai': ('Scan makanan dengan AI', 'Foto makanan dikirim ke layanan AI dan tidak disimpan'),
   'trainer': ('Trainer boleh melihat progres', 'Hanya trainer yang mendampingi Anda'),
   'promo': ('Promosi lewat WhatsApp dan email', 'Tagihan dan jadwal tetap dikirim'),
@@ -162,13 +162,17 @@ class ProfileScreen extends StatelessWidget {
               ),
               BusyButton('Keluar', () async {
                 await s.syncNow();
-                final n = (s.store?.unsaved ?? 0) + ((await s.photoStore?.unsent())?.length ?? 0);
+                // Foto dikirim dulu, tetapi koneksi yang lambat tidak menahan member untuk keluar.
+                if (s.consent('photo')) {
+                  await s.photoStore?.push().timeout(const Duration(seconds: 20), onTimeout: () {});
+                }
+                final n = (s.store?.unsaved ?? 0) + (await s.photoStore?.pending() ?? 0);
                 if (!context.mounted) return;
                 final ok = await confirm(
                   context,
                   'Keluar dari aplikasi?',
                   n > 0 || s.active != null
-                      ? '${n > 0 ? '$n catatan atau foto belum tersimpan di server' : 'Latihan yang sedang berjalan belum disimpan'} dan akan hilang dari ponsel ini.'
+                      ? '${n > 0 ? '$n catatan, foto, atau penghapusan foto belum tersimpan di server' : 'Latihan yang sedang berjalan belum disimpan'} dan akan hilang dari ponsel ini.'
                       : 'Semua catatan dan foto sudah tersimpan di server.',
                   yes: 'Keluar',
                   danger: n > 0 || s.active != null,

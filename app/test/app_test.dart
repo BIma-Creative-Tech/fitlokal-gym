@@ -648,6 +648,10 @@ void main() {
     expect(find.text('Ambil foto'), findsNothing, reason: 'izinnya diminta dulu');
     await t.tap(find.text('Izinkan dan mulai'));
     await t.pumpAndSettle();
+    expect(find.text('Ambil foto'), findsNothing, reason: 'PIN dibuat dulu');
+    await t.enterText(find.byType(TextField), '482915');
+    await t.tap(find.text('Simpan PIN'));
+    await t.pumpAndSettle();
     expect(find.byType(Image), findsOneWidget);
     expect(find.text('Bandingkan'), findsNothing);
     await show(t, find.text('Ambil foto'));
@@ -841,6 +845,13 @@ void main() {
       await t.tap(find.text('Badan'));
       await t.pumpAndSettle();
       await t.runAsync(() => s.setConsent('photo', true));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Foto perkembangan'));
+      await t.pumpAndSettle();
+      await shot(t, '$name-foto-pin');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      unawaited(s.photoStore!.setPin('482915'));
       await t.pumpAndSettle();
       for (final (d, c) in [(90, Colors.blueGrey), (45, Colors.teal), (0, Colors.indigo)]) {
         final b = (await t.runAsync(() => photo(c, Colors.white)))!;

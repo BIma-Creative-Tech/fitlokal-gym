@@ -32,7 +32,8 @@ Buka http://127.0.0.1:3900, kode gym `contoh`, login `dewi.admin` atau `pemilik`
 - Aktif bila `PHOTO_KEY` diisi. Foto dienkripsi AES-256-GCM di API sebelum masuk database, dengan kunci berbeda untuk setiap member. Kunci member dibungkus `PHOTO_KEY`.
 - Simpan `PHOTO_KEY` di secret manager, terpisah dari backup database. Backup database tanpa kunci ini tidak bisa membuka foto, dan kunci yang hilang berarti fotonya hilang.
 - Enkripsi ini tidak melindungi dari orang yang menguasai server sekaligus kuncinya.
-- Ganti kunci dengan `PHOTO_KEY=baru,lama`. Kunci member dibungkus ulang saat fotonya dibuka. Kunci lama boleh dibuang setelah `select distinct master_id from photo_key` hanya berisi kunci baru.
+- Ganti kunci: isi `PHOTO_KEY=baru,lama`, restart semua server aplikasi, lalu jalankan `node scripts/rotate-photo-key.js`. Buang kunci lama hanya setelah script itu melaporkan 0 gagal. Backup database lama tetap memerlukan kunci lama.
+- Member membuat PIN foto. Bila staf membuat ulang password member, fotonya terkunci sampai PIN dimasukkan, paling banyak 5 percobaan sehari. PIN yang lupa tidak bisa dipulihkan: member mencabut izin foto, semua foto terhapus, lalu mulai lagi.
 
 ## Aplikasi Android
 Ada di folder `app/` (Flutter). Cara menjalankan, test, dan build ada di `app/README.md`.

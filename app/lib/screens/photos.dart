@@ -1,7 +1,7 @@
-import 'dart:typed_data';
-
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/api.dart';
 import '../core/photos.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
@@ -171,12 +171,37 @@ class _PhotoScreenState extends State<PhotoScreen> {
       return [
         const Text('Simpan foto dari bulan ke bulan, lalu bandingkan perubahannya.'),
         const Muted(
-          'Foto dienkripsi sebelum disimpan di server dan hanya bisa dibuka dari akun Anda. Staf dan trainer tidak punya menu untuk melihatnya. Anda bisa mencabut izin kapan saja di Profil, dan semua foto ikut terhapus.',
+          'Foto dienkripsi sebelum disimpan di server dan hanya bisa dibuka dari akun Anda. Staf dan trainer tidak punya menu untuk melihatnya. Setelah ini Anda membuat PIN foto. Anda bisa mencabut izin kapan saja di Profil, dan semua foto ikut terhapus.',
         ),
         BusyButton('Izinkan dan mulai', () async {
           await _s.setConsent('photo', true);
           await _p.sync();
         }),
+      ];
+    }
+    if (_p.locked) {
+      return [
+        PinForm(
+          'Foto Anda terkunci',
+          'Password Anda dibuat ulang oleh gym. Masukkan PIN foto untuk membukanya. Setelah itu, ganti password di Profil supaya hanya Anda yang tahu.',
+          'Buka foto',
+          _p.unlock,
+          key: const ValueKey('buka'),
+        ),
+        const Muted(
+          'Lupa PIN? Gym tidak bisa membukanya. Cabut izin foto di Profil untuk menghapus semua foto, lalu mulai lagi.',
+        ),
+      ];
+    }
+    if (_p.hasPin == false) {
+      return [
+        PinForm(
+          'Buat PIN foto',
+          'PIN ini diminta bila gym membuat ulang password Anda, supaya orang lain tidak bisa membuka foto Anda. Simpan baik-baik, karena gym tidak bisa melihat atau menggantinya.',
+          'Simpan PIN',
+          _p.setPin,
+          key: const ValueKey('buat'),
+        ),
       ];
     }
     final l = _all!.where((s) => s.pose == _pose).toList();
@@ -238,7 +263,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
       ),
       OutlinedButton(onPressed: () => _add(false), child: const Text('Pilih dari galeri')),
       const Muted(
-        'Foto tersimpan terenkripsi di server dan ikut pindah saat Anda ganti ponsel. Hanya Anda yang bisa membukanya.',
+        'Foto tersimpan terenkripsi di server dan ikut pindah saat Anda ganti ponsel. Bila gym membuat ulang password Anda, foto baru terbuka setelah PIN dimasukkan.',
       ),
     ];
   }
@@ -281,4 +306,41 @@ class _PhotoScreenState extends State<PhotoScreen> {
       ],
     );
   }
+}
+
+class PinForm extends StatefulWidget {
+  const PinForm(this.title, this.text, this.button, this.send, {super.key});
+  final String title, text, button;
+  final Future<void> Function(String pin) send;
+  @override
+  State<PinForm> createState() => _PinFormState();
+}
+
+class _PinFormState extends State<PinForm> {
+  final _pin = TextEditingController();
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    title: widget.title,
+    children: [
+      Text(widget.text),
+      TextField(
+        controller: _pin,
+        keyboardType: TextInputType.number,
+        obscureText: true,
+        maxLength: 6,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        decoration: const InputDecoration(labelText: 'PIN 6 angka'),
+      ),
+      BusyButton(widget.button, () async {
+        if (_pin.text.length != 6) throw ApiError('bad_pin', 'PIN harus 6 angka.');
+        await widget.send(_pin.text);
+      }),
+    ],
+  );
 }

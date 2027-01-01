@@ -1,7 +1,7 @@
 import { Reject, ageOn, hashPassword, phone, tempPassword } from './util.js';
 import { audit, lockMember, nextNumber } from './billing.js';
 import { wipeHealth } from './training.js';
-import { wipePhotos } from './photos.js';
+import { lockPhotos, wipePhotos } from './photos.js';
 import { addReferral, findReferrer } from './rewards.js';
 export const CONSENTS = ['health', 'trainer', 'photo', 'scan_ai', 'promo'];
 export const hasConsent = async (q, id, kind) => !!(await q.one('select granted from consent where member_id = $1 and kind = $2 order by id desc limit 1', [id, kind]))?.granted;
@@ -31,7 +31,7 @@ export async function createMember(q, ctx, d) {
 export async function issueLogin(q, ctx, id) {
   const m = await lockMember(q, id); if (m.status !== 'joined') throw new Reject(409, 'not_joined', 'Login dibuat setelah pembayaran pertama lunas.');
   const pw = tempPassword(), h = await hashPassword(pw), exp = new Date(+ctx.now + 7 * 864e5); let id_ = m.account_id, username;
-  if (id_) { username = (await q.one('update account set password_hash = $2, must_change = true, temp_expires_at = $3 where id = $1 returning username', [id_, h, exp])).username; await q.query('delete from login_fail where account_id = $1', [id_]); await q.query('delete from session where account_id = $1', [id_]); }
+  if (id_) { username = (await q.one('update account set password_hash = $2, must_change = true, temp_expires_at = $3 where id = $1 returning username', [id_, h, exp])).username; await q.query('delete from login_fail where account_id = $1', [id_]); await q.query('delete from session where account_id = $1', [id_]); await lockPhotos(q, m.id); }
   else {
     const base = m.name.toLowerCase().normalize('NFKD').replace(/[^a-z ]/g, '').trim().split(/ +/).slice(0, 2).join('.') || 'member'; username = base;
     for (let n = 2; await q.one('select 1 from account where username = $1', [username]); n++) username = base + n;

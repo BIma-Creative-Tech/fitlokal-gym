@@ -409,7 +409,7 @@ class AppState extends ChangeNotifier {
       if (!await _fetch()) return;
       notifyListeners();
       await store?.sync();
-      if (consent('photo')) await photoStore?.push();
+      if (consent('photo')) await photoStore?.push(my['photoEpoch']);
     } on ApiError catch (e) {
       if (n == session.value) await _problem(e);
     }
@@ -481,8 +481,12 @@ class AppState extends ChangeNotifier {
     if (n != session.value) return;
     await _dropSession();
     await s?.wipe();
-    await p?.wipe();
     notice = null;
+    try {
+      await p?.wipe();
+    } catch (_) {
+      notice = 'Sebagian foto belum terhapus dari ponsel ini. Hapus data aplikasi di pengaturan ponsel.';
+    }
     _to(Phase.login);
   }
 

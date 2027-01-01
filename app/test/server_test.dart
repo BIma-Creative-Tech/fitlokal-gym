@@ -126,6 +126,7 @@ void main() {
     // Foto: terenkripsi di server, lalu muncul di ponsel kedua.
     await adm.call('PATCH', '/members/${m['id']}', {'born': '1995-03-02'});
     await a.setConsent('photo', true);
+    await a.photoStore!.setPin('482915');
     final shot = Uint8List.fromList([0xff, 0xd8, 0xff, 0xe0, ...List.filled(5000, 9)]);
     await a.photoStore!.add(dayOf(now()), 'depan', shot);
     await a.photoStore!.sync();

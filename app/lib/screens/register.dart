@@ -21,7 +21,7 @@ class PrivacyNotice extends StatelessWidget {
     Line('Kondisi badan', 'Hanya disimpan setelah Anda mengizinkannya secara terpisah'),
     Line(
       'Foto perkembangan',
-      'Hanya setelah Anda mengizinkan. Disimpan terenkripsi, dan staf gym tidak bisa membukanya',
+      'Hanya setelah Anda mengizinkan. Disimpan terenkripsi, tanpa menu untuk staf gym. Bila gym membuat ulang password Anda, foto terkunci sampai Anda memasukkan PIN foto',
     ),
     Line('Hak Anda', 'Melihat, memperbaiki, mencabut izin, dan meminta data dihapus lewat admin gym'),
   ]);

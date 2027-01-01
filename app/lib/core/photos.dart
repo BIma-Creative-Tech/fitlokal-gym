@@ -106,6 +106,10 @@ class PhotoStore extends ChangeNotifier {
 
   /// Alasan foto belum terkirim, untuk ditampilkan. Null bila tidak ada masalah selain koneksi.
   String? problem;
+
+  /// Terkunci setelah gym membuat ulang password, sampai PIN foto dimasukkan. hasPin null berarti belum diketahui.
+  bool locked = false;
+  bool? hasPin;
   String get _file => 'foto-$member.json';
 
   Future<void> _load() async {
@@ -150,25 +154,65 @@ class PhotoStore extends ChangeNotifier {
       if (!isSent(s)) s,
   ];
 
+  /// Perubahan file dan catatannya berjalan satu per satu. Tanpa ini, unduhan yang sedang ditulis bisa tertinggal setelah semua foto dihapus.
+  Future<void>? _tail;
+  Future<void> _io(Future<void> Function() f) {
+    final before = _tail, r = before == null ? f() : before.then((_) => f());
+    late final Future<void> mine;
+    mine = r.then((_) {}, onError: (_) {}).whenComplete(() {
+      if (identical(_tail, mine)) _tail = null;
+    });
+    _tail = mine;
+    return r;
+  }
+
   Future<void> add(DateTime on, String pose, Uint8List bytes) async {
+    final g = _wiped;
     await _load();
-    await box.add(Shot(member, uuid(), on, pose), bytes);
-    notifyListeners();
+    await _io(() async {
+      if (!_closed && g == _wiped) await box.add(Shot(member, uuid(), on, pose), bytes);
+    });
+    _tell();
     unawaited(sync());
   }
 
   Future<void> remove(Shot s) async {
     await _load();
-    _deleted.add(s.id);
-    await _save();
-    await box.remove(s);
-    notifyListeners();
+    await _io(() async {
+      if (_closed) return;
+      _deleted.add(s.id);
+      await _save();
+      await box.remove(s);
+    });
+    _tell();
     unawaited(sync());
   }
 
-  /// Hanya bila ada yang belum terkirim. Dipanggil setiap aplikasi mengambil data terbaru.
-  Future<void> push() async {
-    if ((await unsent()).isNotEmpty || _deleted.isNotEmpty) await sync();
+  void _tell() {
+    if (!_closed) notifyListeners();
+  }
+
+  /// Foto dan penghapusan yang belum sampai ke server.
+  Future<int> pending() async => (await unsent()).length + _deleted.length;
+
+  /// Dipanggil setiap aplikasi mengambil data terbaru. [epoch] dari server menandai izin yang dicabut di ponsel lain.
+  Future<void> push([int? epoch]) async {
+    await _load();
+    if ((epoch != null && _epoch != null && epoch != _epoch) || await pending() > 0) await sync();
+  }
+
+  Future<void> setPin(String pin) async {
+    await api.call('POST', '/my/photo-pin', {'pin': pin});
+    hasPin = true;
+    _tell();
+    await sync();
+  }
+
+  Future<void> unlock(String pin) async {
+    await api.call('POST', '/my/photo-unlock', {'pin': pin});
+    locked = false;
+    _tell();
+    await sync();
   }
 
   /// Satu sinkronisasi pada satu waktu. Permintaan di tengah jalan diulang sekali setelahnya.
@@ -186,76 +230,116 @@ class PhotoStore extends ChangeNotifier {
       try {
         await _once();
       } on ApiError catch (e) {
-        problem = e.offline ? null : e.message;
+        locked = e.code == 'photo_locked' || (locked && e.offline);
+        problem = e.offline || locked ? null : e.message;
       } on FileSystemException catch (_) {
         problem = 'Foto belum tersimpan di ponsel. Cek sisa penyimpanannya.';
       }
-      if (!_closed) notifyListeners();
+      _tell();
     } while (_again && !_closed);
   }
 
   Future<void> _once() async {
     await _load();
-    final g = _wiped;
+    var g = _wiped;
     bool stop() => _closed || g != _wiped;
+
+    /// Mengubah file dan catatan hanya bila fotonya belum dihapus selama menunggu server.
+    Future<void> change(Future<void> Function() f) => _io(() async {
+      if (stop()) return;
+      await f();
+      await _save();
+    });
     final r = await api.call('GET', '/my/photos');
+    await change(() async {
+      if (_epoch != null && _epoch != r['epoch']) {
+        g = ++_wiped; // izin dicabut di ponsel lain
+        await _forget();
+      }
+      _epoch = r['epoch'];
+    });
     if (stop()) return;
-    if (_epoch != null && _epoch != r['epoch']) await _forget(); // izin dicabut di ponsel lain
-    _epoch = r['epoch'];
     problem = null;
+    locked = false;
+    hasPin = r['pin'];
+    if (hasPin != true) return;
     final remote = {
       for (final p in r['photos']) p['id'] as String: Shot(member, p['id'], DateTime.parse(p['on']), p['pose']),
     };
     for (final id in [..._deleted]) {
-      if (remote.containsKey(id)) await api.call('DELETE', '/my/photos/$id');
-      if (stop()) return;
+      // Selalu dikirim, karena kiriman foto yang lambat bisa tiba setelah daftar di atas dibuat.
+      await api.call('DELETE', '/my/photos/$id');
       remote.remove(id);
-      _deleted.remove(id);
-      _sent.remove(id);
-      await _save();
+      await change(() async {
+        _deleted.remove(id);
+        _sent.remove(id);
+      });
+      if (stop()) return;
     }
     final local = await box.list(member);
     for (final s in local) {
       if (stop()) return;
-      if (_deleted.contains(s.id)) continue;
+      if (_deleted.contains(s.id) || (remote.containsKey(s.id) && _sent.contains(s.id))) continue;
       if (remote.containsKey(s.id)) {
-        _sent.add(s.id);
+        await change(() async => _sent.add(s.id));
       } else if (_sent.contains(s.id)) {
-        await box.remove(s); // dihapus di ponsel lain
-        _sent.remove(s.id);
+        await change(() => _drop(s)); // dihapus di ponsel lain
       } else {
         final b = await box.read(s);
         if (b == null) continue;
         try {
-          await api.call('PUT', '/my/photos/${s.id}', {'on': isoDay(s.on), 'pose': s.pose, 'image': base64Encode(b)});
-          _sent.add(s.id);
+          await api.call('PUT', '/my/photos/${s.id}', {
+            'epoch': _epoch,
+            'on': isoDay(s.on),
+            'pose': s.pose,
+            'image': base64Encode(b),
+          });
+          await change(() async => _sent.add(s.id));
         } on ApiError catch (e) {
-          // Satu foto yang ditolak tidak menahan foto lain.
-          if (e.offline || e.status >= 500 || e.status == 401 || e.status == 403) rethrow;
-          problem = e.message;
+          if (e.code == 'photo_gone') {
+            await change(() => _drop(s)); // sudah dihapus di ponsel lain sebelum ponsel ini tahu fotonya terkirim
+          } else if (e.code == 'photo_epoch') {
+            _again = true;
+            return;
+          } else if (e.offline || e.status >= 500 || const [401, 403, 423].contains(e.status)) {
+            rethrow;
+          } else {
+            problem = e.message; // satu foto yang ditolak tidak menahan foto lain
+          }
         }
       }
-      await _save();
     }
     final have = {for (final s in local) s.id};
     for (final s in remote.values) {
       if (stop()) return;
       if (have.contains(s.id) || _deleted.contains(s.id)) continue;
-      final b = base64Decode((await api.call('GET', '/my/photos/${s.id}'))['image']);
-      if (stop()) return;
-      if (_deleted.contains(s.id)) continue;
-      await box.add(s, b);
-      _sent.add(s.id);
-      await _save();
-      notifyListeners();
+      final dynamic d;
+      try {
+        d = await api.call('GET', '/my/photos/${s.id}');
+      } on ApiError catch (e) {
+        if (e.status == 404) continue; // baru saja dihapus di ponsel lain
+        rethrow;
+      }
+      await change(() async {
+        if (_deleted.contains(s.id)) return;
+        await box.add(s, base64Decode(d['image']));
+        _sent.add(s.id);
+      });
+      _tell();
     }
-    await _save();
+  }
+
+  Future<void> _drop(Shot s) async {
+    await box.remove(s);
+    _sent.remove(s.id);
   }
 
   Future<void> _forget() async {
     _sent = {};
     _deleted = {};
     problem = null;
+    hasPin = null;
+    locked = false;
     await box.wipe(member);
   }
 
@@ -263,10 +347,12 @@ class PhotoStore extends ChangeNotifier {
   Future<void> wipe() async {
     _wiped++;
     await _load();
-    await _forget();
-    _epoch = null;
-    await disk.delete(_file);
-    if (!_closed) notifyListeners();
+    await _io(() async {
+      _epoch = null;
+      await _forget();
+      await disk.delete(_file);
+    });
+    _tell();
   }
 
   void close() => _closed = true;

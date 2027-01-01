@@ -24,10 +24,13 @@ class Macro {
 
 /// Makanan dari daftar. Gizinya untuk satu takaran saji.
 class Food {
-  Food({required this.name, required this.serving, required this.per, this.aliases = const []});
+  Food({required this.name, required this.serving, required this.per, this.aliases = const [], this.own = false});
   final String name, serving;
   final Macro per;
   final List<String> aliases;
+
+  /// Diisi sendiri oleh member, bukan dari daftar gym.
+  final bool own;
   factory Food.fromJson(Map<String, dynamic> j) =>
       Food(name: j['name'], serving: j['serving'], per: Macro.fromJson(j), aliases: [...?j['aliases']]);
 }
@@ -168,8 +171,9 @@ List<Food> searchFoods(List<Food> l, String query) {
 String waterId(DateTime d) => '00000000-0000-4000-8000-0000${isoDay(d).replaceAll('-', '')}';
 
 /// Membuang data tersembunyi di foto JPEG, termasuk lokasi GPS. Yang dipertahankan hanya arah putaran foto.
-Uint8List stripJpeg(Uint8List b) {
-  if (b.length < 4 || b[0] != 0xff || b[1] != 0xd8) return b;
+/// Null bila bukan JPEG yang utuh, supaya foto yang belum bersih tidak pernah terkirim.
+Uint8List? stripJpeg(Uint8List b) {
+  if (b.length < 4 || b[0] != 0xff || b[1] != 0xd8) return null;
   final out = BytesBuilder(copy: false);
   int? turn;
   var i = 2;
@@ -181,13 +185,14 @@ Uint8List stripJpeg(Uint8List b) {
     }
     if (m == 0xda) break;
     final end = i + 2 + (b[i + 2] << 8 | b[i + 3]);
-    if (end > b.length || end < i + 4) return b;
+    if (end > b.length || end < i + 4) return null;
     // APP1 sampai APP15 dan komentar dibuang. APP2 (profil warna) dan APP14 (cara baca warna) tetap dipakai.
     final hidden = m >= 0xe1 && m <= 0xef && m != 0xe2 && m != 0xee || m == 0xfe;
     if (m == 0xe1) turn ??= _orientation(Uint8List.sublistView(b, i + 4, end));
     if (!hidden) out.add(Uint8List.sublistView(b, i, end));
     i = end;
   }
+  if (i + 4 > b.length || b[i] != 0xff || b[i + 1] != 0xda) return null;
   final exif = turn == null || turn == 1
       ? <int>[]
       : [

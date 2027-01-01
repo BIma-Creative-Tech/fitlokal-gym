@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -334,8 +335,16 @@ class FoodSheet extends StatefulWidget {
 
 class _FoodSheetState extends State<FoodSheet> {
   String _q = '';
-  Entry _entry(Food f) =>
-      Entry(id: uuid(), on: widget.day, meal: widget.meal, name: f.name, serving: f.serving, qty: 1, per: f.per);
+  Entry _entry(Food f) => Entry(
+    id: uuid(),
+    on: widget.day,
+    meal: widget.meal,
+    name: f.name,
+    serving: f.serving,
+    qty: 1,
+    per: f.per,
+    source: f.own ? 'sendiri' : 'daftar',
+  );
   Future<void> _open(Widget child) async {
     final ok = await sheet<bool>(context, (_) => child);
     if (ok == true && mounted) Navigator.pop(context);
@@ -343,7 +352,7 @@ class _FoodSheetState extends State<FoodSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final s = AppState.of(context), q = _q.trim(), hits = searchFoods(s.foods, q);
+    final s = AppState.of(context), q = _q.trim(), hits = searchFoods([...s.ownFoods, ...s.foods], q);
     final recent = q.isEmpty ? s.recentFoods : const <Entry>[];
     String sub(Macro m, String? serving) =>
         '${serving ?? '1 porsi'} · ${ang(m.kcal)} kkal · protein ${ang(m.protein)} g';
@@ -483,7 +492,7 @@ class _OwnFoodSheetState extends State<OwnFoodSheet> {
     if (n.isEmpty) return setState(() => _error = 'Isi nama makanan.');
     final v = <String, double>{};
     for (final MapEntry(:key, value: (label, hi)) in _fields.entries) {
-      final t = _c[key]!.text.trim(), x = t.isEmpty && key != 'kcal' ? 0.0 : parseNum(t);
+      final t = _c[key]!.text.trim(), x = t.isEmpty && key != 'kcal' ? 0.0 : (key == 'kcal' ? parseCount : parseNum)(t);
       if (x == null || x < 0 || x > hi) {
         return setState(() => _error = '${label.split(' (').first} harus antara 0 dan ${ang(hi)}.');
       }
@@ -558,9 +567,33 @@ Future<void> startScan(BuildContext context, DateTime day) async {
     return;
   }
   if (photo == null || !context.mounted) return;
-  final clean = stripJpeg(photo);
+  final clean = await cleanPhoto(photo);
+  if (!context.mounted) return;
+  if (clean == null) return toast(context, 'Foto ini tidak bisa dibaca. Coba foto lain.');
   final n = await sheet<int>(context, (_) => ScanSheet(clean, day));
   if (n != null && context.mounted) toast(context, '$n makanan dicatat.');
+}
+
+/// Foto tanpa data tersembunyi. Selain JPEG, gambarnya dibuat ulang dari pikselnya. Null bila tidak bisa dibaca.
+Future<Uint8List?> cleanPhoto(Uint8List b) async {
+  final jpeg = stripJpeg(b);
+  if (jpeg != null) return jpeg;
+  try {
+    final codec = await ui.instantiateImageCodecWithSize(
+      await ui.ImmutableBuffer.fromUint8List(b),
+      getTargetSize: (w, h) {
+        final k = min(1.0, 640 / max(w, h)); // PNG jauh lebih besar dari JPEG
+        return ui.TargetImageSize(width: max(1, (w * k).round()), height: max(1, (h * k).round()));
+      },
+    );
+    final image = (await codec.getNextFrame()).image;
+    final d = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    codec.dispose();
+    return d?.buffer.asUint8List();
+  } catch (_) {
+    return null;
+  }
 }
 
 class ScanSheet extends StatefulWidget {
@@ -715,7 +748,7 @@ class _TargetSheetState extends State<TargetSheet> {
   }
 
   double? _num(TextEditingController c, double lo, double hi) {
-    final x = parseNum(c.text);
+    final x = (c == _kcal ? parseCount : parseNum)(c.text);
     return x == null || x < lo || x > hi ? null : x;
   }
 

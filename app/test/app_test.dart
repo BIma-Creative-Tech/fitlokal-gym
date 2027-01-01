@@ -23,8 +23,10 @@ final shots = Platform.environment['SHOTS'];
 /// Server contoh yang jawabannya bisa ditahan, untuk meniru jaringan lambat.
 class GateApi extends DemoApi {
   Completer<void>? gate;
+  bool offline = false;
   @override
   Future<dynamic> call(String method, String path, [Object? body]) async {
+    if (offline) throw ApiError('offline', 'Tidak ada koneksi internet.');
     final g = gate, r = await super.call(method, path, body);
     await g?.future;
     return r;
@@ -68,7 +70,7 @@ Future<AppState> start(
     vault: MemoryVault(),
     library: Library.parse(File('assets/gerakan.json').readAsStringSync()),
     gym: 'contoh',
-    pickPhoto: (_) async => Uint8List.fromList([0xff, 0xd8, 0xff, 0xd9]),
+    pickPhoto: (_) async => Uint8List.fromList([0xff, 0xd8, 0xff, 0xda, 0, 2, 5, 0xff, 0xd9]),
   );
   await t.pumpWidget(RepaintBoundary(child: GymApp(s, demo: true, mode: mode)));
   await s.boot();
@@ -186,12 +188,19 @@ void main() {
     await t.tap(find.text('Simpan'));
     await t.pumpAndSettle();
     expect(find.textContaining('Kalori harus'), findsOneWidget);
-    await t.enterText(find.widgetWithText(TextField, 'Kalori (kkal)'), '450');
+    await t.enterText(find.widgetWithText(TextField, 'Kalori (kkal)'), '1.450');
     await t.pumpAndSettle();
     await t.ensureVisible(find.text('Simpan'));
     await t.tap(find.text('Simpan'));
     await t.pumpAndSettle();
-    expect(s.entriesOn(now()).where((e) => e.name == 'Katering diet').single.meal, 'Siang');
+    final own = s.entriesOn(now()).where((e) => e.name == 'Katering diet').single;
+    expect([own.meal, own.total.kcal], ['Siang', 1450]);
+    await t.scrollUntilVisible(find.text('Cari'), -200, scrollable: list);
+    await t.tap(find.text('Cari'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'katering');
+    await t.pumpAndSettle();
+    expect(find.text('1 makanan'), findsOneWidget, reason: 'makanan sendiri ikut tercari');
     await t.pump(const Duration(seconds: 5));
   });
 
@@ -311,6 +320,26 @@ void main() {
     expect(find.text('Coba dengan data contoh'), findsOneWidget);
     expect(s.my, isEmpty);
     expect(disk.files.keys, ['makanan.json'], reason: 'hanya daftar makanan, bukan data member');
+  });
+
+  testWidgets('dibuka lagi tanpa internet, daftar makanan tetap ada', (t) async {
+    final api = GateApi(), disk = MemoryDisk();
+    await start(t, api: api, disk: disk);
+    await t.pump(const Duration(seconds: 1));
+    api.offline = true;
+    final again = AppState(
+      api: api,
+      disk: disk,
+      vault: MemoryVault()..value = 'demo',
+      library: Library.parse(File('assets/gerakan.json').readAsStringSync()),
+      gym: 'contoh',
+    );
+    await again.boot();
+    await t.pumpAndSettle();
+    expect([again.phase, again.offline], [Phase.ready, true]);
+    expect(again.foods, isNotEmpty);
+    expect(again.entriesOn(now()), isNotEmpty);
+    again.dispose();
   });
 
   testWidgets('ubah kondisi badan mempertahankan isian lama', (t) async {

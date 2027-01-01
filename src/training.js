@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { lockMember } from './billing.js';
 import { hasConsent } from './members.js';
+import { storable } from './util.js';
 
 export const EQUIPMENT = ['Barbell', 'Dumbbell', 'Kettlebell', 'Cable machine', 'Smith machine', 'Leg press', 'Lat pulldown', 'Chest press', 'Treadmill', 'Sepeda statis', 'Rowing machine', 'Elliptical'];
 const MUSCLES = ['Dada', 'Bahu', 'Bisep', 'Trisep', 'Perut', 'Punggung', 'Punggung bawah', 'Glute', 'Paha depan', 'Paha belakang', 'Betis'];
 const PATTERNS = ['squat', 'legpress', 'lunge', 'hinge', 'thrust', 'calf', 'bench', 'pushup', 'press', 'raise', 'pulldown', 'row', 'curl', 'pushdown', 'plank', 'crunch'];
-const text = (n, min = 1) => z.string().trim().min(min).max(n), num = (a, b) => z.number().min(a).max(b), int = (a, b) => z.number().int().min(a).max(b), cm = num(10, 250).optional();
+const text = (n, min = 1) => z.string().trim().min(min).max(n).refine(storable, 'Ada karakter yang tidak didukung.'), num = (a, b) => z.number().min(a).max(b), int = (a, b) => z.number().int().min(a).max(b), cm = num(10, 250).optional();
 const exercise = text(40), name = text(40), rest = int(0, 900).optional(), days = z.array(int(0, 6)).max(7).default([]);
 const set = z.strictObject({ type: z.enum(['N', 'P', 'D', 'G']).default('N'), kg: num(0, 600).default(0), reps: int(0, 3600), rir: int(0, 10).optional() });
 const KINDS = {
@@ -21,7 +22,7 @@ const KINDS = {
   prefs: z.strictObject({
     goal: z.enum(['otot', 'kuat', 'kurus', 'sehat']).optional(), level: int(1, 3).optional(), heightCm: num(80, 250).optional(), injury: z.array(z.enum(['lutut', 'punggung', 'bahu'])).max(3).optional(),
     rir: z.boolean().optional(), autoRest: z.boolean().optional(), restCompound: rest, restIsolation: rest, favorites: z.array(exercise).max(200).optional(), hidden: z.array(exercise).max(200).optional(),
-    nutrition: z.strictObject({ kcal: int(800, 8000), protein: int(0, 500), carbs: int(0, 1200), fat: int(0, 400), manual: z.boolean().default(false) }).optional(),
+    nutrition: z.strictObject({ kcal: int(800, 8000), protein: int(0, 500), carbs: int(0, 2000), fat: int(0, 400), manual: z.boolean().default(false) }).optional(),
     plan: z.strictObject({ startedOn: z.iso.date(), weeks: int(2, 16), progressive: z.boolean(), deload: z.boolean() }).optional(),
   }),
 };

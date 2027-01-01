@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { Reject, localDate, phone, qrToken, readQr, sha } from './util.js';
+import { Reject, localDate, phone, qrToken, readQr, sha, storable } from './util.js';
 import * as auth from './auth.js';
 import * as bill from './billing.js';
 import * as mem from './members.js';
@@ -11,7 +11,7 @@ import * as train from './training.js';
 import { calibrate, loadFoods } from './foods.js';
 import { giveBackScan, mimeOf, takeScan } from './vision.js';
 
-const id = z.uuid(), text = (n, min = 1) => z.string().trim().min(min).max(n), day = z.iso.date(), money = z.number().int().min(0).max(1e10);
+const id = z.uuid(), text = (n, min = 1) => z.string().trim().min(min).max(n).refine(storable, 'Ada karakter yang tidak didukung.'), day = z.iso.date(), money = z.number().int().min(0).max(1e10);
 const consents = z.strictObject(Object.fromEntries(mem.CONSENTS.map(k => [k, z.boolean().optional()])));
 const person = { name: text(80, 2), phone: text(20, 8), email: z.email().max(120).optional(), branchId: id, consents: consents.default({}) };
 const S = {
@@ -151,14 +151,14 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   // --- makanan
   on('GET', '/foods', ANY, ({ req }) => req.query.v === foods.version ? { version: foods.version } : foods);
   on('POST', '/my/food-scan', ME, async ({ q, ctx, req }) => {
-    const buf = Buffer.from(parse(S.photo, req.body).image, 'base64'), mime = mimeOf(buf); if (!mime) throw new Reject(400, 'bad_image', 'Foto harus JPEG, PNG, atau WebP.');
+    const buf = Buffer.from(parse(S.photo, req.body).image, 'base64'), mime = mimeOf(buf); if (!mime) throw new Reject(400, 'bad_image', 'Foto harus JPEG atau PNG.');
     if (!await mem.hasConsent(q, ctx.member.id, 'scan_ai')) throw new Reject(403, 'no_consent', 'Izinkan scan makanan dulu di menu Privasi.');
     if (!(await bill.activeUntil(q, ctx.member.id, ctx.today)).active) throw new Reject(403, 'inactive', 'Scan makanan hanya untuk membership yang aktif.');
     if (!vision) throw new Reject(503, 'scan_off', 'Scan makanan belum diaktifkan di gym ini.');
     const scan = await takeScan(q, ctx);
     return async () => {
       try { const r = await vision(buf, mime); return { isFood: r.isFood, items: r.items.map(x => calibrate(foods.foods, x)), scan }; }
-      catch (e) { req.log.error({ reason: e.message }, 'scan makanan gagal'); await db.gym(ctx.gym.id, q2 => giveBackScan(q2, ctx.member.id, ctx.today)); throw new Reject(502, 'scan_failed', 'Foto belum bisa dinilai. Coba lagi sebentar. Jatah scan Anda tidak berkurang.'); }
+      catch (e) { req.log.error({ reason: e.message }, 'scan makanan gagal'); if (e.unprocessed) await db.gym(ctx.gym.id, q2 => giveBackScan(q2, ctx.member.id, ctx.today)); throw new Reject(502, 'scan_failed', 'Foto belum bisa dinilai. ' + (e.unprocessed ? 'Coba lagi sebentar. Jatah scan Anda tidak berkurang.' : 'Coba foto lain yang lebih jelas, atau cari makanannya dari daftar.')); }
     };
   });
 

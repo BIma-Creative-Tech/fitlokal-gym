@@ -126,25 +126,33 @@ class AppState extends ChangeNotifier {
     return put('measure', old?.id ?? uuid(), {...?old?.toJson(), 'on': t, 'weight': kg});
   }
 
-  /// Daftar makanan disimpan di ponsel dan hanya diunduh lagi bila server punya versi baru.
-  Future<void> _loadFoods() async {
-    void read(Map<String, dynamic> j) {
-      foods = [for (final f in j['foods']) Food.fromJson(f)];
-      _foodVersion = j['version'];
-    }
+  /// Makanan yang pernah diisi sendiri, supaya bisa dicari lagi.
+  List<Food> get ownFoods => {
+    for (final e in _byDay.values.expand((l) => l))
+      if (e.source == 'sendiri') e.name: Food(name: e.name, serving: '1 porsi', per: e.per, own: true),
+  }.values.toList();
 
-    if (_foodVersion == null) {
-      try {
-        final s = await disk.read(_foodFile);
-        if (s != null) read(jsonDecode(s));
-      } catch (_) {
-        _foodVersion = null; // file rusak, unduh ulang
-      }
+  void _useFoods(Map<String, dynamic> j) {
+    foods = [for (final f in j['foods']) Food.fromJson(f)];
+    _foodVersion = j['version'];
+  }
+
+  /// Daftar terakhir di ponsel. Dibaca sebelum menghubungi server, supaya pencarian jalan tanpa internet.
+  Future<void> _readFoods() async {
+    try {
+      final s = await disk.read(_foodFile);
+      if (s != null) _useFoods(jsonDecode(s));
+    } catch (_) {
+      _foodVersion = null; // file rusak, unduh ulang
     }
+  }
+
+  /// Hanya mengunduh bila server punya versi baru.
+  Future<void> _loadFoods() async {
     try {
       final r = await api.call('GET', '/foods${_foodVersion == null ? '' : '?v=$_foodVersion'}');
       if (r['foods'] == null) return;
-      read(r);
+      _useFoods(r);
       await disk.write(_foodFile, jsonEncode(r));
     } on ApiError catch (_) {
       // Tanpa koneksi, daftar terakhir tetap dipakai.
@@ -173,6 +181,7 @@ class AppState extends ChangeNotifier {
   // ---- akun
   Future<void> boot() async {
     api.token = await vault.read();
+    await _readFoods();
     final cached = await disk.read(_accountFile);
     if (api.token == null) {
       await disk.delete(_accountFile); // sisa sesi yang terputus, jangan sampai terbaca oleh member berikutnya

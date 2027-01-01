@@ -1,8 +1,10 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app/core/util.dart';
 import 'package:gym_app/nutrition/logic.dart';
+import 'package:gym_app/screens/nutrition.dart';
 
 void main() {
   test('target memakai rumus yang benar dan tidak memotong kalori yang berisiko', () {
@@ -45,6 +47,31 @@ void main() {
     expect(searchFoods(l, 'pizza'), isEmpty);
     expect(searchFoods(l, ' ').length, 3);
   });
+  test('kalori dengan pemisah ribuan', () {
+    expect(['1.200', ' 1.200 ', '1200', '450,5', '12.5'].map(parseCount), [1200, 1200, 1200, 450.5, 12.5]);
+    expect(manualTarget(8000, 20).toJson()['carbs'], lessThanOrEqualTo(2000), reason: 'batas di server');
+  });
+  test('foto selain JPEG dibuat ulang tanpa data tersembunyi', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final c = ui.PictureRecorder();
+    ui.Canvas(c).drawRect(const ui.Rect.fromLTWH(0, 0, 9, 9), ui.Paint());
+    final png = (await (await c.endRecording().toImage(1000, 500)).toByteData(format: ui.ImageByteFormat.png))!;
+    final l = png.buffer.asUint8List(), crc = ByteData(4);
+    var k = 0xffffffff;
+    for (final b in 'tEXtRAHASIA'.codeUnits) {
+      k ^= b;
+      for (var j = 0; j < 8; j++) {
+        k = k.isOdd ? (k >> 1) ^ 0xedb88320 : k >> 1;
+      }
+    }
+    crc.setUint32(0, k ^ 0xffffffff);
+    final text = [0, 0, 0, 7, ...'tEXtRAHASIA'.codeUnits, ...crc.buffer.asUint8List()];
+    final out = await cleanPhoto(Uint8List.fromList([...l.sublist(0, 33), ...text, ...l.sublist(33)]));
+    expect(out!.sublist(1, 4), 'PNG'.codeUnits);
+    expect(String.fromCharCodes(out), isNot(contains('RAHASIA')));
+    expect(ByteData.sublistView(out).getUint32(16), 640);
+    expect(await cleanPhoto(Uint8List.fromList([1, 2, 3, 4])), isNull);
+  });
   test('id air minum tetap sama untuk satu hari dan berbentuk UUID', () {
     expect(waterId(DateTime(2027, 1, 4)), '00000000-0000-4000-8000-000020270104');
     expect(waterId(DateTime(2027, 1, 4)).length, uuid().length);
@@ -68,14 +95,14 @@ void main() {
         ...[0xff, 0xe1, 0, exif.length + 2, ...exif],
         ...[0xff, 0xfe, 0, 4, 9, 9, 0xff, 0xda, 0, 2, 5, 6, 7, 0xff, 0xd9],
       ]);
-      final out = stripJpeg(jpg);
+      final out = stripJpeg(jpg)!;
       expect(String.fromCharCodes(out), isNot(contains('RAHASIA')));
       expect(out.sublist(0, 4), [0xff, 0xd8, 0xff, 0xe1]);
       expect(out.sublist(out.length - 9), [0xff, 0xda, 0, 2, 5, 6, 7, 0xff, 0xd9]);
       expect(out.length, 2 + 36 + 6 + 9);
       expect(stripJpeg(out), out, reason: 'hasilnya tetap JPEG dengan arah yang sama');
     }
-    expect(stripJpeg(Uint8List.fromList([1, 2, 3])), [1, 2, 3]);
-    expect(stripJpeg(Uint8List.fromList([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff, 0])).length, 7);
+    expect(stripJpeg(Uint8List.fromList([1, 2, 3])), isNull);
+    expect(stripJpeg(Uint8List.fromList([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff, 0])), isNull);
   });
 }

@@ -40,6 +40,9 @@ String kgText(num x) {
 }
 
 String rp(num x) => 'Rp${ang(x)}';
+
+/// Angka besar seperti kalori. Titik sebelum tiga angka dibaca sebagai pemisah ribuan: 1.200 berarti seribu dua ratus.
+double? parseCount(String s) => parseNum(RegExp(r'^\s*\d{1,3}(\.\d{3})+\s*$').hasMatch(s) ? s.replaceAll('.', '') : s);
 double? parseNum(String s) => double.tryParse(s.trim().replaceAll(',', '.'));
 String durasi(int seconds) =>
     '${seconds >= 3600 ? '${seconds ~/ 3600}:' : ''}${(seconds ~/ 60 % 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';

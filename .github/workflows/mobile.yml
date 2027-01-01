@@ -1,0 +1,56 @@
+name: mobile
+on:
+  pull_request:
+    paths: ["app/**", "src/**", "migrations/**", ".github/workflows/mobile.yml"]
+  push:
+    branches: [main]
+    paths: ["app/**", "src/**", "migrations/**", ".github/workflows/mobile.yml"]
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "mobile-${{ github.ref }}", cancel-in-progress: true }
+env:
+  FLUTTER_VERSION: 3.50.4
+  FLUTTER_SHA256: 42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - &flutter
+        name: Pasang Flutter dari arsip resmi, checksum dicek
+        run: |
+          curl -sSfo "$RUNNER_TEMP/flutter.tar.xz" "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+          echo "$FLUTTER_SHA256  $RUNNER_TEMP/flutter.tar.xz" > "$RUNNER_TEMP/sum" && sha256sum -c "$RUNNER_TEMP/sum"
+          tar xJf "$RUNNER_TEMP/flutter.tar.xz" -C "$RUNNER_TEMP" && rm "$RUNNER_TEMP/flutter.tar.xz"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter --disable-analytics && flutter pub get --enforce-lockfile
+        working-directory: app
+      - run: dart format --output=none --set-exit-if-changed lib test && flutter analyze
+        working-directory: app
+      - name: Backend contoh untuk test aplikasi dengan server asli
+        run: |
+          npm ci --ignore-scripts
+          npm run dev > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 30); do curl -sf http://127.0.0.1:3900/health && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"; exit 1
+      - run: flutter test
+        working-directory: app
+        env: { SERVER: "http://127.0.0.1:3900" }
+  apk:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - *flutter
+      # Versi contoh: berjalan tanpa server, hanya untuk mencoba tampilan dan alur.
+      - run: flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }} --dart-define=DEMO=true --dart-define=APP_NAME="$APP_NAME"
+        working-directory: app
+        env: { APP_NAME: Gym Contoh, APP_ID: tech.bimacreative.gym.contoh }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: apk-contoh, path: app/build/app/outputs/flutter-apk/app-release.apk, retention-days: 7 }

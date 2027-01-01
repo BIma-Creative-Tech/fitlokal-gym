@@ -1,0 +1,78 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'core/api.dart';
+import 'core/demo.dart';
+import 'core/state.dart';
+import 'core/store.dart';
+import 'core/theme.dart';
+import 'screens/account.dart';
+import 'screens/shell.dart';
+import 'training/models.dart';
+
+const _demo = bool.fromEnvironment('DEMO');
+const _apiUrl = String.fromEnvironment('API_URL');
+const _gym = String.fromEnvironment('GYM');
+const appName = String.fromEnvironment('APP_NAME', defaultValue: 'Gym');
+
+class SecureVault implements Vault {
+  static const _s = FlutterSecureStorage(), _key = 'token';
+  @override
+  Future<String?> read() async {
+    try {
+      return await _s.read(key: _key);
+    } on PlatformException {
+      // Kunci ponsel berubah, misalnya setelah pindah perangkat. Member login lagi.
+      await _s.deleteAll();
+      return null;
+    }
+  }
+
+  @override
+  Future<void> write(String? token) => token == null ? _s.delete(key: _key) : _s.write(key: _key, value: token);
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (!_demo && _apiUrl.isEmpty) throw StateError('Build tanpa API_URL. Lihat app/README.md.');
+  final lib = Library.parse(await rootBundle.loadString('assets/gerakan.json'));
+  final state = AppState(
+    api: _demo ? DemoApi() : HttpApi(_apiUrl),
+    disk: _demo ? MemoryDisk() : FileDisk((await getApplicationSupportDirectory()).path),
+    vault: _demo ? MemoryVault() : SecureVault(),
+    library: lib,
+    gym: _gym,
+  );
+  state.onRestDone = () => HapticFeedback.vibrate();
+  runApp(GymApp(state, demo: _demo));
+  await state.boot();
+}
+
+class GymApp extends StatelessWidget {
+  const GymApp(this.state, {super.key, this.demo = false, this.mode = ThemeMode.system});
+  final AppState state;
+  final bool demo;
+  final ThemeMode mode;
+  @override
+  Widget build(BuildContext context) => AppScope(
+    state: state,
+    child: MaterialApp(
+      title: appName,
+      debugShowCheckedModeBanner: false,
+      theme: gymTheme(Brightness.light),
+      darkTheme: gymTheme(Brightness.dark),
+      themeMode: mode,
+      home: Builder(
+        builder: (c) => switch (AppState.of(c).phase) {
+          Phase.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
+          Phase.login => LoginScreen(demo: demo),
+          Phase.changePassword => const Scaffold(body: SafeArea(child: PasswordForm(first: true))),
+          Phase.otherRole => const OtherRoleScreen(),
+          Phase.ready => const Shell(),
+        },
+      ),
+    ),
+  );
+}

@@ -7,6 +7,7 @@ import * as auth from './auth.js';
 import * as bill from './billing.js';
 import * as mem from './members.js';
 import { scan } from './visits.js';
+import * as train from './training.js';
 
 const id = z.uuid(), text = (n, min = 1) => z.string().trim().min(min).max(n), day = z.iso.date(), money = z.number().int().min(0).max(1e10);
 const consents = z.strictObject(Object.fromEntries(mem.CONSENTS.map(k => [k, z.boolean().optional()])));
@@ -130,6 +131,14 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), cookieSec
   // --- kunjungan. Member boleh masuk di semua cabang, jadi pencarian meja depan lintas cabang dengan data seperlunya.
   on('GET', '/frontdesk/search', STAFF, ({ q, ctx, req }) => { const s = String(req.query.q ?? '').trim().slice(0, 60); if (s.length < 3) throw new Reject(400, 'invalid', 'Ketik minimal 3 huruf.'); return q.rows("select m.id, m.code, m.name, exists (select 1 from membership_period p where p.member_id = m.id and p.status = 'active' and p.during @> $2::date) as active, exists (select 1 from visit v where v.member_id = m.id and v.out_at is null and v.in_on = $2::date) as inside from member m where m.status = 'joined' and (m.name ilike $1 or m.code ilike $1) order by m.name limit 10", [`%${s.replace(/[\\%_]/g, '\\$&')}%`, ctx.today]); });
   on('POST', '/visits/scan', STAFF, async ({ q, ctx, req }) => { const b = parse(S.scan, req.body); ctx.mine(b.branchId); if (!await q.one('select 1 from branch where id = $1 and active', [b.branchId])) throw new Reject(404, 'not_found', 'Cabang tidak ditemukan.'); const memberId = b.memberId ?? readQr(qrSecret, ctx.gym.id, b.token, +ctx.now); if (!memberId) throw new Reject(422, 'bad_qr', 'Kode QR sudah berganti atau tidak valid. Minta member membuka kartunya lagi.'); return scan(q, ctx, { memberId, branchId: b.branchId, manual: !!b.memberId }); });
+
+  // --- latihan
+  on('GET', '/equipment', ANY, ({ q, ctx }) => train.equipment(q, ctx.me.role === 'member' ? null : ctx.me.branches));
+  on('PUT', '/branches/:id/equipment', STAFF, async ({ q, ctx, req }) => {
+    const b = parse(train.equipmentBody, req.body); ctx.mine(req.params.id); if (!await q.one('select 1 from branch where id = $1', [req.params.id])) throw new Reject(404, 'not_found', 'Cabang tidak ditemukan.');
+    await q.query('insert into branch_equipment (gym_id, branch_id, equipment, status) values ($1,$2,$3,$4) on conflict (gym_id, branch_id, equipment) do update set status = excluded.status', [ctx.gym.id, req.params.id, b.equipment, b.status]); await bill.audit(q, ctx, 'equipment.update', 'branch', req.params.id, b); return { ok: true };
+  });
+  on('POST', '/my/sync', ME, ({ q, ctx, req }) => train.sync(q, ctx, parse(train.syncBody, req.body)));
 
   // --- aplikasi member
   on('GET', '/my', ME, async ({ q, ctx }) => view(q, ctx, ctx.member));

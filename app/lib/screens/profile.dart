@@ -1,0 +1,237 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../core/state.dart';
+import '../core/theme.dart';
+import '../core/util.dart';
+import '../core/widgets.dart';
+import 'account.dart';
+
+class ProfileScreen extends StatelessWidget {
+  const ProfileScreen({super.key});
+  static const _status = {
+    'open': ('Belum lunas', Mood.warn),
+    'paid': ('Lunas', Mood.good),
+    'void': ('Dibatalkan', Mood.plain),
+    'refunded': ('Dikembalikan', Mood.bad),
+  };
+  static const _consents = {
+    'health': ('Kondisi badan dan berat', 'Energi, tidur, nyeri, berat, dan ukuran badan'),
+    'trainer': ('Trainer boleh melihat progres', 'Hanya trainer yang mendampingi Anda'),
+    'promo': ('Promosi lewat WhatsApp dan email', 'Tagihan dan jadwal tetap dikirim'),
+  };
+  @override
+  Widget build(BuildContext context) {
+    final s = AppState.of(context), m = s.member, ms = s.membership, periods = [...ms['periods'] as List];
+    final t = isoDay(now());
+    return PageList(
+      onRefresh: s.refresh,
+      children: [
+        Panel(
+          children: [
+            Line(
+              '${m['name'] ?? ''}',
+              '${m['code'] ?? ''} · ${s.branchName}',
+              leading: CircleAvatar(
+                radius: 26,
+                backgroundColor: context.tone.hero,
+                child: Text(
+                  '${m['name'] ?? '?'}'.substring(0, 1),
+                  style: context.text.headlineSmall?.copyWith(color: Colors.white),
+                ),
+              ),
+              trailing: Pill(
+                ms['active'] == true ? 'Aktif' : 'Tidak aktif',
+                ms['active'] == true ? Mood.good : Mood.warn,
+              ),
+            ),
+          ],
+        ),
+        Panel(
+          title: 'Membership',
+          children: [
+            Lines([
+              for (final p in periods.reversed)
+                Line(
+                  '${tglIso(p['start'])} – ${tglIso(p['ends'])}',
+                  'Semua cabang',
+                  trailing: Pill(
+                    (p['start'] as String).compareTo(t) > 0 ? 'Berikutnya' : 'Berjalan',
+                    (p['start'] as String).compareTo(t) > 0 ? Mood.plain : Mood.good,
+                  ),
+                ),
+            ], empty: 'Belum ada membership aktif.'),
+            FilledButton(
+              onPressed: () => sheet(context, (_) => const RenewSheet()),
+              child: const Text('Perpanjang atau bayar sekaligus'),
+            ),
+          ],
+        ),
+        Panel(
+          title: 'Tagihan dan pembayaran',
+          children: [
+            Lines([
+              for (final i in s.invoices)
+                Line(
+                  '${i['snapshot']['name']}',
+                  '${i['number']} · ${rp(i['amount'])}${i['status'] == 'open' ? ' · jatuh tempo ${tglIso(i['due_on'])}' : ''}',
+                  trailing: Pill(_status[i['status']]!.$1, _status[i['status']]!.$2),
+                ),
+            ], empty: 'Belum ada tagihan.'),
+          ],
+        ),
+        Panel(
+          title: 'Riwayat kunjungan',
+          children: [
+            Lines([
+              for (final v in s.visits.take(8))
+                Line(
+                  tgl(DateTime.parse(v['in_at']).toLocal(), year: true),
+                  '${v['branch']} · ${jam(DateTime.parse(v['in_at']).toLocal())}${v['out_at'] == null ? '' : ' – ${jam(DateTime.parse(v['out_at']).toLocal())}'}${v['estimated'] == true ? ', perkiraan' : ''}',
+                ),
+            ], empty: 'Belum ada kunjungan.'),
+          ],
+        ),
+        Panel(
+          title: 'Izin data pribadi',
+          children: [
+            for (final e in _consents.entries) _ConsentSwitch(e.key, e.value.$1, e.value.$2),
+            const Muted('Mencabut izin kondisi badan akan menghapus catatan berat dan ukuran badan Anda.'),
+          ],
+        ),
+        Panel(
+          title: 'Akun',
+          children: [
+            Line('${m['phone'] ?? ''}', '${m['email'] ?? 'Email belum diisi'}'),
+            if (s.store!.pending > 0)
+              Line(
+                '${s.store!.pending} catatan belum terkirim',
+                'Terkirim otomatis saat ada koneksi',
+                trailing: TextButton(onPressed: s.syncNow, child: const Text('Kirim')),
+              ),
+            for (final d in s.store!.failed) Note('Satu catatan ditolak server: ${d.error}'),
+            OutlinedButton(
+              onPressed: () => sheet(context, (_) => const PasswordForm()),
+              child: const Text('Ganti password'),
+            ),
+            BusyButton('Keluar', () async {
+              await s.syncNow();
+              final n = s.store?.pending ?? 0;
+              if (!context.mounted) return;
+              final ok = await confirm(
+                context,
+                'Keluar dari aplikasi?',
+                n > 0 || s.active != null
+                    ? '${n > 0 ? '$n catatan belum terkirim' : 'Latihan yang sedang berjalan belum disimpan'} dan akan hilang dari ponsel ini.'
+                    : 'Semua catatan sudah tersimpan di server.',
+                yes: 'Keluar',
+                danger: n > 0 || s.active != null,
+              );
+              if (ok) await s.logout();
+            }, outlined: true),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ConsentSwitch extends StatefulWidget {
+  const _ConsentSwitch(this.kind, this.title, this.sub);
+  final String kind, title, sub;
+  @override
+  State<_ConsentSwitch> createState() => _ConsentSwitchState();
+}
+
+class _ConsentSwitchState extends State<_ConsentSwitch> {
+  bool _busy = false;
+  Future<void> _set(bool v) async {
+    final s = AppState.of(context);
+    if (widget.kind == 'health' && !v) {
+      final ok = await confirm(
+        context,
+        'Cabut izin?',
+        'Catatan kondisi, berat, dan ukuran badan Anda dihapus dari server dan ponsel. Ini tidak bisa dibatalkan.',
+        yes: 'Cabut dan hapus',
+        danger: true,
+      );
+      if (!ok) return;
+    }
+    setState(() => _busy = true);
+    try {
+      await s.setConsent(widget.kind, v);
+    } catch (e) {
+      if (mounted) toast(context, '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(widget.title, style: context.text.titleSmall),
+    subtitle: Text(widget.sub, style: context.text.bodySmall),
+    value: AppState.of(context).consent(widget.kind),
+    onChanged: _busy ? null : _set,
+  );
+}
+
+class RenewSheet extends StatefulWidget {
+  const RenewSheet({super.key});
+  @override
+  State<RenewSheet> createState() => _RenewSheetState();
+}
+
+class _RenewSheetState extends State<RenewSheet> {
+  String? _id;
+  int _qty = 1;
+  @override
+  Widget build(BuildContext context) {
+    final s = AppState.of(context), l = s.packages.where((p) => p['kind'] == 'membership').toList();
+    if (l.isEmpty) return const SheetBody('Perpanjang membership', [Muted('Belum ada paket yang dijual.')]);
+    final p = l.where((p) => p['id'] == _id).firstOrNull ?? l.first, months = (p['months'] as int) * _qty;
+    return SheetBody('Perpanjang membership', [
+      RadioGroup<String>(
+        groupValue: p['id'] as String,
+        onChanged: (v) => setState(() => _id = v),
+        child: Column(
+          children: [
+            for (final x in l)
+              RadioListTile<String>(
+                contentPadding: EdgeInsets.zero,
+                value: x['id'],
+                title: Text('${x['name']}', style: context.text.titleSmall),
+                subtitle: Text(
+                  '${rp(x['price'])} · ${x['class_sessions']} kelas · ${rp((x['price'] / x['months']).round())} per bulan',
+                  style: context.text.bodySmall,
+                ),
+              ),
+          ],
+        ),
+      ),
+      const Muted('Bayar berapa kali masa paket sekaligus'),
+      Choice(
+        {
+          for (final q in [1, 2, 3, 6, 12]) q: '$q×',
+        },
+        _qty,
+        (v) => setState(() => _qty = v),
+      ),
+      Panel(
+        children: [
+          StatRow([(rp(p['price'] * _qty), 'total'), ('$months bulan', 'masa aktif tambahan')]),
+          const Muted(
+            'Masa aktif baru ditambahkan setelah masa aktif sekarang. Uang membership tidak dikembalikan, kecuali salah bayar.',
+          ),
+        ],
+      ),
+      BusyButton('Buat tagihan', () async {
+        await s.api.call('POST', '/my/invoices', {'packageId': p['id'], 'qty': _qty});
+        await s.refresh();
+        if (!context.mounted) return;
+        Navigator.pop(context);
+        toast(context, 'Tagihan dibuat. Bayar di meja depan untuk mengaktifkan.');
+      }),
+    ]);
+  }
+}

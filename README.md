@@ -24,5 +24,8 @@ Buka http://127.0.0.1:3900, kode gym `contoh`, login `dewi.admin` atau `pemilik`
 2. Buat user aplikasi yang hanya anggota `gym_app`: `create role gym_login login password '...'; grant gym_app to gym_login;`
 3. Isi `.env` dari `.env.example`, lalu jalankan `node src/server.js`.
 
+## Aplikasi Android
+Ada di folder `app/` (Flutter). Cara menjalankan, test, dan build ada di `app/README.md`.
+
 ## Lisensi
 Kode ini milik Bima Creative. Repo dibuka supaya bisa dibaca, bukan untuk dipakai ulang tanpa izin.

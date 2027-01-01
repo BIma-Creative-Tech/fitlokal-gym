@@ -1,0 +1,63 @@
+import { z } from 'zod';
+import { lockMember } from './billing.js';
+import { hasConsent } from './members.js';
+
+export const EQUIPMENT = ['Barbell', 'Dumbbell', 'Kettlebell', 'Cable machine', 'Smith machine', 'Leg press', 'Lat pulldown', 'Chest press', 'Treadmill', 'Sepeda statis', 'Rowing machine', 'Elliptical'];
+const MUSCLES = ['Dada', 'Bahu', 'Bisep', 'Trisep', 'Perut', 'Punggung', 'Punggung bawah', 'Glute', 'Paha depan', 'Paha belakang', 'Betis'];
+const PATTERNS = ['squat', 'legpress', 'lunge', 'hinge', 'thrust', 'calf', 'bench', 'pushup', 'press', 'raise', 'pulldown', 'row', 'curl', 'pushdown', 'plank', 'crunch'];
+const text = (n, min = 1) => z.string().trim().min(min).max(n), num = (a, b) => z.number().min(a).max(b), int = (a, b) => z.number().int().min(a).max(b), cm = num(10, 250).optional();
+const exercise = text(40), name = text(40), rest = int(0, 900).optional(), days = z.array(int(0, 6)).max(7).default([]);
+const set = z.strictObject({ type: z.enum(['N', 'P', 'D', 'G']).default('N'), kg: num(0, 600).default(0), reps: int(0, 3600), rir: int(0, 10).optional() });
+const KINDS = {
+  workout: z.strictObject({
+    name, startedAt: z.iso.datetime(), endedAt: z.iso.datetime(), outside: z.boolean().default(false), light: z.boolean().default(false),
+    items: z.array(z.strictObject({ exercise, unit: z.enum(['repetisi', 'detik', 'menit']), note: text(120).optional(), superset: z.boolean().default(false), sets: z.array(set).min(1).max(40) })).min(1).max(40),
+  }).refine(w => { const d = Date.parse(w.endedAt) - Date.parse(w.startedAt); return d >= 0 && d <= 864e5; }, 'Durasi latihan tidak masuk akal.'),
+  routine: z.strictObject({ name, folder: text(20).default('Mandiri'), days, items: z.array(z.strictObject({ exercise, sets: int(1, 20), reps: int(1, 3600), rest })).min(1).max(40) }),
+  exercise: z.strictObject({ name: exercise, equipment: z.enum(['Tanpa alat', ...EQUIPMENT]), muscle: z.enum(MUSCLES), pattern: z.enum(PATTERNS), startKg: num(0, 300).default(0) }),
+  measure: z.strictObject({ on: z.iso.date(), weight: num(20, 350).optional(), waist: cm, hip: cm, chest: cm, arm: cm, thigh: cm, neck: cm }).refine(m => Object.keys(m).length > 1, 'Isi minimal satu ukuran.'),
+  prefs: z.strictObject({
+    goal: z.enum(['otot', 'kuat', 'kurus', 'sehat']).optional(), level: int(1, 3).optional(), heightCm: num(80, 250).optional(), injury: z.array(z.enum(['lutut', 'punggung', 'bahu'])).max(3).optional(),
+    rir: z.boolean().optional(), autoRest: z.boolean().optional(), restCompound: rest, restIsolation: rest, favorites: z.array(exercise).max(200).optional(), hidden: z.array(exercise).max(200).optional(),
+    plan: z.strictObject({ startedOn: z.iso.date(), weeks: int(2, 16), progressive: z.boolean(), deload: z.boolean() }).optional(),
+  }),
+};
+/** Data kesehatan hanya diterima setelah member mengizinkan. */
+const HEALTH = d => d.kind === 'measure' || d.kind === 'prefs' && (d.data.heightCm !== undefined || d.data.injury !== undefined);
+const change = z.strictObject({ kind: z.enum(Object.keys(KINDS)), id: z.uuid(), updatedAt: z.iso.datetime(), deleted: z.boolean().default(false), data: z.unknown().optional() });
+export const syncBody = z.strictObject({ since: int(0, Number.MAX_SAFE_INTEGER).default(0), changes: z.array(z.unknown()).max(100).default([]) });
+const PAGE = 500;
+
+/**
+ * Kirim perubahan dan ambil yang baru dalam satu panggilan. Perubahan terakhir menang, dan jam ponsel yang terlalu maju
+ * dipotong ke jam server. Satu catatan yang ditolak tidak menggagalkan catatan lain.
+ */
+export async function sync(q, ctx, { since, changes }) {
+  const mId = ctx.member.id; await lockMember(q, mId); // satu antrean per member, supaya urutan rev tidak meloncat
+  const health = await hasConsent(q, mId, 'health'), rejected = [], lost = [];
+  for (const raw of changes) {
+    const c = change.safeParse(raw), ref = { kind: raw?.kind, id: raw?.id };
+    if (!c.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid.' }); continue; }
+    const d = c.data; let body = null;
+    if (!d.deleted) {
+      const p = KINDS[d.kind].safeParse(d.data); if (!p.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid: ' + (p.error.issues[0].path.join('.') || p.error.issues[0].message) }); continue; }
+      body = p.data; if (!health && HEALTH({ ...d, data: body })) { rejected.push({ ...ref, error: 'no_consent', message: 'Izinkan pencatatan data kesehatan dulu di menu Privasi.' }); continue; }
+    }
+    const at = new Date(Math.min(Date.parse(d.updatedAt), +ctx.now));
+    const saved = await q.one(`insert into training_doc (gym_id, member_id, kind, id, data, deleted, updated_at) values ($1,$2,$3,$4,$5,$6,$7)
+      on conflict (gym_id, member_id, kind, id) do update set data = excluded.data, deleted = excluded.deleted, updated_at = excluded.updated_at, rev = nextval('training_rev')
+      where training_doc.updated_at < excluded.updated_at returning 1`, [ctx.gym.id, mId, d.kind, d.id, body, d.deleted, at]);
+    if (!saved) lost.push(d.id); // server punya versi yang lebih baru, kirim balik supaya ponsel ikut
+  }
+  const COLS = 'select kind, id, data, deleted, updated_at as "updatedAt", rev from training_doc where member_id = $1';
+  const docs = await q.rows(COLS + ' and rev > $2 order by rev limit $3', [mId, since, PAGE]), old = lost.length ? await q.rows(COLS + ' and rev <= $2 and id = any($3)', [mId, since, lost]) : [];
+  return { docs: [...old, ...docs].map(({ rev, ...d }) => d), cursor: docs.at(-1)?.rev ?? since, more: docs.length === PAGE, rejected };
+}
+
+/** Dipanggil saat izin data kesehatan dicabut. Ponsel menerima tanda hapus saat sinkronisasi berikutnya. */
+export async function wipeHealth(q, memberId, now) {
+  await q.query("update training_doc set data = null, deleted = true, updated_at = $2, rev = nextval('training_rev') where member_id = $1 and kind = 'measure' and not deleted", [memberId, now]);
+  await q.query("update training_doc set data = data - 'heightCm' - 'injury', updated_at = $2, rev = nextval('training_rev') where member_id = $1 and kind = 'prefs' and data ?| array['heightCm','injury']", [memberId, now]);
+}
+export const equipment = (q, branches) => q.rows("select branch_id as \"branchId\", equipment, status from branch_equipment where status <> 'ada' and ($1::uuid[] is null or branch_id = any($1))", [branches]);
+export const equipmentBody = z.strictObject({ equipment: z.enum(EQUIPMENT), status: z.enum(['ada', 'perbaikan', 'tidak_ada']) });

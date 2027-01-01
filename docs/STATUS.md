@@ -13,7 +13,17 @@ Sudah ada dan lolos test:
 
 Belum: kirim ke Odoo (kejadiannya sudah masuk tabel `outbox`), payment gateway, kirim login lewat email dan WhatsApp, freeze membership, tagihan lintas cabang.
 
+## M2 Aplikasi member
+Sudah ada dan lolos test:
+- Login, ganti password sementara, kartu QR, kondisi badan, perpanjangan, tagihan, kunjungan, dan izin data pribadi.
+- Pencatatan set dengan jenis set, RIR, superset, pemanasan, piringan, timer istirahat, catatan, dan ganti gerakan. Tetap berjalan tanpa internet.
+- Saran beban, latihan cepat, rencana 4 sampai 8 minggu dengan minggu ringan, rutinitas, 35 gerakan, dan gerakan sendiri.
+- Pemulihan otot, perkiraan 1RM, volume, set per otot, rekor, laporan, berat dan ukuran badan, dan salin CSV.
+- Alat per cabang lewat API, belum ada layarnya di web admin.
+
+Belum: nutrisi dan scan makanan, streak, poin, referral, pertanyaan awal, pendaftaran dari aplikasi, notifikasi, foto perkembangan, kirim rutinitas ke teman, bandingkan latihan, Health Connect, menu coach, admin, dan pemilik di aplikasi.
+
 ## Berikutnya
-- M2: aplikasi Android (Flutter), pencatatan latihan dan rencana, nutrisi, streak, poin, referral.
+- M2: sisa di atas.
 - M3: kalender bersama, kelas, PT, absensi, gaji.
 - M4: dashboard pemilik, toko, voucher, penawaran.

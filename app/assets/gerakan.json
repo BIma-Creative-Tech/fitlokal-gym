@@ -1,0 +1,1017 @@
+{
+ "exercises": [
+  {
+   "name": "Goblet squat",
+   "equipment": "Dumbbell",
+   "muscle": "Paha depan",
+   "helpers": [
+    "Glute",
+    "Perut"
+   ],
+   "pattern": "squat",
+   "compound": true,
+   "level": 1,
+   "startKg": 12,
+   "stepKg": 2,
+   "range": 5,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Barbell squat",
+   "equipment": "Barbell",
+   "muscle": "Paha depan",
+   "helpers": [
+    "Glute",
+    "Punggung bawah"
+   ],
+   "pattern": "squat",
+   "compound": true,
+   "level": 3,
+   "startKg": 30,
+   "stepKg": 2.5,
+   "range": 5,
+   "stability": 3,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Smith machine squat",
+   "equipment": "Smith machine",
+   "muscle": "Paha depan",
+   "helpers": [
+    "Glute"
+   ],
+   "pattern": "squat",
+   "compound": true,
+   "level": 2,
+   "startKg": 25,
+   "stepKg": 2.5,
+   "range": 4,
+   "stability": 5,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Leg press",
+   "equipment": "Leg press",
+   "muscle": "Paha depan",
+   "helpers": [
+    "Glute"
+   ],
+   "pattern": "legpress",
+   "compound": true,
+   "level": 1,
+   "startKg": 40,
+   "stepKg": 5,
+   "range": 4,
+   "stability": 5,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Dumbbell lunge",
+   "equipment": "Dumbbell",
+   "muscle": "Paha depan",
+   "helpers": [
+    "Glute",
+    "Paha belakang"
+   ],
+   "pattern": "lunge",
+   "compound": true,
+   "level": 2,
+   "startKg": 8,
+   "stepKg": 2,
+   "range": 4,
+   "stability": 2,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Romanian deadlift",
+   "equipment": "Barbell",
+   "muscle": "Paha belakang",
+   "helpers": [
+    "Glute",
+    "Punggung bawah"
+   ],
+   "pattern": "hinge",
+   "compound": true,
+   "level": 2,
+   "startKg": 30,
+   "stepKg": 2.5,
+   "range": 5,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Dumbbell deadlift",
+   "equipment": "Dumbbell",
+   "muscle": "Paha belakang",
+   "helpers": [
+    "Glute",
+    "Punggung bawah"
+   ],
+   "pattern": "hinge",
+   "compound": true,
+   "level": 1,
+   "startKg": 12,
+   "stepKg": 2,
+   "range": 4,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Kettlebell swing",
+   "equipment": "Kettlebell",
+   "muscle": "Glute",
+   "helpers": [
+    "Paha belakang",
+    "Punggung bawah"
+   ],
+   "pattern": "hinge",
+   "compound": true,
+   "level": 2,
+   "startKg": 12,
+   "stepKg": 4,
+   "range": 3,
+   "stability": 3,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Cable pull through",
+   "equipment": "Cable machine",
+   "muscle": "Glute",
+   "helpers": [
+    "Paha belakang"
+   ],
+   "pattern": "hinge",
+   "compound": true,
+   "level": 2,
+   "startKg": 15,
+   "stepKg": 2.5,
+   "range": 4,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Hip thrust",
+   "equipment": "Barbell",
+   "muscle": "Glute",
+   "helpers": [
+    "Paha belakang"
+   ],
+   "pattern": "thrust",
+   "compound": true,
+   "level": 2,
+   "startKg": 30,
+   "stepKg": 5,
+   "range": 4,
+   "stability": 5,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Glute bridge",
+   "equipment": "Tanpa alat",
+   "muscle": "Glute",
+   "helpers": [
+    "Paha belakang"
+   ],
+   "pattern": "thrust",
+   "compound": false,
+   "level": 1,
+   "startKg": 0,
+   "stepKg": 0,
+   "range": 3,
+   "stability": 5,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Calf raise",
+   "equipment": "Dumbbell",
+   "muscle": "Betis",
+   "helpers": [],
+   "pattern": "calf",
+   "compound": false,
+   "level": 1,
+   "startKg": 12,
+   "stepKg": 2,
+   "range": 4,
+   "stability": 3,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Smith machine calf raise",
+   "equipment": "Smith machine",
+   "muscle": "Betis",
+   "helpers": [],
+   "pattern": "calf",
+   "compound": false,
+   "level": 1,
+   "startKg": 30,
+   "stepKg": 5,
+   "range": 4,
+   "stability": 5,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Bench press",
+   "equipment": "Barbell",
+   "muscle": "Dada",
+   "helpers": [
+    "Trisep",
+    "Bahu"
+   ],
+   "pattern": "bench",
+   "compound": true,
+   "level": 3,
+   "startKg": 25,
+   "stepKg": 2.5,
+   "range": 4,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Dumbbell bench press",
+   "equipment": "Dumbbell",
+   "muscle": "Dada",
+   "helpers": [
+    "Trisep",
+    "Bahu"
+   ],
+   "pattern": "bench",
+   "compound": true,
+   "level": 2,
+   "startKg": 10,
+   "stepKg": 2,
+   "range": 5,
+   "stability": 3,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Chest press",
+   "equipment": "Chest press",
+   "muscle": "Dada",
+   "helpers": [
+    "Trisep",
+    "Bahu"
+   ],
+   "pattern": "bench",
+   "compound": true,
+   "level": 1,
+   "startKg": 20,
+   "stepKg": 2.5,
+   "range": 4,
+   "stability": 5,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Push up",
+   "equipment": "Tanpa alat",
+   "muscle": "Dada",
+   "helpers": [
+    "Trisep",
+    "Perut"
+   ],
+   "pattern": "pushup",
+   "compound": true,
+   "level": 1,
+   "startKg": 0,
+   "stepKg": 0,
+   "range": 4,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Cable fly",
+   "equipment": "Cable machine",
+   "muscle": "Dada",
+   "helpers": [
+    "Bahu"
+   ],
+   "pattern": "bench",
+   "compound": false,
+   "level": 2,
+   "startKg": 7.5,
+   "stepKg": 2.5,
+   "range": 5,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Overhead press",
+   "equipment": "Barbell",
+   "muscle": "Bahu",
+   "helpers": [
+    "Trisep"
+   ],
+   "pattern": "press",
+   "compound": true,
+   "level": 3,
+   "startKg": 20,
+   "stepKg": 2.5,
+   "range": 4,
+   "stability": 3,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Dumbbell shoulder press",
+   "equipment": "Dumbbell",
+   "muscle": "Bahu",
+   "helpers": [
+    "Trisep"
+   ],
+   "pattern": "press",
+   "compound": true,
+   "level": 1,
+   "startKg": 8,
+   "stepKg": 2,
+   "range": 5,
+   "stability": 3,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Lateral raise",
+   "equipment": "Dumbbell",
+   "muscle": "Bahu",
+   "helpers": [],
+   "pattern": "raise",
+   "compound": false,
+   "level": 1,
+   "startKg": 4,
+   "stepKg": 1,
+   "range": 4,
+   "stability": 3,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Face pull",
+   "equipment": "Cable machine",
+   "muscle": "Bahu",
+   "helpers": [
+    "Punggung"
+   ],
+   "pattern": "row",
+   "compound": false,
+   "level": 2,
+   "startKg": 10,
+   "stepKg": 2.5,
+   "range": 4,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Lat pulldown",
+   "equipment": "Lat pulldown",
+   "muscle": "Punggung",
+   "helpers": [
+    "Bisep"
+   ],
+   "pattern": "pulldown",
+   "compound": true,
+   "level": 1,
+   "startKg": 25,
+   "stepKg": 2.5,
+   "range": 5,
+   "stability": 5,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Dumbbell row",
+   "equipment": "Dumbbell",
+   "muscle": "Punggung",
+   "helpers": [
+    "Bisep"
+   ],
+   "pattern": "row",
+   "compound": true,
+   "level": 1,
+   "startKg": 10,
+   "stepKg": 2,
+   "range": 4,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Barbell row",
+   "equipment": "Barbell",
+   "muscle": "Punggung",
+   "helpers": [
+    "Bisep",
+    "Punggung bawah"
+   ],
+   "pattern": "row",
+   "compound": true,
+   "level": 3,
+   "startKg": 25,
+   "stepKg": 2.5,
+   "range": 4,
+   "stability": 3,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Seated cable row",
+   "equipment": "Cable machine",
+   "muscle": "Punggung",
+   "helpers": [
+    "Bisep"
+   ],
+   "pattern": "row",
+   "compound": true,
+   "level": 1,
+   "startKg": 20,
+   "stepKg": 2.5,
+   "range": 5,
+   "stability": 5,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Back extension",
+   "equipment": "Tanpa alat",
+   "muscle": "Punggung bawah",
+   "helpers": [
+    "Glute"
+   ],
+   "pattern": "hinge",
+   "compound": false,
+   "level": 1,
+   "startKg": 0,
+   "stepKg": 0,
+   "range": 4,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Dumbbell curl",
+   "equipment": "Dumbbell",
+   "muscle": "Bisep",
+   "helpers": [],
+   "pattern": "curl",
+   "compound": false,
+   "level": 1,
+   "startKg": 6,
+   "stepKg": 1,
+   "range": 4,
+   "stability": 3,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Cable curl",
+   "equipment": "Cable machine",
+   "muscle": "Bisep",
+   "helpers": [],
+   "pattern": "curl",
+   "compound": false,
+   "level": 1,
+   "startKg": 10,
+   "stepKg": 2.5,
+   "range": 5,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Barbell curl",
+   "equipment": "Barbell",
+   "muscle": "Bisep",
+   "helpers": [],
+   "pattern": "curl",
+   "compound": false,
+   "level": 2,
+   "startKg": 15,
+   "stepKg": 2.5,
+   "range": 4,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Triceps pushdown",
+   "equipment": "Cable machine",
+   "muscle": "Trisep",
+   "helpers": [],
+   "pattern": "pushdown",
+   "compound": false,
+   "level": 1,
+   "startKg": 10,
+   "stepKg": 2.5,
+   "range": 4,
+   "stability": 5,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Overhead triceps extension",
+   "equipment": "Dumbbell",
+   "muscle": "Trisep",
+   "helpers": [],
+   "pattern": "press",
+   "compound": false,
+   "level": 2,
+   "startKg": 8,
+   "stepKg": 2,
+   "range": 5,
+   "stability": 3,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Plank",
+   "equipment": "Tanpa alat",
+   "muscle": "Perut",
+   "helpers": [
+    "Bahu"
+   ],
+   "pattern": "plank",
+   "compound": false,
+   "level": 1,
+   "startKg": 0,
+   "stepKg": 0,
+   "range": 3,
+   "stability": 5,
+   "unit": "detik"
+  },
+  {
+   "name": "Crunch",
+   "equipment": "Tanpa alat",
+   "muscle": "Perut",
+   "helpers": [],
+   "pattern": "crunch",
+   "compound": false,
+   "level": 1,
+   "startKg": 0,
+   "stepKg": 0,
+   "range": 3,
+   "stability": 4,
+   "unit": "repetisi"
+  },
+  {
+   "name": "Cable crunch",
+   "equipment": "Cable machine",
+   "muscle": "Perut",
+   "helpers": [],
+   "pattern": "crunch",
+   "compound": false,
+   "level": 2,
+   "startKg": 15,
+   "stepKg": 2.5,
+   "range": 5,
+   "stability": 4,
+   "unit": "repetisi"
+  }
+ ],
+ "cardio": [
+  "Treadmill",
+  "Sepeda statis",
+  "Rowing machine",
+  "Elliptical"
+ ],
+ "howTo": {
+  "squat": {
+   "steps": [
+    "Buka kaki selebar bahu, dada tegak.",
+    "Turunkan pinggul sampai paha sejajar lantai.",
+    "Dorong lantai dengan seluruh telapak kaki."
+   ],
+   "mistake": "Lutut jatuh ke dalam."
+  },
+  "legpress": {
+   "steps": [
+    "Punggung menempel penuh di sandaran.",
+    "Tekuk lutut sampai sekitar 90 derajat.",
+    "Dorong tanpa mengunci lutut."
+   ],
+   "mistake": "Pinggul terangkat dari sandaran."
+  },
+  "lunge": {
+   "steps": [
+    "Langkahkan satu kaki ke depan.",
+    "Turunkan lutut belakang mendekati lantai.",
+    "Dorong dengan tumit depan untuk kembali."
+   ],
+   "mistake": "Badan condong terlalu jauh ke depan."
+  },
+  "hinge": {
+   "steps": [
+    "Tekuk lutut sedikit, punggung lurus.",
+    "Dorong pinggul ke belakang sampai paha belakang meregang.",
+    "Kembali tegak dengan mengencangkan glute."
+   ],
+   "mistake": "Punggung membulat."
+  },
+  "thrust": {
+   "steps": [
+    "Sandarkan punggung atas, kaki menapak rata.",
+    "Angkat pinggul sampai badan lurus.",
+    "Tahan sebentar, lalu turun perlahan."
+   ],
+   "mistake": "Pinggang melengkung berlebihan."
+  },
+  "calf": {
+   "steps": [
+    "Berdiri tegak, berat di ujung kaki.",
+    "Angkat tumit setinggi mungkin.",
+    "Turun perlahan sampai betis meregang."
+   ],
+   "mistake": "Memantul terlalu cepat."
+  },
+  "bench": {
+   "steps": [
+    "Rapatkan tulang belikat ke sandaran.",
+    "Turunkan beban sejajar dada.",
+    "Dorong sampai lengan hampir lurus."
+   ],
+   "mistake": "Siku terbuka terlalu lebar."
+  },
+  "pushup": {
+   "steps": [
+    "Tangan sedikit lebih lebar dari bahu.",
+    "Turunkan dada dengan badan lurus.",
+    "Dorong kembali ke atas."
+   ],
+   "mistake": "Pinggang turun."
+  },
+  "press": {
+   "steps": [
+    "Kencangkan perut, beban setinggi bahu.",
+    "Dorong lurus ke atas kepala.",
+    "Turunkan perlahan ke posisi awal."
+   ],
+   "mistake": "Punggung melengkung ke belakang."
+  },
+  "raise": {
+   "steps": [
+    "Pegang beban di samping badan.",
+    "Angkat sampai setinggi bahu.",
+    "Turunkan perlahan."
+   ],
+   "mistake": "Mengayun badan."
+  },
+  "pulldown": {
+   "steps": [
+    "Duduk tegak, paha tertahan bantalan.",
+    "Tarik ke dada atas dengan siku ke bawah.",
+    "Kembalikan sampai lengan lurus."
+   ],
+   "mistake": "Menarik ke belakang leher."
+  },
+  "row": {
+   "steps": [
+    "Punggung lurus, condong ke depan.",
+    "Tarik siku ke arah pinggang.",
+    "Turunkan sampai punggung meregang."
+   ],
+   "mistake": "Bahu terangkat ke telinga."
+  },
+  "curl": {
+   "steps": [
+    "Siku menempel di samping badan.",
+    "Tekuk siku sampai beban dekat bahu.",
+    "Turunkan perlahan sampai lurus."
+   ],
+   "mistake": "Siku bergerak ke depan."
+  },
+  "pushdown": {
+   "steps": [
+    "Siku menempel di samping badan.",
+    "Tekan ke bawah sampai lengan lurus.",
+    "Kembali sampai siku 90 derajat."
+   ],
+   "mistake": "Bahu ikut menekan."
+  },
+  "plank": {
+   "steps": [
+    "Siku tepat di bawah bahu.",
+    "Kencangkan perut dan glute.",
+    "Jaga badan lurus dan tetap bernapas."
+   ],
+   "mistake": "Pinggul terlalu tinggi atau turun."
+  },
+  "crunch": {
+   "steps": [
+    "Tekuk lutut, punggung bawah menempel.",
+    "Angkat bahu dengan mengencangkan perut.",
+    "Turun perlahan."
+   ],
+   "mistake": "Menarik leher dengan tangan."
+  }
+ },
+ "poses": {
+  "squat": [
+   [
+    [60, 18],
+    [60, 34],
+    [72, 46],
+    [68, 34],
+    [60, 66],
+    [60, 88],
+    [60, 108]
+   ],
+   [
+    [66, 42],
+    [60, 56],
+    [74, 66],
+    [71, 55],
+    [42, 82],
+    [72, 84],
+    [60, 108]
+   ]
+  ],
+  "legpress": [
+   [
+    [24, 46],
+    [30, 62],
+    [42, 76],
+    [50, 86],
+    [48, 88],
+    [60, 58],
+    [82, 62]
+   ],
+   [
+    [24, 46],
+    [30, 62],
+    [42, 76],
+    [50, 86],
+    [48, 88],
+    [76, 72],
+    [100, 54]
+   ]
+  ],
+  "lunge": [
+   [
+    [60, 18],
+    [60, 34],
+    [62, 50],
+    [62, 66],
+    [60, 66],
+    [70, 86],
+    [78, 108],
+    [52, 88],
+    [42, 108]
+   ],
+   [
+    [60, 36],
+    [60, 52],
+    [62, 68],
+    [62, 84],
+    [60, 84],
+    [80, 84],
+    [78, 108],
+    [48, 104],
+    [32, 108]
+   ]
+  ],
+  "hinge": [
+   [
+    [60, 18],
+    [60, 34],
+    [61, 50],
+    [62, 66],
+    [60, 66],
+    [60, 88],
+    [60, 108]
+   ],
+   [
+    [92, 44],
+    [80, 52],
+    [80, 68],
+    [78, 84],
+    [46, 62],
+    [58, 86],
+    [60, 108]
+   ]
+  ],
+  "thrust": [
+   [
+    [16, 70],
+    [30, 76],
+    [44, 88],
+    [62, 92],
+    [62, 100],
+    [86, 78],
+    [88, 108]
+   ],
+   [
+    [16, 70],
+    [30, 76],
+    [44, 70],
+    [64, 66],
+    [64, 74],
+    [88, 76],
+    [88, 108]
+   ]
+  ],
+  "calf": [
+   [
+    [60, 20],
+    [60, 36],
+    [61, 52],
+    [62, 68],
+    [60, 68],
+    [60, 90],
+    [60, 108]
+   ],
+   [
+    [60, 12],
+    [60, 28],
+    [61, 44],
+    [62, 60],
+    [60, 60],
+    [60, 82],
+    [62, 104]
+   ]
+  ],
+  "bench": [
+   [
+    [18, 76],
+    [32, 78],
+    [32, 62],
+    [32, 46],
+    [72, 78],
+    [90, 84],
+    [92, 108]
+   ],
+   [
+    [18, 76],
+    [32, 78],
+    [42, 92],
+    [34, 72],
+    [72, 78],
+    [90, 84],
+    [92, 108]
+   ]
+  ],
+  "pushup": [
+   [
+    [20, 62],
+    [32, 70],
+    [33, 88],
+    [34, 106],
+    [66, 84],
+    [86, 94],
+    [106, 104]
+   ],
+   [
+    [20, 84],
+    [32, 90],
+    [46, 94],
+    [34, 106],
+    [66, 94],
+    [86, 99],
+    [106, 104]
+   ]
+  ],
+  "press": [
+   [
+    [56, 18],
+    [58, 34],
+    [72, 48],
+    [68, 32],
+    [58, 66],
+    [58, 88],
+    [58, 108]
+   ],
+   [
+    [56, 18],
+    [58, 34],
+    [64, 18],
+    [66, 3],
+    [58, 66],
+    [58, 88],
+    [58, 108]
+   ]
+  ],
+  "raise": [
+   [
+    [60, 18],
+    [60, 34],
+    [62, 50],
+    [64, 66],
+    [60, 66],
+    [60, 88],
+    [60, 108]
+   ],
+   [
+    [60, 18],
+    [60, 34],
+    [76, 34],
+    [92, 32],
+    [60, 66],
+    [60, 88],
+    [60, 108]
+   ]
+  ],
+  "pulldown": [
+   [
+    [58, 34],
+    [58, 50],
+    [66, 32],
+    [70, 12],
+    [56, 84],
+    [82, 84],
+    [82, 108]
+   ],
+   [
+    [58, 34],
+    [58, 50],
+    [74, 64],
+    [74, 44],
+    [56, 84],
+    [82, 84],
+    [82, 108]
+   ]
+  ],
+  "row": [
+   [
+    [92, 42],
+    [80, 50],
+    [80, 66],
+    [80, 82],
+    [48, 62],
+    [58, 86],
+    [60, 108]
+   ],
+   [
+    [92, 42],
+    [80, 50],
+    [64, 50],
+    [74, 64],
+    [48, 62],
+    [58, 86],
+    [60, 108]
+   ]
+  ],
+  "curl": [
+   [
+    [60, 18],
+    [60, 34],
+    [60, 52],
+    [64, 68],
+    [60, 66],
+    [60, 88],
+    [60, 108]
+   ],
+   [
+    [60, 18],
+    [60, 34],
+    [60, 52],
+    [74, 40],
+    [60, 66],
+    [60, 88],
+    [60, 108]
+   ]
+  ],
+  "pushdown": [
+   [
+    [60, 18],
+    [60, 34],
+    [62, 52],
+    [78, 46],
+    [60, 66],
+    [60, 88],
+    [60, 108]
+   ],
+   [
+    [60, 18],
+    [60, 34],
+    [62, 52],
+    [70, 68],
+    [60, 66],
+    [60, 88],
+    [60, 108]
+   ]
+  ],
+  "plank": [
+   [
+    [20, 76],
+    [34, 82],
+    [34, 106],
+    [48, 106],
+    [66, 88],
+    [86, 96],
+    [106, 104]
+   ],
+   [
+    [20, 74],
+    [34, 80],
+    [34, 106],
+    [48, 106],
+    [66, 85],
+    [86, 95],
+    [106, 104]
+   ]
+  ],
+  "crunch": [
+   [
+    [22, 98],
+    [36, 100],
+    [44, 88],
+    [32, 90],
+    [70, 102],
+    [86, 82],
+    [98, 106]
+   ],
+   [
+    [36, 78],
+    [46, 88],
+    [54, 76],
+    [42, 74],
+    [70, 102],
+    [86, 82],
+    [98, 106]
+   ]
+  ]
+ }
+}

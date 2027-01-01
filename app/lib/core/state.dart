@@ -1,0 +1,364 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+
+import '../training/logic.dart';
+import '../training/models.dart';
+import 'api.dart';
+import 'store.dart';
+import 'util.dart';
+
+/// Tempat menyimpan token login. Di Android memakai penyimpanan terenkripsi.
+abstract class Vault {
+  Future<String?> read();
+  Future<void> write(String? token);
+}
+
+class MemoryVault implements Vault {
+  String? value;
+  @override
+  Future<String?> read() async => value;
+  @override
+  Future<void> write(String? token) async => value = token;
+}
+
+enum Phase { loading, login, changePassword, ready, otherRole }
+
+class AppState extends ChangeNotifier {
+  AppState({required this.api, required this.disk, required this.vault, required this.library, required this.gym});
+  final Api api;
+  final Disk disk;
+  final Vault vault;
+  final Library library;
+
+  /// Kode gym dari build. Kosong berarti member mengisinya saat login.
+  final String gym;
+
+  Phase phase = Phase.loading;
+  Map<String, dynamic> me = {}, my = {}, consents = {};
+  List<dynamic> packages = [], equipment = [];
+  Store? store;
+  bool offline = false;
+  String? notice;
+  Workout? active;
+  DateTime? restUntil;
+  Timer? _tick, _syncSoon;
+  static const _accountFile = 'akun.json';
+
+  static AppState of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
+
+  Map<String, dynamic> get member => my['member'] ?? {};
+  Map<String, dynamic> get membership => my['membership'] ?? {'active': false, 'until': null, 'periods': []};
+  List<dynamic> get visits => my['visits'] ?? [];
+  List<dynamic> get invoices => my['invoices'] ?? [];
+  Map<String, dynamic>? get openVisit => visits
+      .where((v) => v['out_at'] == null && daysBetween(DateTime.parse(v['in_at']).toLocal(), now()) == 0)
+      .firstOrNull;
+  String get branchName =>
+      ([...?me['branches']].where((b) => b['id'] == member['branch_id']).firstOrNull?['name']) ?? '';
+  bool consent(String k) => consents[k] == true;
+
+  // ---- latihan
+  Prefs get prefs => Prefs(store?.get('prefs', Prefs.id)?.data ?? {});
+  List<Routine> get routines =>
+      [for (final d in store?.of('routine') ?? <Doc>[]) Routine.fromJson(d.id, d.data!)]
+        ..sort((a, b) => a.name.compareTo(b.name));
+  List<Workout> get workouts =>
+      [for (final d in store?.of('workout') ?? <Doc>[]) Workout.fromJson(d.id, d.data!)]
+        ..sort((a, b) => b.start.compareTo(a.start));
+  List<Measure> get measures =>
+      [for (final d in store?.of('measure') ?? <Doc>[]) Measure.fromJson(d.id, d.data!)]
+        ..sort((a, b) => a.on.compareTo(b.on));
+  Set<String> get unavailable => {
+    for (final x in equipment)
+      if (x['branchId'] == member['branch_id']) x['equipment'],
+  };
+  Coach? _coach;
+  Coach get coach => _coach ??= Coach(
+    exercises: [...library.exercises, for (final d in store?.of('exercise') ?? <Doc>[]) Exercise.custom(d.id, d.data!)],
+    workouts: workouts,
+    prefs: prefs,
+    unavailable: unavailable,
+  );
+
+  @override
+  void notifyListeners() {
+    _coach = null;
+    super.notifyListeners();
+  }
+
+  // ---- akun
+  Future<void> boot() async {
+    api.token = await vault.read();
+    final cached = await disk.read(_accountFile);
+    if (api.token == null) return _to(Phase.login);
+    if (cached != null) {
+      try {
+        _read(jsonDecode(cached));
+        await _openStore();
+        _to(Phase.ready);
+        unawaited(refresh());
+        return;
+      } catch (_) {
+        await disk.delete(_accountFile);
+      }
+    }
+    await _enter();
+  }
+
+  void _to(Phase p) {
+    phase = p;
+    notifyListeners();
+  }
+
+  void _read(Map<String, dynamic> j) {
+    me = j['me'];
+    my = j['my'];
+    consents = j['consents'];
+    packages = j['packages'];
+    equipment = j['equipment'];
+  }
+
+  Future<void> login(String gym, String username, String password) async {
+    final r = await api.call('POST', '/login', {
+      'gym': gym.trim().toLowerCase(),
+      'username': username.trim().toLowerCase(),
+      'password': password,
+    });
+    api.token = r['token'];
+    await vault.write(api.token);
+    notice = null;
+    await _enter();
+    if (phase == Phase.login && notice != null) throw ApiError('offline', notice!);
+  }
+
+  Future<void> _enter() async {
+    try {
+      me = await api.call('GET', '/me');
+      if (me['mustChange'] == true) return _to(Phase.changePassword);
+      if (me['role'] != 'member') return _to(Phase.otherRole);
+      await _fetch();
+      await _openStore();
+      _to(Phase.ready);
+      unawaited(syncNow());
+    } on ApiError catch (e) {
+      notice = e.message;
+      if (e.status == 401) await _dropSession();
+      _to(Phase.login);
+    }
+  }
+
+  Future<void> changePassword(String current, String next) async {
+    await api.call('POST', '/password', {'current': current, 'next': next});
+    if (phase == Phase.changePassword) await _enter();
+  }
+
+  Future<void> _openStore() async {
+    if (store?.memberId == member['id']) return;
+    store?.close();
+    final s = Store(api, disk, member['id']);
+    await s.load();
+    s.addListener(notifyListeners);
+    store = s;
+    final a = await s.loadActive();
+    if (a != null) active = Workout.fromJson(a['id'], a);
+  }
+
+  Future<void> _fetch() async {
+    final r = await Future.wait([
+      api.call('GET', '/my'),
+      api.call('GET', '/my/consents'),
+      api.call('GET', '/packages'),
+      api.call('GET', '/equipment'),
+    ]);
+    my = r[0];
+    consents = r[1];
+    packages = r[2];
+    equipment = r[3];
+    offline = false;
+    await disk.write(
+      _accountFile,
+      jsonEncode({'me': me, 'my': my, 'consents': consents, 'packages': packages, 'equipment': equipment}),
+    );
+  }
+
+  /// Mengambil data terbaru. Tanpa koneksi, data terakhir tetap dipakai.
+  Future<void> refresh() async {
+    try {
+      await _fetch();
+      notifyListeners();
+      await store?.sync();
+    } on ApiError catch (e) {
+      await _problem(e);
+    }
+  }
+
+  Future<void> syncNow() async {
+    try {
+      await store?.sync();
+      if (offline) {
+        offline = false;
+        notifyListeners();
+      }
+    } on ApiError catch (e) {
+      await _problem(e);
+    }
+  }
+
+  Future<void> _problem(ApiError e) async {
+    if (e.status == 401) {
+      // Sesi habis. Catatan di ponsel tetap disimpan dan terkirim setelah login lagi.
+      notice = 'Sesi Anda sudah habis. Login lagi, catatan latihan di ponsel ini tetap aman.';
+      await _dropSession();
+      return _to(Phase.login);
+    }
+    offline = e.offline;
+    notifyListeners();
+  }
+
+  Future<void> _dropSession() async {
+    api.token = null;
+    await vault.write(null);
+    await disk.delete(_accountFile);
+    store?.close();
+    store = null;
+    active = null;
+    _stopRest();
+    me = {};
+    my = {};
+    consents = {};
+  }
+
+  Future<void> logout() async {
+    try {
+      await api.call('POST', '/logout');
+    } on ApiError catch (_) {
+      // Tanpa koneksi pun member tetap keluar dari ponsel ini.
+    }
+    final s = store;
+    await _dropSession();
+    await s?.wipe();
+    notice = null;
+    _to(Phase.login);
+  }
+
+  Future<void> setConsent(String k, bool v) async {
+    await api.call('PATCH', '/my/consents', {k: v});
+    consents = {...consents, k: v};
+    if (k == 'health' && !v) {
+      // Termasuk ukuran yang belum sempat terkirim.
+      for (final m in measures) {
+        await store!.remove('measure', m.id);
+      }
+    }
+    notifyListeners();
+    await refresh();
+  }
+
+  // ---- mengubah catatan
+  void _soon() {
+    _syncSoon?.cancel();
+    _syncSoon = Timer(const Duration(seconds: 3), () => unawaited(syncNow()));
+  }
+
+  Future<void> put(String kind, String id, Map<String, dynamic> data) async {
+    await store!.put(kind, id, data);
+    _soon();
+  }
+
+  Future<void> remove(String kind, String id) async {
+    await store!.remove(kind, id);
+    _soon();
+  }
+
+  Future<void> setPrefs(Map<String, dynamic> patch) =>
+      put('prefs', Prefs.id, {...prefs.j, ...patch}..removeWhere((_, v) => v == null));
+  Future<void> toggle(String key, String name) {
+    final l = [...?prefs.j[key]].cast<String>();
+    return setPrefs({
+      key: l.contains(name) ? (l..remove(name)) : [...l, name],
+    });
+  }
+
+  // ---- latihan berjalan
+  void startWorkout(Workout w) {
+    active = w;
+    saveActive();
+  }
+
+  void saveActive() {
+    unawaited(store?.saveActive(active?.toJson(active: true)));
+    notifyListeners();
+  }
+
+  void discardWorkout() {
+    active = null;
+    _stopRest();
+    saveActive();
+  }
+
+  /// Menyimpan set yang dicentang saja. Gerakan tanpa set selesai tidak ikut.
+  Future<Workout?> finishWorkout() async {
+    final w = active!;
+    final items = [
+      for (final x in w.items)
+        if (x.sets.any((s) => s.done && s.reps > 0))
+          WorkItem(
+            exercise: x.exercise,
+            unit: x.unit,
+            note: x.note,
+            superset: x.superset,
+            sets: x.sets.where((s) => s.done && s.reps > 0).toList(),
+          ),
+    ];
+    if (items.isEmpty) return null;
+    final limit = w.start.add(const Duration(hours: 24)), t = now();
+    final done = Workout(
+      id: w.id,
+      name: w.name,
+      start: w.start,
+      end: t.isAfter(limit) ? limit : t,
+      outside: w.outside,
+      light: w.light,
+      items: items,
+    );
+    await put('workout', done.id, done.toJson());
+    active = null;
+    _stopRest();
+    saveActive();
+    return done;
+  }
+
+  int get restLeft =>
+      restUntil == null ? 0 : (restUntil!.difference(now()).inMilliseconds / 1000).ceil().clamp(0, 9999);
+  VoidCallback? onRestDone;
+  void rest(int seconds) {
+    _tick?.cancel();
+    restUntil = seconds <= 0 ? null : now().add(Duration(seconds: seconds));
+    notifyListeners();
+    if (restUntil == null) return;
+    _tick = Timer(Duration(seconds: seconds), () {
+      restUntil = null;
+      onRestDone?.call();
+      notifyListeners();
+    });
+  }
+
+  void _stopRest() {
+    _tick?.cancel();
+    restUntil = null;
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    _syncSoon?.cancel();
+    store?.close();
+    super.dispose();
+  }
+}
+
+class AppScope extends InheritedNotifier<AppState> {
+  const AppScope({super.key, required AppState state, required super.child}) : super(notifier: state);
+}

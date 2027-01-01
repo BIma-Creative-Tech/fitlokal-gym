@@ -346,12 +346,11 @@ void main() {
   });
 
   test('ajakan streak mengikuti keadaan minggu ini', () {
-    String hint(int weeks, int days, [int need = 1]) =>
-        streakHint({'weeks': weeks, 'thisWeek': days}, {'streakDays': need, 'streakWeeks': 4, 'streak': 50});
+    String hint(int weeks, int days, {int need = 1, bool safe = false}) =>
+        streakHint({'weeks': weeks, 'thisWeek': days, 'safe': safe, 'bonusIn': 2}, {'streakDays': need, 'streak': 50});
     expect(hint(0, 0), contains('memulai streak'));
-    expect(hint(3, 1, 2), startsWith('Datang 1 hari lagi'));
-    expect(hint(3, 1), contains('50 poin 1 minggu lagi'));
-    expect(hint(4, 1), contains('50 poin 4 minggu lagi'));
+    expect(hint(3, 1, need: 2), startsWith('Datang 1 hari lagi'));
+    expect(hint(3, 1, need: 2, safe: true), contains('50 poin 2 minggu lagi'), reason: 'aturan naik di tengah minggu');
   });
 
   testWidgets('reward: streak, riwayat poin, dan membagikan kode', (t) async {

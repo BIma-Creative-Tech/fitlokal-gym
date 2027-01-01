@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,28 +13,26 @@ void openRewards(BuildContext context) =>
 
 /// Ajakan singkat sesuai keadaan minggu ini.
 String streakHint(Map streak, Map rules) {
-  final need = rules['streakDays'] as int, left = need - (streak['thisWeek'] as int), weeks = streak['weeks'] as int;
-  if (left > 0) {
+  if (streak['safe'] != true) {
+    final left = max(1, (rules['streakDays'] as int) - (streak['thisWeek'] as int)), weeks = streak['weeks'] as int;
     return weeks == 0
         ? 'Datang $left hari minggu ini untuk memulai streak.'
         : 'Datang $left hari lagi sebelum Minggu supaya streak berlanjut.';
   }
-  final every = rules['streakWeeks'] as int, next = every - weeks % every;
   return rules['streak'] == 0
       ? 'Minggu ini sudah aman.'
-      : 'Minggu ini aman. Bonus ${rules['streak']} poin $next minggu lagi.';
+      : 'Minggu ini aman. Bonus ${rules['streak']} poin ${streak['bonusIn']} minggu lagi.';
 }
 
 /// Delapan minggu terakhir. Lingkaran terisi berarti minggu itu memenuhi syarat streak.
 class StreakWeeks extends StatelessWidget {
-  const StreakWeeks(this.recent, this.need, {super.key});
+  const StreakWeeks(this.recent, {super.key});
   final List recent;
-  final int need;
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     return Semantics(
-      label: '${recent.where((w) => w['days'] >= need).length} dari ${recent.length} minggu terakhir memenuhi streak',
+      label: '${recent.where((w) => w['ok'] == true).length} dari ${recent.length} minggu terakhir memenuhi streak',
       excludeSemantics: true,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -48,13 +48,13 @@ class StreakWeeks extends StatelessWidget {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: w['days'] >= need ? c.primary : null,
+                      color: w['ok'] == true ? c.primary : null,
                       border: Border.all(
-                        color: w['days'] >= need || i == recent.length - 1 ? c.primary : c.outlineVariant,
+                        color: w['ok'] == true || i == recent.length - 1 ? c.primary : c.outlineVariant,
                         width: 2,
                       ),
                     ),
-                    child: w['days'] >= need ? Icon(Icons.check, size: 16, color: c.onPrimary) : null,
+                    child: w['ok'] == true ? Icon(Icons.check, size: 16, color: c.onPrimary) : null,
                   ),
                   FittedBox(
                     child: Text(
@@ -133,14 +133,14 @@ class RewardScreen extends StatelessWidget {
       ),
       Panel(
         title: streak['weeks'] == 0 ? 'Belum ada streak' : 'Streak ${streak['weeks']} minggu',
-        children: [StreakWeeks(streak['recent'], rules['streakDays']), Muted(streakHint(streak, rules))],
+        children: [StreakWeeks(streak['recent']), Muted(streakHint(streak, rules))],
       ),
       if (code != null)
         Panel(
           title: 'Ajak teman',
           children: [
             Muted(
-              'Anda mendapat ${rules['referral']} poin setelah teman melunasi membership pertamanya. Hanya untuk teman yang belum pernah terdaftar.',
+              'Anda mendapat ${rules['referral']} poin setelah teman melunasi membership pertamanya. Hanya untuk teman yang belum pernah terdaftar. Teman yang mendaftar sendiri tampil di sini setelah membayar.',
             ),
             Center(
               child: FittedBox(

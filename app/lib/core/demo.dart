@@ -131,9 +131,15 @@ class DemoApi extends Api {
         'streak': {
           'weeks': 5,
           'thisWeek': 1,
+          'safe': true,
+          'bonusIn': 3,
           'recent': [
             for (final (i, n) in [2, 0, 1, 2, 3, 2, 2, 1].indexed)
-              {'week': isoDay(DateTime(d.year, d.month, d.day - (d.weekday - 1) - 7 * (7 - i))), 'days': n},
+              {
+                'week': isoDay(DateTime(d.year, d.month, d.day - (d.weekday - 1) - 7 * (7 - i))),
+                'days': n,
+                'ok': n > 0,
+              },
           ],
         },
         'history': [

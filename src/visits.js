@@ -2,12 +2,14 @@ import { Reject } from './util.js';
 import { activeUntil, audit, lockMember } from './billing.js';
 import { afterVisit } from './rewards.js';
 const DOUBLE_SCAN_MS = 60_000;
+// Scan pulang setelah tengah malam tetap dihitung pulang, selama masuknya belum lewat 4 jam.
+const LATE_MS = 4 * 36e5, stale = (ctx, v) => v.in_on !== ctx.today && ctx.now - v.in_at > LATE_MS;
 
 /** Satu scan dipakai untuk masuk dan pulang. Scan lagi dalam 1 menit setelah masuk atau pulang dianggap scan ganda. */
 export async function scan(q, ctx, { memberId, branchId, manual }) {
   const m = await lockMember(q, memberId), who = { id: m.id, name: m.name, code: m.code }, st = await activeUntil(q, m.id, ctx.today), open = await q.one('select * from visit where member_id = $1 and out_at is null', [m.id]);
   if (open) {
-    if (open.in_on !== ctx.today) await closeOne(q, ctx, open);
+    if (stale(ctx, open)) await closeOne(q, ctx, open);
     else {
       if (ctx.now - open.in_at < DOUBLE_SCAN_MS) return { result: 'already_in', member: who, visitId: open.id, until: st.until };
       if (open.branch_id !== branchId) throw new Reject(409, 'other_branch', 'Member masih tercatat di cabang lain. Check-out di cabang tersebut dulu.');
@@ -24,4 +26,4 @@ export async function scan(q, ctx, { memberId, branchId, manual }) {
 }
 const closeOne = (q, ctx, v) => q.query('update visit set estimated = true, out_at = greatest(visit.in_at, (visit.in_on + b.closes_at) at time zone $2) from branch b where visit.id = $1 and b.id = visit.branch_id', [v.id, ctx.gym.timezone]);
 /** Kunjungan dari hari sebelumnya yang lupa check-out ditutup di jam tutup cabang dan ditandai perkiraan. */
-export async function closeStale(q, ctx) { const l = await q.rows('select id from visit where out_at is null and in_on < $1::date for update skip locked', [ctx.today]); for (const v of l) await closeOne(q, ctx, v); return l.length; }
+export async function closeStale(q, ctx) { const l = await q.rows('select id from visit where out_at is null and in_on < $1::date and in_at < $2 for update skip locked', [ctx.today, new Date(ctx.now - LATE_MS)]); for (const v of l) await closeOne(q, ctx, v); return l.length; }

@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
 import 'account.dart';
+import 'notices.dart';
 import 'quiz.dart';
 import 'register.dart';
 import 'rewards.dart';
@@ -113,6 +114,18 @@ class ProfileScreen extends StatelessWidget {
                 s.prefs.quizOn == null
                     ? '10 pertanyaan untuk menyusun latihan dan target'
                     : 'Dijawab ${tglIso(s.prefs.quizOn)}. Ulangi bila tujuan Anda berubah.',
+                trailing: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+          Panel(
+            onTap: () => openReminders(context),
+            children: [
+              Line(
+                'Pengingat',
+                s.prefs.remind.workout == null
+                    ? 'Jadwal latihan, masa aktif, dan waktu istirahat'
+                    : 'Latihan pukul ${s.prefs.remind.workout!.replaceAll(':', '.')}',
                 trailing: const Icon(Icons.chevron_right),
               ),
             ],

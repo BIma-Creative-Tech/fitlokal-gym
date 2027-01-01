@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app/core/alerts.dart';
 import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/demo.dart';
 import 'package:gym_app/core/state.dart';
@@ -62,6 +63,36 @@ class RecordApi extends GateApi {
   }
 }
 
+class FakeAlerts extends Alerts {
+  bool on = false;
+  int asked = 0;
+  List<Reminder> planned = [];
+  DateTime? until;
+  @override
+  Future<bool> allowed() async => on;
+  @override
+  Future<bool> ask() async {
+    asked++;
+    return on = true;
+  }
+
+  @override
+  Future<void> plan(List<Reminder> l) async => planned = l;
+  @override
+  Future<void> rest(DateTime? t) async => until = t;
+}
+
+/// Gambar polos, cukup untuk mengisi layar foto.
+Future<Uint8List> photo(Color a, Color b) async {
+  final r = ui.PictureRecorder(), c = Canvas(r);
+  c.drawRect(
+    const Rect.fromLTWH(0, 0, 60, 80),
+    Paint()..shader = ui.Gradient.linear(Offset.zero, const Offset(60, 80), [a, b]),
+  );
+  final i = await r.endRecording().toImage(60, 80);
+  return (await i.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+}
+
 Future<AppState> start(
   WidgetTester t, {
   double scale = 1,
@@ -70,8 +101,20 @@ Future<AppState> start(
   Api? api,
   MemoryDisk? disk,
   List<String>? shared,
+  FakeAlerts? alerts,
+  Future<Uint8List?> Function(bool)? pick,
 }) async {
-  final s = await open(t, scale: scale, mode: mode, width: width, api: api, disk: disk, shared: shared);
+  final s = await open(
+    t,
+    scale: scale,
+    mode: mode,
+    width: width,
+    api: api,
+    disk: disk,
+    shared: shared,
+    alerts: alerts,
+    pick: pick,
+  );
   await t.tap(find.text('Coba dengan data contoh'));
   await t.pumpAndSettle();
   return s;
@@ -86,6 +129,8 @@ Future<AppState> open(
   Api? api,
   MemoryDisk? disk,
   List<String>? shared,
+  FakeAlerts? alerts,
+  Future<Uint8List?> Function(bool)? pick,
 }) async {
   t.view.physicalSize = Size(width * 2, 844 * 2);
   t.view.devicePixelRatio = 2;
@@ -98,7 +143,8 @@ Future<AppState> open(
     vault: MemoryVault(),
     library: Library.parse(File('assets/gerakan.json').readAsStringSync()),
     gym: 'contoh',
-    pickPhoto: (_) async => Uint8List.fromList([0xff, 0xd8, 0xff, 0xda, 0, 2, 5, 0xff, 0xd9]),
+    alerts: alerts,
+    pickPhoto: pick ?? (_) async => Uint8List.fromList([0xff, 0xd8, 0xff, 0xda, 0, 2, 5, 0xff, 0xd9]),
     shareText: (x) async => shared?.add(x),
   );
   await t.pumpWidget(RepaintBoundary(child: GymApp(s, demo: true, mode: mode)));
@@ -531,6 +577,91 @@ void main() {
     await t.pump(const Duration(seconds: 5));
   });
 
+  testWidgets('pengingat: izin, jam, jadwal di ponsel, dan dihapus saat keluar', (t) async {
+    final f = FakeAlerts(), s = await start(t, alerts: f);
+    expect(f.planned.where((r) => r.title.startsWith('Membership habis')).length, 4);
+    expect(f.planned.any((r) => r.title == 'Waktunya latihan'), isFalse);
+    await t.tap(find.byTooltip('Profil'));
+    await t.pumpAndSettle();
+    await show(t, find.text('Pengingat'));
+    await t.tap(find.text('Pengingat'));
+    await t.pumpAndSettle();
+    expect(find.text('Izinkan notifikasi'), findsOneWidget);
+    await t.tap(find.text('Jadwal latihan'));
+    await t.pumpAndSettle();
+    expect([f.asked, s.prefs.remind.workout], [1, '18:00']);
+    expect(find.text('Izinkan notifikasi'), findsNothing);
+    final w = f.planned.where((r) => r.title == 'Waktunya latihan').toList();
+    expect(w, isNotEmpty);
+    expect(w.every((r) => r.at.hour == 18), isTrue);
+    await t.tap(find.text('Masa aktif dan tagihan'));
+    await t.pumpAndSettle();
+    expect(f.planned.any((r) => r.title.startsWith('Membership')), isFalse);
+
+    s.rest(90);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    expect(f.until, s.restUntil);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(f.until, isNull);
+    s.rest(0);
+    await t.runAsync(s.logout);
+    await t.pumpAndSettle();
+    expect(f.planned, isEmpty);
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('kotak pemberitahuan: tanda baru hilang setelah dibuka', (t) async {
+    final api = RecordApi(), s = await start(t, api: api);
+    expect(s.unread, 1);
+    await t.tap(find.byTooltip('Pemberitahuan, 1 baru'));
+    await t.pumpAndSettle();
+    expect(find.text('Anda mendapat 150 poin'), findsOneWidget);
+    expect(find.text('Baru'), findsOneWidget);
+    expect([s.unread, (api.sent['POST /my/notices/read'] as Map)['upTo']], [0, 3]);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Pemberitahuan'), findsOneWidget);
+  });
+
+  testWidgets('foto perkembangan: simpan, bandingkan, hapus, dan hanya untuk 18 tahun ke atas', (t) async {
+    final s = await start(t), b = (await t.runAsync(() => photo(Colors.blueGrey, Colors.white)))!, m = s.member['id'];
+    await s.photos.add(m, now().subtract(const Duration(days: 60)), 'depan', b);
+    await s.photos.add('member-lain', now(), 'depan', b);
+    await tab(t, 'Progres');
+    await t.tap(find.text('Badan'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Foto perkembangan'));
+    await t.pumpAndSettle();
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('Bandingkan'), findsNothing);
+    await show(t, find.text('Ambil foto'));
+    await t.tap(find.text('Ambil foto'));
+    await t.pumpAndSettle();
+    expect((await s.photos.list(m)).length, 2);
+    t.state<ScrollableState>(list).position.jumpTo(0);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Selisih 60 hari'), findsOneWidget);
+    await show(t, find.byType(InkWell).last);
+    await t.tap(find.byType(GridView));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Hapus foto'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Hapus'));
+    await t.pumpAndSettle();
+    expect([(await s.photos.list(m)).length, (await s.photos.list('member-lain')).length], [1, 1]);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    s.member['born'] = '${now().year - 15}-01-01';
+    await t.tap(find.text('Foto perkembangan'));
+    await t.pumpAndSettle();
+    expect(find.text('Ambil foto'), findsNothing);
+    expect(find.textContaining('18 tahun ke atas'), findsOneWidget);
+  });
+
   testWidgets('pertanyaan awal tanpa izin kesehatan tetap menghasilkan rencana', (t) async {
     final api = RecordApi();
     await api.call('PATCH', '/my/consents', {'health': false});
@@ -693,6 +824,30 @@ void main() {
       await scan(t);
       await shot(t, '$name-nutrisi-scan');
       await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await tab(t, 'Progres');
+      await t.tap(find.text('Badan'));
+      await t.pumpAndSettle();
+      for (final (d, c) in [(90, Colors.blueGrey), (45, Colors.teal), (0, Colors.indigo)]) {
+        final b = (await t.runAsync(() => photo(c, Colors.white)))!;
+        await s.photos.add(s.member['id'], now().subtract(Duration(days: d)), 'depan', b);
+      }
+      await t.tap(find.text('Foto perkembangan'));
+      await t.pumpAndSettle();
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await t.pumpAndSettle();
+      await shot(t, '$name-foto');
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Pemberitahuan, 1 baru'));
+      await t.pumpAndSettle();
+      await shot(t, '$name-pemberitahuan');
+      await t.tap(find.byTooltip('Atur pengingat'));
+      await t.pumpAndSettle();
+      await shot(t, '$name-pengingat');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await t.pageBack();
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Profil'));
       await t.pumpAndSettle();

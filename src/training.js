@@ -25,6 +25,7 @@ const KINDS = {
     nutrition: z.strictObject({ kcal: int(800, 8000), protein: int(0, 500), carbs: int(0, 2000), fat: int(0, 400), manual: z.boolean().default(false) }).optional(),
     welcomed: z.boolean().optional(), targetKg: num(20, 350).optional(),
     quiz: z.strictObject({ on: z.iso.date(), goal: z.enum(['kurus', 'otot', 'sehat', 'pulih']), obstacle: z.enum(['waktu', 'bingung', 'bosan', 'makan']), cardio: z.enum(['ya', 'sedikit', 'tidak']), time: z.enum(['pagi', 'siang', 'malam', 'bebas']), days: int(2, 5), minutes: int(30, 90), priority: z.enum(MUSCLES).optional() }).optional(),
+    remind: z.strictObject({ workout: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), due: z.boolean(), rest: z.boolean() }).optional(),
     plan: z.strictObject({ startedOn: z.iso.date(), weeks: int(2, 16), progressive: z.boolean(), deload: z.boolean() }).optional(),
   }),
 };

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image_picker/image_picker.dart';
@@ -6,9 +8,11 @@ import 'package:path_provider/path_provider.dart';
 
 import 'core/api.dart';
 import 'core/demo.dart';
+import 'core/photos.dart';
 import 'core/state.dart';
 import 'core/store.dart';
 import 'core/theme.dart';
+import 'device.dart';
 import 'screens/account.dart';
 import 'screens/shell.dart';
 import 'screens/welcome.dart';
@@ -40,9 +44,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!_demo && _apiUrl.isEmpty) throw StateError('Build tanpa API_URL. Lihat app/README.md.');
   final lib = Library.parse(await rootBundle.loadString('assets/gerakan.json'));
+  final dir = (await getApplicationSupportDirectory()).path;
   final state = AppState(
     api: _demo ? DemoApi() : HttpApi(_apiUrl),
-    disk: _demo ? MemoryDisk() : FileDisk((await getApplicationSupportDirectory()).path),
+    disk: _demo ? MemoryDisk() : FileDisk(dir),
     vault: _demo ? MemoryVault() : SecureVault(),
     library: lib,
     gym: _gym,
@@ -53,9 +58,23 @@ Future<void> main() async {
         maxHeight: 1024,
         imageQuality: 80,
       );
-      return f?.readAsBytes();
+      if (f == null) return null;
+      final bytes = await f.readAsBytes();
+      // Salinan sementara dari kamera dan hasil perkecilannya tidak ditinggal di ponsel.
+      // Hanya di folder cache, supaya foto asli di galeri tidak pernah tersentuh.
+      for (final p in {
+        if (f.path.contains('/cache/')) ...{f.path, f.path.replaceFirst('/scaled_', '/')},
+      }) {
+        try {
+          await File(p).delete();
+        } on FileSystemException catch (_) {}
+      }
+      return bytes;
     },
     shareText: (t) => const MethodChannel('gym/bagikan').invokeMethod('teks', t),
+    alerts: AndroidAlerts(),
+    photos: _demo ? MemoryPhotoBox() : FilePhotoBox(dir),
+    hideScreen: (hide) => const MethodChannel('gym/layar').invokeMethod('rahasia', hide),
   );
   state.onRestDone = () => HapticFeedback.vibrate();
   runApp(GymApp(state, demo: _demo));

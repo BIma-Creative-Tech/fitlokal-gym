@@ -9,6 +9,7 @@ import '../training/logic.dart';
 import '../training/models.dart';
 import 'exercise.dart';
 import 'logger.dart';
+import 'photos.dart';
 
 class ProgressScreen extends StatefulWidget {
   const ProgressScreen({super.key});
@@ -129,6 +130,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
             BusyButton('Izinkan pencatatan', () => s.setConsent('health', true)),
           ],
         ),
+        const PhotoPanel(),
       ];
     }
     final l = s.measures, w = l.where((m) => m.values['weight'] != null).toList(), h = s.prefs.heightCm;
@@ -143,6 +145,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
         icon: const Icon(Icons.add),
         label: const Text('Catat berat dan ukuran'),
       ),
+      const PhotoPanel(),
       Panel(
         title: 'Berat badan',
         children: [

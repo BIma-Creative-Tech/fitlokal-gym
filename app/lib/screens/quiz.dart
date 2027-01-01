@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/state.dart';
@@ -8,6 +10,7 @@ import '../nutrition/logic.dart';
 import '../training/logic.dart';
 import '../training/models.dart';
 import '../training/quiz.dart';
+import 'notices.dart' show remindFromQuiz;
 import 'training.dart' show goals;
 
 class QuizScreen extends StatefulWidget {
@@ -96,7 +99,12 @@ class _QuizScreenState extends State<QuizScreen> {
     ),
     (
       'Kapan biasanya Anda latihan?',
-      {'pagi': ('Pagi', ''), 'siang': ('Siang', ''), 'malam': ('Malam', ''), 'bebas': ('Tidak tentu', '')},
+      {
+        'pagi': ('Pagi', 'Pengingat pukul 07.00'),
+        'siang': ('Siang', 'Pengingat pukul 12.00'),
+        'malam': ('Malam', 'Pengingat pukul 18.00'),
+        'bebas': ('Tidak tentu', 'Tanpa pengingat'),
+      },
       (v) => _a.time = v as String,
     ),
   ];
@@ -164,12 +172,14 @@ class _QuizScreenState extends State<QuizScreen> {
         'minutes': _a.minutes,
         'priority': ?_a.priority,
       },
+      'remind': remindFromQuiz(_a.time, _s.prefs.remind),
       if (health) 'injury': [..._a.injury],
       if (health && _a.hasBody) ...{'heightCm': _a.cm, 'targetKg': _a.targetKg},
       if (health && t != null && !manual) 'nutrition': t.toJson(),
     });
     if (health && _a.kg != null && _a.kg != _last) await _s.saveWeight(_a.kg!);
     if (!mounted) return;
+    if (_a.time != 'bebas') unawaited(_s.alerts.ask().catchError((_) => false));
     _plan = _a.plan(_s.coach);
     _go(_count);
   }

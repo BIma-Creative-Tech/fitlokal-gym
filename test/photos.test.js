@@ -56,13 +56,22 @@ test('foto yang dihapus dan foto dari izin lama tidak bisa terkirim lagi', async
   const { photoEpoch: epoch } = (await w.call(a.tok, 'GET', '/my')).b; await w.call(a.tok, 'PATCH', '/my/consents', { photo: false }); await w.call(a.tok, 'PATCH', '/my/consents', { photo: true }); await w.call(a.tok, 'POST', '/my/photo-pin', { pin: PIN }); eq((await w.simpan(a.tok, randomUUID(), { epoch })).b.error, 'photo_epoch'); eq((await w.simpan(a.tok, randomUUID())).s, 200);
 });
 test('rotasi membungkus ulang semua member dan melaporkan yang gagal', async t => {
-  const lama = K(), baru = K(), keys = readKeys(lama), w = await dunia(t, keys), a = await w.member('081211110001'), id = randomUUID(); await w.member('081211110002'); await w.simpan(a.tok, id);
+  const lama = K(), baru = K(), keys = readKeys(lama), w = await dunia(t, keys), a = await w.member('081211110001'), id = randomUUID(); const b = await w.member('081211110002'); await w.simpan(a.tok, id); await w.simpan(b.tok, randomUUID());
   const gym = (await w.exec('select gym_id from photo_key limit 1')).rows[0].gym_id, putar = k => w.db.gym(gym, q => rewrapAll(q, readKeys(k)));
   assert.deepEqual(await putar(baru), { total: 2, changed: 0, failed: 2 }); assert.deepEqual(await putar(`${baru},${lama}`), { total: 2, changed: 2, failed: 0 }); assert.deepEqual(await putar(baru), { total: 2, changed: 0, failed: 0 });
   keys.splice(0, 1, ...readKeys(baru)); eq((await w.call(a.tok, 'GET', '/my/photos/' + id)).b.image, image);
 });
 test('script rotasi berjalan di PostgreSQL asli', { skip: !process.env.TEST_DATABASE_URL }, async t => {
-  const lama = K(), baru = K(), w = await dunia(t, readKeys(lama)); await w.member('081211110001');
+  const lama = K(), baru = K(), w = await dunia(t, readKeys(lama)); await w.simpan((await w.member('081211110001')).tok, randomUUID());
   const jalan = k => spawnSync(process.execPath, ['scripts/rotate-photo-key.js'], { env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL, PHOTO_KEY: k }, encoding: 'utf8' });
   const a = jalan(baru); eq(a.status, 1); assert.match(a.stdout, /1 kunci member, 0 dibungkus ulang, 1 gagal/); const b = jalan(`${baru},${lama}`); eq(b.status, 0, b.stderr); assert.match(b.stdout, /1 dibungkus ulang, 0 gagal/); eq(jalan(baru).status, 0);
+});
+test('mencabut izin saat terkunci tidak membuka jalan untuk PIN buatan staf', async t => {
+  const w = await dunia(t), a = await w.member('081211110001'); await w.simpan(a.tok, randomUUID()); const l = (await w.call(w.adm, 'POST', `/members/${a.id}/login`)).b, staf = await w.login(l.username, 'contoh', l.temporaryPassword); await w.call(staf, 'POST', '/password', { current: l.temporaryPassword, next: 'dibuat-oleh-staf' });
+  const izin = (tok, photo) => w.call(tok, 'PATCH', '/my/consents', { photo }), buat = (tok, pin) => w.call(tok, 'POST', '/my/photo-pin', { pin }), jumlah = async () => (await w.exec('select count(*)::int as n from photo')).rows[0].n;
+  eq((await izin(staf, false)).s, 200); eq(await jumlah(), 0); await izin(staf, true); eq((await buat(staf, '739164')).b.error, 'photo_locked'); eq((await w.simpan(staf, randomUUID())).s, 423);
+  // Member membuka dengan PIN lamanya. Setelah itu sesi staf tetap tertutup.
+  const m = await w.login(a.username, 'contoh', 'dibuat-oleh-staf'), id = randomUUID(); eq((await w.call(m, 'GET', '/my/photos')).s, 423); eq((await w.call(m, 'POST', '/my/photo-unlock', { pin: PIN })).s, 200); eq((await w.simpan(m, id)).s, 200); eq((await w.call(staf, 'GET', '/my/photos/' + id)).s, 423);
+  // Yang sudah memasukkan PIN boleh mulai dari awal dengan PIN baru.
+  await izin(m, false); await izin(m, true); eq((await buat(m, '739164')).s, 200); eq((await w.simpan(m, randomUUID())).s, 200);
 });

@@ -649,7 +649,12 @@ void main() {
     await t.tap(find.text('Izinkan dan mulai'));
     await t.pumpAndSettle();
     expect(find.text('Ambil foto'), findsNothing, reason: 'PIN dibuat dulu');
-    await t.enterText(find.byType(TextField), '482915');
+    await t.enterText(find.byType(TextField).first, '482915');
+    await t.enterText(find.byType(TextField).last, '482916');
+    await t.tap(find.text('Simpan PIN'));
+    await t.pumpAndSettle();
+    expect(find.text('Kedua PIN tidak sama.'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, '482915');
     await t.tap(find.text('Simpan PIN'));
     await t.pumpAndSettle();
     expect(find.byType(Image), findsOneWidget);

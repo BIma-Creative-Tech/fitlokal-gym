@@ -32,6 +32,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
   final _bytes = <String, Future<Uint8List?>>{};
   List<Shot>? _all;
   String _pose = 'depan';
+  bool _newPin = false;
   String? _a, _b;
 
   @override
@@ -189,19 +190,26 @@ class _PhotoScreenState extends State<PhotoScreen> {
           key: const ValueKey('buka'),
         ),
         const Muted(
-          'Lupa PIN? Gym tidak bisa membukanya. Cabut izin foto di Profil untuk menghapus semua foto, lalu mulai lagi.',
+          'Lupa PIN? Gym tidak bisa membuka atau menggantinya. Anda tetap bisa menghapus semua foto dengan mencabut izin foto di Profil.',
         ),
       ];
     }
-    if (_p.hasPin == false) {
+    if (_p.hasPin == false || _newPin) {
       return [
         PinForm(
-          'Buat PIN foto',
+          _newPin ? 'Ganti PIN foto' : 'Buat PIN foto',
           'PIN ini diminta bila gym membuat ulang password Anda, supaya orang lain tidak bisa membuka foto Anda. Simpan baik-baik, karena gym tidak bisa melihat atau menggantinya.',
           'Simpan PIN',
-          _p.setPin,
+          (pin) async {
+            await _p.setPin(pin);
+            if (!mounted) return;
+            setState(() => _newPin = false);
+            toast(context, 'PIN foto tersimpan.');
+          },
+          twice: true,
           key: const ValueKey('buat'),
         ),
+        if (_newPin) TextButton(onPressed: () => setState(() => _newPin = false), child: const Text('Batal')),
       ];
     }
     final l = _all!.where((s) => s.pose == _pose).toList();
@@ -265,6 +273,8 @@ class _PhotoScreenState extends State<PhotoScreen> {
       const Muted(
         'Foto tersimpan terenkripsi di server dan ikut pindah saat Anda ganti ponsel. Bila gym membuat ulang password Anda, foto baru terbuka setelah PIN dimasukkan.',
       ),
+      if (_p.hasPin == true)
+        TextButton(onPressed: () => setState(() => _newPin = true), child: const Text('Ganti PIN foto')),
     ];
   }
 
@@ -309,7 +319,10 @@ class _PhotoScreenState extends State<PhotoScreen> {
 }
 
 class PinForm extends StatefulWidget {
-  const PinForm(this.title, this.text, this.button, this.send, {super.key});
+  const PinForm(this.title, this.text, this.button, this.send, {this.twice = false, super.key});
+
+  /// PIN baru diketik dua kali, karena salah ketik baru ketahuan saat fotonya sudah terkunci.
+  final bool twice;
   final String title, text, button;
   final Future<void> Function(String pin) send;
   @override
@@ -317,10 +330,11 @@ class PinForm extends StatefulWidget {
 }
 
 class _PinFormState extends State<PinForm> {
-  final _pin = TextEditingController();
+  final _pin = TextEditingController(), _again = TextEditingController();
   @override
   void dispose() {
     _pin.dispose();
+    _again.dispose();
     super.dispose();
   }
 
@@ -329,16 +343,18 @@ class _PinFormState extends State<PinForm> {
     title: widget.title,
     children: [
       Text(widget.text),
-      TextField(
-        controller: _pin,
-        keyboardType: TextInputType.number,
-        obscureText: true,
-        maxLength: 6,
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        decoration: const InputDecoration(labelText: 'PIN 6 angka'),
-      ),
+      for (final (c, label) in [(_pin, 'PIN 6 angka'), if (widget.twice) (_again, 'Ulangi PIN')])
+        TextField(
+          controller: c,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 6,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(labelText: label),
+        ),
       BusyButton(widget.button, () async {
         if (_pin.text.length != 6) throw ApiError('bad_pin', 'PIN harus 6 angka.');
+        if (widget.twice && _pin.text != _again.text) throw ApiError('bad_pin', 'Kedua PIN tidak sama.');
         await widget.send(_pin.text);
       }),
     ],

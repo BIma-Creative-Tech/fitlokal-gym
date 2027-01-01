@@ -33,7 +33,7 @@ Buka http://127.0.0.1:3900, kode gym `contoh`, login `dewi.admin` atau `pemilik`
 - Simpan `PHOTO_KEY` di secret manager, terpisah dari backup database. Backup database tanpa kunci ini tidak bisa membuka foto, dan kunci yang hilang berarti fotonya hilang.
 - Enkripsi ini tidak melindungi dari orang yang menguasai server sekaligus kuncinya.
 - Ganti kunci: isi `PHOTO_KEY=baru,lama`, restart semua server aplikasi, lalu jalankan `node scripts/rotate-photo-key.js`. Buang kunci lama hanya setelah script itu melaporkan 0 gagal. Backup database lama tetap memerlukan kunci lama.
-- Member membuat PIN foto. Bila staf membuat ulang password member, fotonya terkunci sampai PIN dimasukkan, paling banyak 5 percobaan sehari. PIN yang lupa tidak bisa dipulihkan: member mencabut izin foto, semua foto terhapus, lalu mulai lagi.
+- Member membuat PIN foto. Bila staf membuat ulang password member, fotonya terkunci sampai PIN dimasukkan, paling banyak 5 percobaan sehari. Mencabut izin tidak membuka kunci itu. Member yang lupa password dan PIN sekaligus bisa menghapus fotonya, tetapi belum bisa memakai fitur foto lagi sampai ada verifikasi lewat kode ke ponselnya.
 
 ## Aplikasi Android
 Ada di folder `app/` (Flutter). Cara menjalankan, test, dan build ada di `app/README.md`.

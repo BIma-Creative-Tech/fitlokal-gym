@@ -5,7 +5,7 @@ import { lockPhotos, wipePhotos } from './photos.js';
 import { addReferral, findReferrer } from './rewards.js';
 export const CONSENTS = ['health', 'trainer', 'photo', 'scan_ai', 'promo'];
 export const hasConsent = async (q, id, kind) => !!(await q.one('select granted from consent where member_id = $1 and kind = $2 order by id desc limit 1', [id, kind]))?.granted;
-export async function setConsents(q, ctx, id, c) { for (const [k, v] of Object.entries(c)) await q.query('insert into consent (gym_id, member_id, kind, granted, recorded_by, at) values ($1,$2,$3,$4,$5,$6)', [ctx.gym.id, id, k, v, ctx.actorId, ctx.now]); if (c.photo === false) await wipePhotos(q, id); if (c.health === false) { await q.query('delete from member_health where member_id = $1', [id]); await q.query('update visit set condition = null where member_id = $1 and condition is not null', [id]); await wipeHealth(q, id, ctx.now); } }
+export async function setConsents(q, ctx, id, c) { for (const [k, v] of Object.entries(c)) await q.query('insert into consent (gym_id, member_id, kind, granted, recorded_by, at) values ($1,$2,$3,$4,$5,$6)', [ctx.gym.id, id, k, v, ctx.actorId, ctx.now]); if (c.photo === false) await wipePhotos(q, ctx, id); if (c.health === false) { await q.query('delete from member_health where member_id = $1', [id]); await q.query('update visit set condition = null where member_id = $1 and condition is not null', [id]); await wipeHealth(q, id, ctx.now); } }
 
 const goodPhone = v => { const p = phone(v); if (!/^\+[0-9]{9,15}$/.test(p)) throw new Reject(422, 'bad_phone', 'Nomor WhatsApp tidak valid.'); return p; };
 /** Umur dicek di semua jalur pendaftaran. Data lama dari impor tidak ikut dicek. */

@@ -24,6 +24,11 @@ export function readKeys(text) {
 }
 
 const aboutKey = (gymId, memberId) => `kunci|${gymId}|${memberId}`, aboutPhoto = (ctx, id) => `foto|${ctx.gym.id}|${ctx.member.id}|${id}`;
+/** Kunci member, dibuat saat foto pertama disimpan. */
+async function memberKey(q, ctx, keys) {
+  const r = await q.one('select * from photo_key where member_id = $1', [ctx.member.id]); if (r) return openKey(q, r, keys);
+  const key = randomBytes(32); await q.query('insert into photo_key (gym_id, member_id, master_id, wrapped, created_at) values ($1,$2,$3,$4,$5)', [ctx.gym.id, ctx.member.id, keys[0].id, seal(keys[0].key, aboutKey(ctx.gym.id, ctx.member.id), key), ctx.now]); return key;
+}
 /** Kunci member dari bungkusnya. Bila masih memakai kunci utama lama, dibungkus ulang dengan yang baru. */
 async function openKey(q, r, keys) {
   const now = keys[0], m = keys.find(k => k.id === r.master_id); if (!m) throw new Error('Kunci utama foto ' + r.master_id + ' tidak ada di PHOTO_KEY');
@@ -43,16 +48,16 @@ export async function rewrapAll(q, keys) {
 
 export const photoBody = z.strictObject({ epoch: z.number().int().min(0), on: z.iso.date(), pose: z.enum(['depan', 'samping', 'belakang']), image: z.base64().min(100).max(950_000, 'Foto terlalu besar.') });
 export const pinBody = z.strictObject({ pin: z.string().regex(/^[0-9]{6}$/, 'PIN harus 6 angka.') });
-const keyRow = (q, ctx) => q.one('select * from photo_key where member_id = $1', [ctx.member.id]);
+const pinRow = (q, ctx) => q.one('select * from photo_pin where member_id = $1', [ctx.member.id]);
 const sessionOk = async (q, ctx) => (await q.one('select photo_ok from session where token_hash = $1', [sha(ctx.token)]))?.photo_ok === true;
 async function notLocked(q, ctx, r) { if (r?.locked && !await sessionOk(q, ctx)) throw new Reject(423, 'photo_locked', 'Password Anda dibuat ulang oleh gym. Masukkan PIN foto untuk membuka foto Anda.'); }
-/** Hanya untuk pemilik foto. Tidak ada jalur untuk staf, dan isinya tidak pernah masuk log. Mengembalikan baris kunci member, atau undefined bila PIN belum dibuat. */
+/** Hanya untuk pemilik foto. Tidak ada jalur untuk staf, dan isinya tidak pernah masuk log. Mengembalikan baris PIN member, atau undefined bila PIN belum dibuat. */
 async function check(q, ctx, keys, { pass = false } = {}) {
   if (!keys.length) throw new Reject(503, 'photo_off', 'Penyimpanan foto belum diaktifkan di gym ini.');
   const { born } = ctx.member; if (!born || ageOn(born, ctx.today) < 18) throw new Reject(403, 'adult_only', 'Foto perkembangan hanya untuk usia 18 tahun ke atas.');
   await lockMember(q, ctx.member.id); // izin tidak bisa dicabut di tengah penyimpanan
   if (!(await q.one("select granted from consent where member_id = $1 and kind = 'photo' order by id desc limit 1", [ctx.member.id]))?.granted) throw new Reject(403, 'no_consent', 'Izinkan penyimpanan foto dulu.');
-  const r = await keyRow(q, ctx); if (!pass) await notLocked(q, ctx, r); return r;
+  const r = await pinRow(q, ctx); if (!pass) await notLocked(q, ctx, r); return r;
 }
 
 const TRIES = 5;
@@ -60,22 +65,22 @@ export async function setPin(q, ctx, keys, { pin }) {
   const r = await check(q, ctx, keys), [y, m, d] = ctx.member.born.split('-');
   if (/^(.)\1+$/.test(pin) || '01234567890 09876543210'.includes(pin) || [d + m + y.slice(2), y.slice(2) + m + d, m + d + y.slice(2)].includes(pin)) throw new Reject(422, 'weak_pin', 'PIN ini mudah ditebak. Jangan pakai tanggal lahir atau angka berurutan.');
   const h = await hashPassword(pin);
-  if (r) await q.query('update photo_key set pin_hash = $2, tries = 0 where member_id = $1', [ctx.member.id, h]);
-  else await q.query('insert into photo_key (gym_id, member_id, master_id, wrapped, created_at, pin_hash) values ($1,$2,$3,$4,$5,$6)', [ctx.gym.id, ctx.member.id, keys[0].id, seal(keys[0].key, aboutKey(ctx.gym.id, ctx.member.id), randomBytes(32)), ctx.now, h]);
+  if (r) await q.query('update photo_pin set pin_hash = $2, tries = 0 where member_id = $1', [ctx.member.id, h]);
+  else await q.query('insert into photo_pin (gym_id, member_id, pin_hash) values ($1,$2,$3)', [ctx.gym.id, ctx.member.id, h]);
   return { ok: true };
 }
 /** Membuka kunci untuk sesi ini saja. Penolakan dilempar setelah transaksi selesai, supaya hitungan percobaannya tersimpan. */
 export async function unlock(q, ctx, keys, { pin }) {
   const r = await check(q, ctx, keys, { pass: true }); if (!r || !r.locked) return { ok: true };
   const used = r.tries_on === ctx.today ? r.tries : 0; if (used >= TRIES) throw new Reject(429, 'pin_limit', 'PIN salah 5 kali. Coba lagi besok.');
-  if (await checkPassword(pin, r.pin_hash)) { await q.query('update photo_key set tries = 0 where member_id = $1', [ctx.member.id]); await q.query('update session set photo_ok = true where token_hash = $1', [sha(ctx.token)]); return { ok: true }; }
-  await q.query('update photo_key set tries = $2, tries_on = $3 where member_id = $1', [ctx.member.id, used + 1, ctx.today]);
+  if (await checkPassword(pin, r.pin_hash)) { await q.query('update session set photo_ok = true where token_hash = $1', [sha(ctx.token)]); await q.query('update photo_pin set tries = 0 where member_id = $1', [ctx.member.id]); return { ok: true }; }
+  await q.query('update photo_pin set tries = $2, tries_on = $3 where member_id = $1', [ctx.member.id, used + 1, ctx.today]);
   return () => { throw new Reject(422, 'bad_pin', `PIN salah. Sisa ${TRIES - used - 1} percobaan hari ini.`); };
 }
 /** Dipanggil saat staf membuat ulang password member. */
-export const lockPhotos = (q, memberId) => q.query('update photo_key set locked = true where member_id = $1', [memberId]);
+export const lockPhotos = (q, memberId) => q.query('update photo_pin set locked = true where member_id = $1', [memberId]);
 /** Member yang sudah memasukkan PIN lalu mengganti password sendiri. Sesi lain sudah dihapus dan staf tidak tahu password barunya. */
-export const passwordChanged = (q, ctx) => q.query('update photo_key set locked = false where member_id = $1 and exists (select 1 from session where token_hash = $2 and photo_ok)', [ctx.member.id, sha(ctx.token)]);
+export const passwordChanged = (q, ctx) => q.query('update photo_pin set locked = false where member_id = $1 and exists (select 1 from session where token_hash = $2 and photo_ok)', [ctx.member.id, sha(ctx.token)]);
 
 /** `epoch` berubah setiap izin dicabut, supaya ponsel lain tahu foto lamanya harus dihapus dan tidak dikirim lagi. */
 export const photoEpoch = async (q, memberId) => (await q.one("select coalesce(max(id), 0)::bigint as n from consent where member_id = $1 and kind = 'photo' and not granted", [memberId])).n;
@@ -90,17 +95,20 @@ export async function savePhoto(q, ctx, keys, id, { epoch, on, pose, image }) {
   if (await q.one('select 1 from photo_gone where id = $1 and member_id = $2', [id, ctx.member.id])) throw new Reject(410, 'photo_gone', 'Foto ini sudah dihapus.');
   if (await q.one('select 1 from photo where id = $1 and member_id = $2', [id, ctx.member.id])) return { ok: true }; // kiriman ulang setelah koneksi putus
   if ((await q.one('select count(*)::int as n from photo where member_id = $1', [ctx.member.id])).n >= ctx.gym.rules.photoMax) throw new Reject(409, 'photo_full', `Batas ${ctx.gym.rules.photoMax} foto sudah tercapai. Hapus foto lama dulu.`);
-  const x = await q.one('insert into photo (gym_id, id, member_id, taken_on, pose, data, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing returning id', [ctx.gym.id, id, ctx.member.id, on, pose, seal(await openKey(q, r, keys), aboutPhoto(ctx, id), buf), ctx.now]);
+  const x = await q.one('insert into photo (gym_id, id, member_id, taken_on, pose, data, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing returning id', [ctx.gym.id, id, ctx.member.id, on, pose, seal(await memberKey(q, ctx, keys), aboutPhoto(ctx, id), buf), ctx.now]);
   if (!x) throw new Reject(409, 'bad_id', 'Foto tidak bisa disimpan. Ambil ulang fotonya.'); return { ok: true };
 }
 export async function readPhoto(q, ctx, keys, id) {
-  const k = await check(q, ctx, keys), r = await q.one('select data from photo where id = $1 and member_id = $2', [id, ctx.member.id]); if (!r) throw new Reject(404, 'not_found', 'Foto tidak ditemukan.');
-  return { image: unseal(await openKey(q, k, keys), aboutPhoto(ctx, id), r.data).toString('base64') };
+  await check(q, ctx, keys); const r = await q.one('select data from photo where id = $1 and member_id = $2', [id, ctx.member.id]); if (!r) throw new Reject(404, 'not_found', 'Foto tidak ditemukan.');
+  return { image: unseal(await memberKey(q, ctx, keys), aboutPhoto(ctx, id), r.data).toString('base64') };
 }
 /** Dicatat walaupun fotonya belum ada, karena kiriman yang lambat bisa tiba setelah penghapusannya. */
 export async function deletePhoto(q, ctx, id) {
-  await lockMember(q, ctx.member.id); const r = await keyRow(q, ctx); await notLocked(q, ctx, r); if (!r) return { ok: true };
+  await lockMember(q, ctx.member.id); const r = await pinRow(q, ctx); await notLocked(q, ctx, r); if (!r) return { ok: true };
   await q.query('delete from photo where id = $1 and member_id = $2', [id, ctx.member.id]); await q.query('insert into photo_gone (gym_id, member_id, id) values ($1,$2,$3) on conflict do nothing', [ctx.gym.id, ctx.member.id, id]); return { ok: true };
 }
-/** Izin dicabut: semua foto dihapus beserta kunci dan PIN-nya. */
-export async function wipePhotos(q, memberId) { for (const t of ['photo', 'photo_gone', 'photo_key']) await q.query(`delete from ${t} where member_id = $1`, [memberId]); }
+/** Izin dicabut: semua foto dan kuncinya dihapus. PIN ikut dihapus kecuali sesi ini masih terkunci, supaya staf tidak bisa menggantinya dengan PIN sendiri. */
+export async function wipePhotos(q, ctx, memberId) {
+  for (const t of ['photo', 'photo_gone', 'photo_key']) await q.query(`delete from ${t} where member_id = $1`, [memberId]);
+  await q.query('delete from photo_pin where member_id = $1 and (not locked or exists (select 1 from session where token_hash = $2 and photo_ok))', [memberId, sha(ctx.token ?? '')]);
+}

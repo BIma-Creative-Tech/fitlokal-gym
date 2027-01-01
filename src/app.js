@@ -174,7 +174,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   on('GET', '/my/qr', ME, ({ ctx }) => qrToken(qrSecret, ctx.gym.id, ctx.member.id, +ctx.now));
   on('POST', '/my/invoices', ME, ({ q, ctx, req }) => bill.createInvoice(q, ctx, { memberId: ctx.member.id, ...parse(S.invoice, req.body) }));
   on('GET', '/my/consents', ME, async ({ q, ctx }) => Object.fromEntries((await q.rows('select distinct on (kind) kind, granted from consent where member_id = $1 order by kind, id desc', [ctx.member.id])).map(x => [x.kind, x.granted])));
-  on('PATCH', '/my/consents', ME, async ({ q, ctx, req }) => { await mem.setConsents(q, ctx, ctx.member.id, parse(S.consents, req.body)); return { ok: true }; });
+  on('PATCH', '/my/consents', ME, async ({ q, ctx, req }) => { await mem.setConsents(q, ctx, ctx.member.id, parse(S.consents, req.body)); return { ok: true, healthEpoch: await train.healthEpoch(q, ctx.member.id) }; });
   on('PUT', '/my/visits/:id/condition', ME, async ({ q, ctx, req }) => { const { phase, ...c } = parse(S.cond, req.body); if (!await mem.hasConsent(q, ctx.member.id, 'health')) throw new Reject(403, 'no_consent', 'Izinkan pencatatan data kesehatan dulu di menu Privasi.'); const v = await q.one("update visit set condition = coalesce(condition, '{}') || jsonb_build_object($3::text, $4::jsonb) where id = $1 and member_id = $2 and in_on = $5::date returning id, condition", [req.params.id, ctx.member.id, phase, c, ctx.today]); if (!v) throw new Reject(404, 'not_found', 'Kunjungan hari ini tidak ditemukan.'); return v; });
   return app;
 }

@@ -34,22 +34,26 @@ const PREFS_PATCH = z.strictObject(Object.fromEntries(Object.entries(KINDS.prefs
 /** Data kesehatan, hanya disimpan setelah member mengizinkan dan dihapus saat izinnya dicabut. */
 const HEALTH_PREFS = ['heightCm', 'injury', 'nutrition', 'targetKg'], HEALTH_KINDS = ['measure', 'food', 'water'];
 const change = z.strictObject({ kind: z.enum(Object.keys(KINDS)), id: z.uuid(), updatedAt: z.iso.datetime(), deleted: z.boolean().default(false), data: z.unknown().optional() });
-export const syncBody = z.strictObject({ since: int(0, Number.MAX_SAFE_INTEGER).default(0), changes: z.array(z.unknown()).max(100).default([]) });
+export const syncBody = z.strictObject({ since: int(0, Number.MAX_SAFE_INTEGER).default(0), changes: z.array(z.unknown()).max(100).default([]), healthEpoch: int(0, Number.MAX_SAFE_INTEGER).default(0) });
 const PAGE = 500;
+/**
+ * Berubah setiap kali izin data kesehatan dicabut. Ponsel mengirim nilai yang terakhir ia ketahui. Bila berbeda, catatan kesehatannya
+ * berasal dari sebelum pencabutan dan tidak diterima, walaupun izinnya sudah diberikan lagi. Jam ponsel tidak dipakai karena bisa salah.
+ */
+export const healthEpoch = async (q, memberId) => (await q.one("select coalesce(max(id), 0)::bigint as n from consent where member_id = $1 and kind = 'health' and not granted", [memberId])).n;
 
 /**
  * Kirim perubahan dan ambil yang baru dalam satu panggilan. Perubahan terakhir menang (pengaturan digabung per field), dan jam ponsel yang terlalu maju
  * dipotong ke jam server. Satu catatan yang ditolak tidak menggagalkan catatan lain.
  */
-export async function sync(q, ctx, { since, changes }) {
+export async function sync(q, ctx, { since, changes, healthEpoch: known }) {
   const mId = ctx.member.id; await lockMember(q, mId); // satu antrean per member, supaya urutan rev tidak meloncat
-  // Catatan yang dibuat sebelum izin terakhir dicabut tidak boleh kembali, walaupun izinnya sudah diberikan lagi.
-  const off = +((await q.one("select max(at) as at from consent where member_id = $1 and kind = 'health' and not granted", [mId])).at ?? 0);
+  const epoch = await healthEpoch(q, mId);
   const health = await hasConsent(q, mId, 'health'), rejected = [], lost = [];
   for (const raw of changes) {
     const c = change.safeParse(raw), ref = { kind: raw?.kind, id: raw?.id };
     if (!c.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid.' }); continue; }
-    const d = c.data, allowed = health && Date.parse(d.updatedAt) > off; let body = null;
+    const d = c.data, allowed = health && known === epoch; let body = null;
     if (!d.deleted) {
       const p = (d.kind === 'prefs' ? PREFS_PATCH : KINDS[d.kind]).safeParse(d.data); if (!p.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid: ' + (p.error.issues[0].path.join('.') || p.error.issues[0].message) }); continue; }
       body = p.data; if (!allowed && HEALTH_KINDS.includes(d.kind)) { rejected.push({ ...ref, error: 'no_consent', message: 'Izinkan pencatatan data kesehatan dulu di menu Privasi.' }); continue; }
@@ -70,7 +74,7 @@ export async function sync(q, ctx, { since, changes }) {
   }
   const COLS = 'select kind, id, data, deleted, updated_at as "updatedAt", rev from training_doc where member_id = $1';
   const docs = await q.rows(COLS + ' and rev > $2 order by rev limit $3', [mId, since, PAGE]), old = lost.length ? await q.rows(COLS + ' and rev <= $2 and id = any($3)', [mId, since, lost]) : [];
-  return { docs: [...old, ...docs].map(({ rev, ...d }) => d), cursor: docs.at(-1)?.rev ?? since, more: docs.length === PAGE, rejected };
+  return { docs: [...old, ...docs].map(({ rev, ...d }) => d), cursor: docs.at(-1)?.rev ?? since, more: docs.length === PAGE, rejected, healthEpoch: epoch };
 }
 
 /** Dipanggil saat izin data kesehatan dicabut. Ponsel menerima tanda hapus saat sinkronisasi berikutnya. */

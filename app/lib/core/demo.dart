@@ -355,7 +355,7 @@ class DemoApi extends Api {
       case 'PATCH /my/consents':
         _consents.addAll(b.cast());
         if (b['health'] == false) _docs.removeWhere((_, d) => ['measure', 'food', 'water'].contains(d['kind']));
-        return {'ok': true};
+        return {'ok': true, 'healthEpoch': 0};
       case 'GET /packages':
         return _packages;
       case 'GET /equipment':
@@ -400,6 +400,7 @@ class DemoApi extends Api {
           'cursor': _rev,
           'more': false,
           'rejected': [],
+          'healthEpoch': 0,
         };
       case 'POST /my/invoices':
         final p = _packages.firstWhere((p) => p['id'] == b['packageId']);

@@ -34,13 +34,13 @@ class QuizAnswers {
   }
 
   bool get hasBody => kg != null && cm != null && age != null && sex != null;
-  ({Target target, bool noDeficit})? get target =>
+  ({Target target, bool noDeficit, double deficit})? get target =>
       hasBody ? calcTarget(sex: sex!, age: age!, kg: kg!, cm: cm!, goal: trainGoal, days: days) : null;
 
-  /// Perkiraan minggu sampai berat target dengan laju 0,5 kg per minggu. Null bila kalorinya tidak dikurangi.
-  int? get weeks => goal != 'kurus' || targetKg == null || !hasBody || target!.noDeficit || targetKg! >= kg!
+  /// Perkiraan minggu sampai berat target, dengan patokan 7.700 kkal per kg. Null bila pengurangan kalorinya terlalu kecil untuk diperkirakan.
+  int? get weeks => goal != 'kurus' || targetKg == null || !hasBody || targetKg! >= kg! || target!.deficit < 150
       ? null
-      : ((kg! - targetKg!) / .5).ceil();
+      : ((kg! - targetKg!) * 7700 / (target!.deficit * 7)).ceil();
 
   List<Routine> plan(Coach c) {
     final e = cardio == 'tidak' ? null : c.exercises.where((e) => e.cardio && c.available(e)).firstOrNull;

@@ -44,11 +44,24 @@ const EDIT = { name: 'name', email: 'email', born: 'born', sex: 'sex', address: 
 export async function updateMember(q, ctx, id, { privacyAccepted, ...d }) {
   const m = await lockMember(q, id), k = Object.keys(d); // nama kolom hanya dari daftar EDIT
   if (d.phone) { d.phone = goodPhone(d.phone); if (await q.one('select 1 from member where phone = $1 and id <> $2', [d.phone, id])) throw new Reject(409, 'phone_used', 'Nomor WhatsApp ini sudah dipakai member lain.'); }
+  if (d.born === null && m.born) throw new Reject(422, 'born_needed', 'Tanggal lahir tidak bisa dikosongkan. Ganti dengan tanggal yang benar.');
   if (d.born || d.guardianName === null) checkAge(ctx, { born: m.born, guardianName: m.guardian_name, ...d });
   if (k.length) await q.query(`update member set ${k.map((x, i) => `${EDIT[x]} = $${i + 2}`).join(', ')} where id = $1`, [id, ...k.map(x => d[x])]);
   if (privacyAccepted) await setConsents(q, ctx, id, { privacy: true });
   await audit(q, ctx, 'member.update', 'member', id, { fields: [...k, ...(privacyAccepted ? ['privacy'] : [])] }); return q.one('select * from member where id = $1', [id]);
 }
+
+const QUEUE = "(m.status = 'registered' or m.reapplied_at is not null) and ($1::uuid[] is null or m.branch_id = any($1))";
+/** Yang paling lama menunggu tampil lebih dulu. */
+export const registrations = async (q, branches, offset) => ({
+  total: (await q.one(`select count(*)::int as n from member m where ${QUEUE}`, [branches])).n,
+  rows: await q.rows(`select m.id, m.name, m.phone, m.status, b.name as branch, m.reapplied_at is not null as again, r.name as again_branch, coalesce(m.reapplied_at, m.created_at) as at from member m join branch b on b.id = m.branch_id left join branch r on r.id = m.reapplied_branch_id where ${QUEUE} order by 8, m.id limit 50 offset $2`, [branches, offset]),
+});
+export async function reapply(q, ctx, d) {
+  const m = await q.one('update member set reapplied_at = $2, reapplied_branch_id = $3 where phone = $1 returning id', [phone(d.phone), ctx.now, d.branchId]);
+  if (m) await audit(q, ctx, 'member.reapply', 'member', m.id);
+}
+export async function reapplyDone(q, ctx, id) { await q.query('update member set reapplied_at = null, reapplied_branch_id = null where id = $1', [id]); await audit(q, ctx, 'member.reapply_done', 'member', id); return { ok: true }; }
 
 /** Hanya untuk pendaftaran yang tidak jadi. Begitu ada tagihan atau kunjungan, datanya tetap disimpan. */
 export async function deleteRegistration(q, ctx, id) {

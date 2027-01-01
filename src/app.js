@@ -91,7 +91,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   app.post('/v1/register', { config: { rateLimit: { keyGenerator: byIp, max: limits.register, timeWindow: '1 minute' } } }, async req => {
     const b = parse(S.register, req.body), gym = await db.findGym(b.gym); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.');
     // Jawaban sama walaupun nomor sudah terdaftar, supaya keanggotaan seseorang tidak bisa ditebak dari luar.
-    await db.gym(gym.id, async q => { const ctx = await ctxOf(q, gym.id, null); mem.checkAge(ctx, b); return mem.createMember(q, ctx, b); }).catch(e => { if (!['phone_used', '23505'].includes(e.code)) throw e; });
+    await db.gym(gym.id, async q => { const ctx = await ctxOf(q, gym.id, null); mem.checkAge(ctx, b); return mem.createMember(q, ctx, b); }).catch(async e => { if (!['phone_used', '23505'].includes(e.code)) throw e; await db.gym(gym.id, async q => mem.reapply(q, await ctxOf(q, gym.id, null), b)); });
     return { ok: true, message: 'Pendaftaran diterima. Admin akan menghubungi Anda.' };
   });
   app.get('/v1/gyms/:slug/branches', async req => { const gym = await db.findGym(String(req.params.slug)); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.'); return { name: gym.name, branches: await db.gym(gym.id, q => q.rows('select id, name from branch where active order by name')) }; });
@@ -100,7 +100,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   on('GET', '/members', STAFF, async ({ q, ctx, req }) => {
     const s = `%${String(req.query.q ?? '').slice(0, 60).replace(/[\\%_]/g, '\\$&')}%`, ph = phone(req.query.q || 'x').replace(/^\+62$/, '-');
     return q.rows(`select m.id, m.code, m.name, m.phone, m.status, m.created_at, b.name as branch, (select max(upper(during) - 1) from membership_period p where p.member_id = m.id and p.status = 'active') as until, exists (select 1 from membership_period p where p.member_id = m.id and p.status = 'active' and p.during @> $3::date) as active, exists (select 1 from invoice i where i.member_id = m.id and i.status = 'open') as owing
-      from member m join branch b on b.id = m.branch_id where ($2::uuid[] is null or m.branch_id = any($2)) and (m.name ilike $1 or m.code ilike $1 or m.phone like $4) and ($5::text is null or m.status = $5) order by m.created_at desc limit 50`, [s, ctx.me.branches, ctx.today, `%${ph}%`, req.query.status === 'registered' ? 'registered' : null]);
+      from member m join branch b on b.id = m.branch_id where ($2::uuid[] is null or m.branch_id = any($2)) and (m.name ilike $1 or m.code ilike $1 or m.phone like $4) order by m.created_at desc limit 50`, [s, ctx.me.branches, ctx.today, `%${ph}%`]);
   });
   on('POST', '/members', STAFF, async ({ q, ctx, req }) => { const b = parse(S.member, req.body); ctx.mine(b.branchId); mem.checkAge(ctx, b); return mem.createMember(q, ctx, b); });
   on('DELETE', '/members/:id', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return mem.deleteRegistration(q, ctx, req.params.id); });
@@ -133,7 +133,8 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   on('GET', '/refunds', ['owner'], ({ q }) => q.rows("select r.*, i.number, m.name, a.name as requester from refund r join invoice i on i.id = r.invoice_id join member m on m.id = i.member_id join account a on a.id = r.requested_by where r.status = 'pending' order by r.requested_at"));
   on('POST', '/refunds/:id/decide', ['owner'], ({ q, ctx, req }) => bill.decideRefund(q, ctx, req.params.id, parse(S.decide, req.body)));
   on('PATCH', '/rules', ['owner'], async ({ q, ctx, req }) => { const b = parse(S.rules, req.body), r = { ...ctx.gym.rules, ...b }; await q.query('update gym set rules = $2 where id = $1', [ctx.gym.id, r]); await bill.audit(q, ctx, 'rules.update', 'gym', ctx.gym.id, { from: ctx.gym.rules, to: r }); return r; });
-  on('GET', '/registrations/count', STAFF, ({ q, ctx }) => q.one("select count(*)::int as n from member where status = 'registered' and ($1::uuid[] is null or branch_id = any($1))", [ctx.me.branches]));
+  on('GET', '/registrations', STAFF, ({ q, ctx, req }) => mem.registrations(q, ctx.me.branches, Math.min(1e5, Math.max(0, parseInt(req.query.offset, 10) || 0))));
+  on('POST', '/registrations/:id/done', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return mem.reapplyDone(q, ctx, req.params.id); });
   on('GET', '/summary', STAFF, async ({ q, ctx }) => q.rows(`select b.id, b.name, (select count(*)::int from visit v where v.branch_id = b.id and v.in_on = $2::date) as visits, (select count(*)::int from visit v where v.branch_id = b.id and v.out_at is null and v.in_on = $2::date) as inside,
       (select count(distinct p.member_id)::int from membership_period p join member m on m.id = p.member_id where m.branch_id = b.id and p.status = 'active' and p.during @> $2::date) as active,
       (select coalesce(sum(i.amount - (select coalesce(sum(amount),0) from payment p where p.invoice_id = i.id)),0)::bigint from invoice i where i.branch_id = b.id and i.status = 'open') as outstanding,

@@ -34,7 +34,8 @@ void main() {
       ..cm = 162
       ..kg = kg
       ..targetKg = target;
-    expect(of(68, 62).weeks, 12);
+    expect(of(68, 62).weeks, inInclusiveRange(15, 18));
+    expect(of(50, 49, age: 95).weeks, isNull, reason: 'kalori sudah di batas terendah');
     expect(of(68, 62, age: 16).weeks, isNull);
     expect(of(68, 62, goal: 'otot').weeks, isNull);
     expect(of(60, 62).weeks, isNull);

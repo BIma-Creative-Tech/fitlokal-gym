@@ -23,8 +23,8 @@ Sudah ada dan lolos test:
 - Nutrisi: target harian dari rumus Mifflin-St Jeor atau diisi sendiri, catatan per waktu makan, daftar makanan, makanan sendiri, air minum, dan grafik 14 hari. Tetap berjalan tanpa internet.
 - Scan makanan: foto diperkecil dan lokasinya dihapus di ponsel, dinilai layanan AI, lalu diperiksa member sebelum disimpan. Foto tidak disimpan di server. Jatah per member dan per gym diatur pemilik di Aturan.
 - Streak mingguan, poin dari kunjungan, bonus streak, dan ajakan teman. Reward ajakan keluar setelah pembayaran pertama teman lunas, dan ditarik bila pembayaran itu dikembalikan. Besar poin, syarat streak, dan masa berlaku diatur pemilik.
-- Pendaftaran dari aplikasi dengan pemberitahuan privasi. Pendaftar masuk menu Pendaftaran di web admin untuk dihubungi, dilengkapi, atau dihapus bila tidak jadi.
-- 10 pertanyaan setelah login pertama. Hasilnya saran program, rencana latihan, dan target makan. Program yang disarankan mengikuti pilihan "Disarankan untuk" di menu Paket. Ukuran badan dan cedera hanya diminta setelah member mengizinkan.
+- Pendaftaran dari aplikasi dengan pemberitahuan privasi. Pendaftar masuk menu Pendaftaran di web admin untuk dihubungi, dilengkapi, atau dihapus bila tidak jadi. Nomor lama yang mendaftar lagi juga tampil di sana.
+- 10 pertanyaan setelah login pertama. Hasilnya saran program, rencana latihan, dan target makan. Program yang disarankan mengikuti pilihan "Disarankan untuk" di menu Paket. Ukuran badan dan cedera hanya diminta setelah member mengizinkan. Umur diambil dari data member bila sudah ada.
 
 Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasilnya perlu dibandingkan dengan makanan yang ditimbang.
 

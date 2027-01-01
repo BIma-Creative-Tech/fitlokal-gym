@@ -6,12 +6,12 @@ const eq = assert.equal;
 async function dunia(t) {
   const w = await setup(); t.after(w.close); const adm = await w.login('dewi.admin');
   const daftar = x => w.call(null, 'POST', '/register', { gym: 'contoh', name: 'Calon Member', phone: '081233334444', born: '1995-03-02', branchId: w.a.branches[0], privacyAccepted: true, ...x });
-  return { ...w, adm, daftar, antre: async (tok = adm) => (await w.call(tok, 'GET', '/members?status=registered')).b };
+  return { ...w, adm, daftar, antre: async (tok = adm) => (await w.call(tok, 'GET', '/registrations')).b.rows };
 }
 test('umur dihitung dari tanggal lahir', () => { eq(ageOn('2009-01-05', '2027-01-04'), 17); eq(ageOn('2009-01-04', '2027-01-04'), 18); });
 test('pendaftaran dari aplikasi masuk antrean cabangnya dan bisa dilengkapi', async t => {
   const w = await dunia(t); eq((await w.daftar({ born: undefined })).s, 400); eq((await w.daftar({ privacyAccepted: false })).s, 400); eq((await w.daftar({ consents: { promo: true }, sex: 'P', email: 'calon@contoh.id' })).s, 200);
-  const l = await w.antre(); eq(l.length, 1); eq(l[0].status, 'registered'); eq((await w.call(w.adm, 'GET', '/registrations/count')).b.n, 1); eq((await w.antre(await w.login('budi.admin'))).length, 0); eq((await w.call(await w.login('coach.arga'), 'GET', '/registrations/count')).s, 403);
+  const l = await w.antre(); eq(l.length, 1); eq(l[0].status, 'registered'); eq((await w.call(w.adm, 'GET', '/registrations')).b.total, 1); eq((await w.antre(await w.login('budi.admin'))).length, 0); eq((await w.call(await w.login('coach.arga'), 'GET', '/registrations')).s, 403);
   const url = '/members/' + l[0].id, m = (await w.call(w.adm, 'GET', url)).b.member; eq(m.born, '1995-03-02'); eq(m.sex, 'P');
   eq((await w.call(w.adm, 'PATCH', url, { phone: '0812-9999-0000', emergencyName: 'Ibu' })).b.phone, '+6281299990000'); eq((await w.call(w.adm, 'PATCH', url, { phone: 'abcdefghi' })).b.error, 'bad_phone');
   await w.daftar({ phone: '081277778888', name: 'Orang Kedua' }); eq((await w.call(w.adm, 'PATCH', url, { phone: '081277778888' })).b.error, 'phone_used');
@@ -37,4 +37,17 @@ test('jawaban pertanyaan awal tersimpan, berat target ikut izin kesehatan', asyn
 });
 test('program bisa diberi tujuan dan penjelasan', async t => {
   const w = await dunia(t), id = w.a.packages.pemula, p = (await w.call(w.adm, 'PATCH', '/packages/' + id, { goal: 'kurus' })).b; eq(p.goal, 'kurus'); assert.match(p.description, /trainer/); eq((await w.call(w.adm, 'PATCH', '/packages/' + id, { goal: null, price: 1000 })).b.goal, null); eq((await w.call(w.adm, 'PATCH', '/packages/' + id, { goal: 'salah' })).s, 400);
+});
+test('antrean: yang lama lebih dulu, bisa dilanjutkan, dan pendaftar ulang terlihat', async t => {
+  const w = await dunia(t); for (let i = 0; i < 52; i++) { await w.daftar({ phone: '0812900000' + String(i).padStart(2, '0'), name: 'Orang ' + i }); w.plus(1000); }
+  const a = (await w.call(w.adm, 'GET', '/registrations')).b, b = (await w.call(w.adm, 'GET', '/registrations?offset=50')).b; eq(a.total, 52); eq(a.rows[0].name, 'Orang 0'); assert.deepEqual(b.rows.map(x => x.name), ['Orang 50', 'Orang 51']);
+  const d = await w.daftar({ phone: '081290000000', name: 'Nama Lain', branchId: w.a.branches[1] }); eq(d.s, 200); const x = (await w.call(w.adm, 'GET', '/registrations?offset=50')).b.rows.at(-1); eq(x.name, 'Orang 0'); eq(x.again, true); assert.notEqual(x.again_branch, x.branch);
+  eq((await w.call(await w.login('budi.admin'), 'POST', `/registrations/${x.id}/done`)).s, 403); await w.call(w.adm, 'POST', `/registrations/${x.id}/done`); eq((await w.call(w.adm, 'GET', '/registrations')).b.rows[0].again, false); eq((await w.call(w.adm, 'PATCH', '/members/' + x.id, { born: null })).b.error, 'born_needed');
+});
+test('data kesehatan dari sebelum izin dicabut tidak kembali', async t => {
+  const w = await dunia(t), m = (await w.call(w.adm, 'POST', '/members', { name: 'Rani Puspita', phone: '081211112222', branchId: w.a.branches[0], privacyAccepted: true })).b, i = (await w.call(w.adm, 'POST', `/members/${m.id}/invoices`, { packageId: w.a.packages.bulanan })).b; await w.call(w.adm, 'POST', `/invoices/${i.id}/payments`, { amount: 350000, method: 'cash', key: 'bayar-izin' });
+  const l = (await w.call(w.adm, 'POST', `/members/${m.id}/login`)).b, tok = await w.login(l.username, 'contoh', l.temporaryPassword); await w.call(tok, 'POST', '/password', { current: l.temporaryPassword, next: 'password-baru-uji' }); const jam = () => w.clock.t.toISOString();
+  await w.call(tok, 'PATCH', '/my/consents', { health: true }); w.plus(1000); const lama = jam(); w.plus(1000); await w.call(tok, 'PATCH', '/my/consents', { health: false }); w.plus(1000); await w.call(tok, 'PATCH', '/my/consents', { health: true }); w.plus(1000);
+  const kirim = at => w.call(tok, 'POST', '/my/sync', { since: 0, changes: [{ kind: 'prefs', id: '00000000-0000-4000-8000-000000000000', updatedAt: at, data: { targetKg: 55, level: 2 } }, { kind: 'measure', id: '11111111-0000-4000-8000-000000000000', updatedAt: at, data: { on: '2027-01-04', weight: 60 } }] });
+  let r = (await kirim(lama)).b; assert.deepEqual(r.docs.map(x => x.data), [{ level: 2 }]); eq(r.rejected[0].error, 'no_consent'); r = (await kirim(jam())).b; eq(r.docs.length, 2); eq(r.docs.find(x => x.kind === 'prefs').data.targetKg, 55);
 });

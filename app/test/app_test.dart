@@ -192,7 +192,6 @@ void main() {
     await tab(t, 'Nutrisi');
     await t.tap(find.text('Ubah target'));
     await t.pumpAndSettle();
-    await t.enterText(find.widgetWithText(TextField, 'Umur (tahun)'), '30');
     await t.enterText(find.widgetWithText(TextField, 'Berat badan (kg)'), '66,5');
     await t.pumpAndSettle();
     if (s.member['sex'] == null) await t.tap(find.text('Perempuan'));
@@ -470,13 +469,16 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Izinkan dan isi'));
     await t.pumpAndSettle();
-    await t.enterText(find.widgetWithText(TextField, 'Berat sekarang (kg)'), '68');
+    await t.enterText(find.widgetWithText(TextField, 'Berat sekarang (kg)'), '42');
     await t.enterText(find.widgetWithText(TextField, 'Tinggi (cm)'), '162');
-    await t.enterText(find.widgetWithText(TextField, 'Berat target (kg)'), '40');
+    await t.enterText(find.widgetWithText(TextField, 'Berat target (kg)'), '42');
     await show(t, find.text('Lanjut'));
     await t.tap(find.text('Lanjut'));
     await t.pumpAndSettle();
     expect(find.textContaining('minimal 49,0 kg'), findsOneWidget);
+    await t.state<ScrollableState>(list).position.moveTo(0);
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Berat sekarang (kg)'), '68');
     await show(t, find.widgetWithText(TextField, 'Berat target (kg)'));
     await t.enterText(find.widgetWithText(TextField, 'Berat target (kg)'), '62');
     await show(t, find.text('Lanjut'));
@@ -494,7 +496,7 @@ void main() {
     await show(t, find.text('Pakai rencana ini'));
     await t.tap(find.text('Pakai rencana ini'));
     await t.pumpAndSettle();
-    await show(t, find.textContaining('tercapai dalam 12 minggu'));
+    await show(t, find.textContaining('diperkirakan tercapai dalam'));
     await show(t, find.text('Selesai'));
     await t.tap(find.text('Selesai'));
     await t.pumpAndSettle();
@@ -503,6 +505,29 @@ void main() {
     expect(s.prefs.target, isNotNull);
     expect(s.measures.last.values['weight'], 68);
     expect(find.text('Temukan program yang cocok'), findsNothing);
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('pertanyaan diulang: target lama tetap ada, umur mengikuti data member', (t) async {
+    final s = await start(t);
+    await t.runAsync(() => s.setPrefs({'targetKg': 60.0, 'welcomed': null}));
+    await t.pumpAndSettle();
+    await show(t, find.text('Mulai'));
+    await t.tap(find.text('Mulai'));
+    await t.pumpAndSettle();
+    for (final x in ['Menurunkan berat', 'Rutin', 'Waktu', 'Seimbang', 'Tidak', '3 hari', '60 menit', 'Pagi']) {
+      await show(t, find.text(x));
+      await t.tap(find.text(x));
+      await t.pumpAndSettle();
+    }
+    expect(find.widgetWithText(TextField, 'Umur (tahun)'), findsNothing);
+    expect(find.textContaining('dari data member'), findsOneWidget);
+    await show(t, find.text('Lanjut'));
+    await t.tap(find.text('Lanjut'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Lihat hasil'));
+    await t.pumpAndSettle();
+    expect(s.prefs.targetKg, 60);
     await t.pump(const Duration(seconds: 5));
   });
 

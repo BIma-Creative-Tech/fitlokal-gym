@@ -42,18 +42,20 @@ const PAGE = 500;
  */
 export async function sync(q, ctx, { since, changes }) {
   const mId = ctx.member.id; await lockMember(q, mId); // satu antrean per member, supaya urutan rev tidak meloncat
+  // Catatan yang dibuat sebelum izin terakhir dicabut tidak boleh kembali, walaupun izinnya sudah diberikan lagi.
+  const off = +((await q.one("select max(at) as at from consent where member_id = $1 and kind = 'health' and not granted", [mId])).at ?? 0);
   const health = await hasConsent(q, mId, 'health'), rejected = [], lost = [];
   for (const raw of changes) {
     const c = change.safeParse(raw), ref = { kind: raw?.kind, id: raw?.id };
     if (!c.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid.' }); continue; }
-    const d = c.data; let body = null;
+    const d = c.data, allowed = health && Date.parse(d.updatedAt) > off; let body = null;
     if (!d.deleted) {
       const p = (d.kind === 'prefs' ? PREFS_PATCH : KINDS[d.kind]).safeParse(d.data); if (!p.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid: ' + (p.error.issues[0].path.join('.') || p.error.issues[0].message) }); continue; }
-      body = p.data; if (!health && HEALTH_KINDS.includes(d.kind)) { rejected.push({ ...ref, error: 'no_consent', message: 'Izinkan pencatatan data kesehatan dulu di menu Privasi.' }); continue; }
+      body = p.data; if (!allowed && HEALTH_KINDS.includes(d.kind)) { rejected.push({ ...ref, error: 'no_consent', message: 'Izinkan pencatatan data kesehatan dulu di menu Privasi.' }); continue; }
     }
     const at = new Date(Math.min(Date.parse(d.updatedAt), +ctx.now));
     if (d.kind === 'prefs' && body) {
-      if (!health) for (const k of HEALTH_PREFS) delete body[k]; // sisanya tetap disimpan, dan ponsel menerima versi tanpa data kesehatan
+      if (!allowed) for (const k of HEALTH_PREFS) delete body[k]; // sisanya tetap disimpan, dan ponsel menerima versi tanpa data kesehatan
       const gone = Object.keys(body).filter(k => body[k] === null), keep = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null));
       await q.query(`insert into training_doc (gym_id, member_id, kind, id, data, deleted, updated_at) values ($1,$2,'prefs',$3,$4,false,$5)
         on conflict (gym_id, member_id, kind, id) do update set data = (coalesce(training_doc.data, '{}'::jsonb) - $6::text[]) || excluded.data, deleted = false,

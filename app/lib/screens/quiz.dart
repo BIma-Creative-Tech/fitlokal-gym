@@ -24,9 +24,12 @@ class _QuizScreenState extends State<QuizScreen> {
   String? _error;
   bool _ordered = false, _planUsed = false;
   late final _kg = TextEditingController(text: _last == null ? '' : kgText(_last!)),
-      _target = TextEditingController(),
+      _target = TextEditingController(text: _s.prefs.targetKg == null ? '' : kgText(_s.prefs.targetKg!)),
       _cm = TextEditingController(text: _s.prefs.heightCm == null ? '' : kgText(_s.prefs.heightCm!)),
-      _age = TextEditingController(text: '${ageOn(_s.member['born'], now()) ?? ''}');
+      _age = TextEditingController(text: '${_known ?? ''}');
+
+  /// Umur dari data member. Bila ada, tidak bisa diganti di sini karena menentukan batas kalori.
+  late final int? _known = ageOn(_s.member['born'], now());
   double? get _last => _s.measures.where((m) => m.values['weight'] != null).lastOrNull?.values['weight'];
 
   static const _count = 10, _body = 8, _injury = 9;
@@ -125,13 +128,15 @@ class _QuizScreenState extends State<QuizScreen> {
       return x == null || x < lo || x > hi ? null : x;
     }
 
-    final kg = num(_kg, 20, 350), cm = num(_cm, 100, 250), age = num(_age, 10, 100), goal = num(_target, 20, 350);
+    final kg = num(_kg, 20, 350), cm = num(_cm, 100, 250), age = num(_age, 10, 100);
+    // Batas berat sehat orang dewasa tidak berlaku untuk remaja, jadi target berat tidak dipakai di bawah 18 tahun.
+    final minor = age != null && age < 18, goal = minor ? null : num(_target, 20, 350);
     final low = cm == null ? null : lowestHealthy(cm);
     final e = kg == null || cm == null || age == null || _a.sex == null
         ? 'Isi jenis kelamin, umur, berat, dan tinggi dengan benar.'
-        : _target.text.trim().isNotEmpty && goal == null
+        : !minor && _target.text.trim().isNotEmpty && goal == null
         ? 'Cek lagi berat targetnya, atau kosongkan.'
-        : goal != null && goal < low! && goal < kg
+        : goal != null && goal < low!
         ? 'Berat target itu di bawah berat sehat untuk tinggi Anda. Pilih minimal ${ang(low, 1)} kg, atau kosongkan.'
         : null;
     if (e != null) return setState(() => _error = e);
@@ -249,10 +254,10 @@ class _QuizScreenState extends State<QuizScreen> {
     return [
       Text('Ukuran badan Anda', style: context.text.headlineMedium),
       Choice(const {'P': 'Perempuan', 'L': 'Laki-laki'}, _a.sex, (v) => setState(() => _a.sex = v)),
-      field('Umur (tahun)', _age),
+      if (_known == null) field('Umur (tahun)', _age) else Muted('Umur $_known tahun, dari data member.'),
       field('Berat sekarang (kg)', _kg),
       field('Tinggi (cm)', _cm),
-      field('Berat target (kg)', _target, 'Boleh kosong'),
+      if ((_known ?? 99) >= 18) field('Berat target (kg)', _target, 'Boleh kosong'),
       if (_error != null) Note(_error!, mood: Mood.bad),
       FilledButton(onPressed: _saveBody, child: const Text('Lanjut')),
       TextButton(
@@ -380,7 +385,7 @@ class _QuizScreenState extends State<QuizScreen> {
             ]),
             if (_a.weeks case final w?)
               Muted(
-                'Dengan laju sekitar 0,5 kg per minggu, ${ang(_a.targetKg!, 1)} kg tercapai dalam $w minggu. Hasil setiap orang berbeda.',
+                'Dengan target ini, ${ang(_a.targetKg!, 1)} kg diperkirakan tercapai dalam $w minggu. Hasil setiap orang berbeda.',
               ),
             if (t.noDeficit) const Muted('Kalori tidak dikurangi karena berat badan atau usia Anda.'),
             Muted(

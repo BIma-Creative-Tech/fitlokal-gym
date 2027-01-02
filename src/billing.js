@@ -2,19 +2,20 @@ import { queueInvite } from './wa.js';
 import { Reject, daysBetween } from './util.js';
 import { cancelReferral, rewardReferral } from './rewards.js';
 import { dateText, rupiah, tell } from './notices.js';
+import { freezeAhead } from './freeze.js';
 export const audit = (q, ctx, action, entity, id, detail = {}) => q.query('insert into audit_log (gym_id, actor_id, action, entity, entity_id, detail, at) values ($1,$2,$3,$4,$5,$6,$7)', [ctx.gym.id, ctx.actorId, action, entity, id, detail, ctx.now]);
 const emit = (q, ctx, key, topic, payload) => q.query('insert into outbox (gym_id, event_key, topic, payload, created_at) values ($1,$2,$3,$4,$5) on conflict do nothing', [ctx.gym.id, key, topic, payload, ctx.now]);
 export const nextNumber = async (q, gymId, key) => (await q.one('insert into counter (gym_id, key, n) values ($1,$2,1) on conflict (gym_id, key) do update set n = counter.n + 1 returning n', [gymId, key])).n;
 
 /** Mengunci baris member. Semua perubahan masa aktif, kuota, dan kunjungan satu member berjalan bergantian. */
 export async function lockMember(q, id) { const m = await q.one('select * from member where id = $1 for update', [id]); if (!m) throw new Reject(404, 'not_found', 'Member tidak ditemukan.'); return m; }
-const PERIODS = "select id, invoice_id, lower(during) as start, (upper(during) - 1) as ends, value, upper(during) - lower(during) as days from membership_period where member_id = $1 and status = 'active'";
+const PERIODS = "select id, invoice_id, lower(during) as start, (upper(during) - 1) as ends, value, upper(during) - lower(during) - frozen_days as days from membership_period where member_id = $1 and status = 'active'";
 export const activeUntil = async (q, memberId, today) => {
-  const r = await q.rows(PERIODS + ' and upper(during) > $2::date order by lower(during)', [memberId, today]), now = r.find(p => p.start <= today);
-  return { active: !!now, until: r.length ? r.at(-1).ends : null, periods: r };
+  const r = await q.rows(PERIODS + ' and upper(during) > $2::date order by lower(during)', [memberId, today]), now = r.find(p => p.start <= today), freeze = await freezeAhead(q, memberId, today);
+  return { active: !!now && !freeze?.now, frozen: !!freeze?.now, until: r.length ? r.at(-1).ends : null, periods: r, freeze };
 };
 export const quotas = async (q, memberId, today) => { // kuota kedaluwarsa dihitung per invoice
-  const r = await q.rows('select kind, sum(n)::int as n from (select kind, invoice_id, sum(delta) as n, max(expires_on) as exp from quota_entry where member_id = $1 group by kind, invoice_id) x where (exp is null or exp >= $2::date) and n > 0 group by kind', [memberId, today]);
+  const r = await q.rows('select kind, sum(n)::int as n from (select kind, invoice_id, sum(delta) as n, coalesce((select upper(during) - 1 from membership_period p where p.invoice_id = e.invoice_id and p.status = \'active\'), max(expires_on)) as exp from quota_entry e where member_id = $1 group by kind, invoice_id) x where (exp is null or exp >= $2::date) and n > 0 group by kind', [memberId, today]);
   return { pt: 0, class: 0, free: 0, ...Object.fromEntries(r.map(x => [x.kind, x.n])) };
 };
 
@@ -34,7 +35,7 @@ export async function createInvoice(q, ctx, { memberId, packageId, qty = 1, upgr
   const gross = p.price * qty;
   if (kind === 'membership') {
     if (await q.one("select 1 from invoice where member_id = $1 and status = 'open' and kind in ('membership','upgrade')", [m.id])) throw new Reject(409, 'open_invoice', 'Masih ada tagihan membership yang belum dibayar.');
-    if (upgrade) { if (!st.active) throw new Reject(409, 'inactive', 'Membership sudah habis. Pakai perpanjangan.'); kind = 'upgrade';
+    if (upgrade) { if (st.freeze) throw new Reject(409, 'frozen', 'Member sedang atau akan freeze. Upgrade setelah freeze selesai, atau hentikan freeze dulu.'); if (!st.active) throw new Reject(409, 'inactive', 'Membership sudah habis. Pakai perpanjangan.'); kind = 'upgrade';
       if (await q.one("select 1 from membership_period mp join invoice i on i.id = mp.invoice_id where mp.member_id = $1 and mp.status = 'active' and upper(mp.during) > $2::date and i.package_id = $3", [m.id, ctx.today, p.id])) throw new Reject(409, 'same_package', 'Member sudah memakai paket ini. Pakai perpanjangan.');
       credit = upgradeCredit(st.periods, ctx.today, ctx.gym.rules.upgradeCredit);
       if (credit >= gross) throw new Reject(409, 'credit_exceeds', 'Sisa nilai paket sekarang lebih besar dari harga paket baru. Pilih paket yang lebih mahal, atau ganti setelah masa aktif habis.', { credit });
@@ -84,7 +85,7 @@ export async function pay(q, ctx, invoiceId, { amount, method, reference, key })
   if (inv.status !== 'open') throw new Reject(409, 'not_open', inv.status === 'paid' ? 'Tagihan ini sudah lunas.' : 'Tagihan ini sudah dibatalkan.');
   const left = inv.amount - await paidSum(q, inv.id);
   if (amount > left) throw new Reject(422, 'too_much', 'Nominal melebihi sisa tagihan.', { left });
-  if (inv.kind === 'upgrade') { if (inv.created_on !== ctx.today || upgradeCredit((await activeUntil(q, inv.member_id, ctx.today)).periods, ctx.today, ctx.gym.rules.upgradeCredit) !== inv.credit) throw new Reject(409, 'stale', 'Sisa nilai sudah berubah. Batalkan dan buat tagihan upgrade baru.'); if (amount !== left) throw new Reject(422, 'full_only', 'Upgrade harus dibayar penuh.', { left }); }
+  if (inv.kind === 'upgrade') { if (await freezeAhead(q, inv.member_id, ctx.today)) throw new Reject(409, 'frozen', 'Member sedang atau akan freeze. Batalkan tagihan upgrade ini, atau hentikan freeze dulu.'); if (inv.created_on !== ctx.today || upgradeCredit((await activeUntil(q, inv.member_id, ctx.today)).periods, ctx.today, ctx.gym.rules.upgradeCredit) !== inv.credit) throw new Reject(409, 'stale', 'Sisa nilai sudah berubah. Batalkan dan buat tagihan upgrade baru.'); if (amount !== left) throw new Reject(422, 'full_only', 'Upgrade harus dibayar penuh.', { left }); }
   const p = await q.one('insert into payment (gym_id, invoice_id, amount, method, reference, idempotency_key, received_by, at, received_on) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *', [ctx.gym.id, inv.id, amount, method, reference ?? null, key, ctx.actorId, ctx.now, ctx.today]);
   await audit(q, ctx, 'payment.record', 'invoice', inv.id, { paymentId: p.id, amount, method });
   await emit(q, ctx, `payment:${p.id}`, 'payment.received', { paymentId: p.id, invoiceId: inv.id, branchId: inv.branch_id, amount, method, on: ctx.today });
@@ -136,6 +137,7 @@ export async function decideRefund(q, ctx, id, { approve, note }) {
 /** Membatalkan hasil tagihan: masa aktif dicabut, kuota dibalik, dan paket sebelum upgrade dihidupkan lagi. */
 async function cancelPaid(q, ctx, inv) {
   const per = await q.one('select *, upper(during) as u from membership_period where invoice_id = $1', [inv.id]);
+  if (per && await freezeAhead(q, inv.member_id, ctx.today)) throw new Reject(409, 'frozen', 'Member sedang atau akan freeze. Hentikan freeze dulu.');
   if (per && per.status !== 'active') throw new Reject(409, 'replaced', 'Masa aktif dari tagihan ini sudah diganti lewat upgrade.');
   if (per && await q.one("select 1 from membership_period where member_id = $1 and status = 'active' and lower(during) >= $2::date", [inv.member_id, per.u])) throw new Reject(409, 'has_later', 'Ada perpanjangan setelah tagihan ini. Kembalikan yang terakhir dulu.');
   if (await q.one("select 1 from quota_entry where invoice_id = $1 and delta < 0 and reason <> 'upgrade'", [inv.id])) throw new Reject(409, 'quota_used', 'Sebagian sesi dari tagihan ini sudah dipakai.');

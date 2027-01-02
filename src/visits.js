@@ -1,6 +1,7 @@
 import { Reject } from './util.js';
 import { activeUntil, audit, lockMember } from './billing.js';
 import { afterVisit } from './rewards.js';
+import { dateText } from './notices.js';
 const DOUBLE_SCAN_MS = 60_000;
 // Scan pulang setelah tengah malam tetap dihitung pulang, selama masuknya belum lewat 4 jam.
 const LATE_MS = 4 * 36e5, stale = (ctx, v) => v.in_on !== ctx.today && ctx.now - v.in_at > LATE_MS;
@@ -19,6 +20,7 @@ export async function scan(q, ctx, { memberId, branchId, manual }) {
   }
   const last = await q.one('select id, out_at from visit where member_id = $1 and not estimated order by out_at desc limit 1', [m.id]);
   if (last && ctx.now - last.out_at < DOUBLE_SCAN_MS) return { result: 'already_out', member: who, visitId: last.id, until: st.until };
+  if (st.frozen) throw new Reject(409, 'membership_frozen', `Membership sedang freeze sampai ${dateText(st.freeze.ends)}.`, { member: who });
   if (!st.active) throw new Reject(409, 'membership_inactive', st.until ? 'Membership belum mulai berlaku.' : 'Membership tidak aktif.', { member: who });
   const first = !await q.one('select 1 from visit where member_id = $1 and in_on = $2::date', [m.id, ctx.today]);
   const v = await q.one('insert into visit (gym_id, member_id, branch_id, in_at, in_on, in_by, manual) values ($1,$2,$3,$4,$5,$6,$7) returning *', [ctx.gym.id, m.id, branchId, ctx.now, ctx.today, ctx.actorId, manual]);

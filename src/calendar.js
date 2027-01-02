@@ -216,6 +216,9 @@ export async function releaseRange(q, ctx, memberId, from, to, why, uncovered = 
   for (const k of l) { await close(q, ctx, k, 'cancelled', true); await dropPt(q, { id: k.event_id, kind: k.kind }, why); await tell(q, ctx, memberId, 'schedule', `${k.name} dibatalkan`, `${when(ctx, k.start)}. ${why}.${k.quota_kind ? ' Kuota Anda sudah kembali.' : ''}`); } return l.length;
 }
 
+/** Jadwal member berikutnya, untuk Beranda dan pengingat di ponsel. */
+export const upcoming = (q, ctx) => q.rows("select e.id, e.kind, e.name, b.name as branch, r.name as room, t.name as trainer, lower(e.during) as start, upper(e.during) as ends from booking k join event e on e.id = k.event_id join branch b on b.id = e.branch_id left join room r on r.id = e.room_id left join account t on t.id = e.trainer_id where k.member_id = $1 and k.status = 'booked' and lower(k.during) > $2 order by lower(k.during) limit 20", [ctx.member.id, ctx.now]);
+
 /** Kelas di semua cabang dan jadwal milik member. Nama peserta lain tidak pernah dikirim. */
 export async function myCalendar(q, ctx, { from, to }) {
   const ev = await q.rows(`select ${EVENT}, e.moved_at, k.id as booking_id, k.status as booking_status, k.created_at as booked_at, k.quota_kind ${JOIN} left join booking k on k.event_id = e.id and k.member_id = $4 and k.${LIVE} where ${INRANGE} and e.status = 'planned' and (k.id is not null or (e.kind = 'class' and b.active)) order by lower(e.during), e.name`, [from, to, TZ(ctx), ctx.member.id]), r = ctx.gym.rules;

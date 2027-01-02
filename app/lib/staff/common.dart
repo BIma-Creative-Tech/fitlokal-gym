@@ -114,6 +114,14 @@ class Field {
       kind = 'date',
       type = TextInputType.datetime,
       caps = TextCapitalization.none;
+
+  /// Diketik 18.30 atau 18:30, dikirim sebagai 18:30.
+  const Field.time(this.key, this.label, {this.value, this.help, this.required = false, this.show})
+    : min = 0,
+      options = null,
+      kind = 'time',
+      type = TextInputType.datetime,
+      caps = TextCapitalization.none;
   const Field.pick(this.key, this.label, Map<String?, String> this.options, {this.value, this.show})
     : min = 0,
       kind = 'pick',
@@ -149,6 +157,28 @@ String? parseDate(String s) {
   return d.month == int.parse(m[2]!) && d.day == int.parse(m[1]!) ? isoDay(d) : null;
 }
 
+/// 18:30 dari 18.30, 18:30, atau 7. Null bila jamnya tidak ada.
+String? parseTime(String s) {
+  final m = RegExp(r'^\s*(\d{1,2})(?:[.: ](\d{2}))?\s*$').firstMatch(s);
+  if (m == null) return null;
+  final h = int.parse(m[1]!), n = int.parse(m[2] ?? '0');
+  return h < 24 && n < 60 ? '${'$h'.padLeft(2, '0')}:${'$n'.padLeft(2, '0')}' : null;
+}
+
+/// Isian yang ditolak di ponsel, sebelum dikirim ke server.
+class FormError extends ApiError {
+  FormError(String message) : super('form', message);
+}
+
+/// Menjalankan pekerjaan di luar tombol. Pesan gagalnya tampil di bawah layar.
+Future<void> guard(BuildContext context, Future<void> Function() f) async {
+  try {
+    await f();
+  } on ApiError catch (e) {
+    if (context.mounted) toast(context, e.message);
+  }
+}
+
 String _dateText(Object? iso) => iso == null ? '' : '$iso'.split('-').reversed.join('-');
 
 /// Formulir di lembar bawah. Nilai kosong dikirim sebagai null. Pesan gagal tampil di dalam lembar, dan isian tidak hilang.
@@ -172,6 +202,7 @@ class _FormSheetState extends State<FormSheet> {
         f.key: TextEditingController(
           text: switch (f.kind) {
             'date' => _dateText(f.value),
+            'time' => '${f.value ?? ''}'.replaceAll(':', '.'),
             'count' => f.value == null ? '' : ang(f.value as num),
             'decimal' => f.value == null ? '' : kgText(f.value as num),
             _ => '${f.value ?? ''}',
@@ -206,6 +237,7 @@ class _FormSheetState extends State<FormSheet> {
         'count' => parseCount(t)?.round(),
         'decimal' => parseNum(t),
         'date' => parseDate(t),
+        'time' => parseTime(t),
         _ => t,
       };
       if (x is String && x.length < f.min) {
@@ -246,7 +278,13 @@ class _FormSheetState extends State<FormSheet> {
           autocorrect: false,
           decoration: InputDecoration(
             labelText: f.label,
-            helperText: f.help ?? (f.kind == 'date' ? 'Contoh 12-05-1998' : null),
+            helperText:
+                f.help ??
+                switch (f.kind) {
+                  'date' => 'Contoh 12-05-1998',
+                  'time' => 'Contoh 18.30',
+                  _ => null,
+                },
             helperMaxLines: 3,
           ),
         ),

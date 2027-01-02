@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app/calendar/common.dart';
 import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/state.dart';
 import 'package:gym_app/core/store.dart';
@@ -311,5 +312,50 @@ void main() {
     expect([phone.routines.length, phone.routines.first.folder], [3, 'Coach']);
     expect(phone.workouts.single.coach, 'Coach Arga');
     expect(phone.my['coach']['name'], 'Coach Arga');
+
+    // Kalender: jam kerja, ruang, kelas, lalu member memesan dan menukar.
+    final hari = rangeQuery(addDays(now(), -1), addDays(now(), 40)), branch = adm.branches.first['id'];
+    final coach = (await adm.ask('GET', '/trainers')).firstWhere((x) => x['name'] == 'Coach Arga');
+    await adm.ask('PUT', '/trainers/${coach['id']}/hours', {
+      'hours': [
+        for (var i = 0; i < 7; i++) {'weekday': i, 'branchId': branch, 'start': '08:00', 'end': '12:00'},
+      ],
+    });
+    final room = await adm.ask('POST', '/rooms', {'branchId': branch, 'name': 'Studio ${uuid().substring(0, 6)}'});
+    final c = await adm.ask('POST', '/events', {
+      'kind': 'class',
+      'name': 'Yoga',
+      'branchId': branch,
+      'roomId': room['id'],
+      'trainerId': coach['id'],
+      'date': isoDay(addDays(now(), 3)),
+      'start': '18:00',
+      'minutes': 60,
+      'capacity': 10,
+      'weeks': 2,
+      'skip': true,
+    });
+    expect((c['ids'] as List).length, 2);
+    final b = await phone.ask('POST', '/my/bookings', {'eventId': c['ids'][0]});
+    await phone.ask('POST', '/my/bookings/${b['id']}/move', {'eventId': c['ids'][1]});
+    final date = isoDay(addDays(now(), 4)), free = await phone.ask('GET', '/trainers/${coach['id']}/slots?date=$date');
+    await phone.ask('POST', '/my/pt', {
+      'trainerId': coach['id'],
+      'branchId': free[0]['branch_id'],
+      'date': date,
+      'start': free[0]['start'],
+    });
+    await phone.refreshMy();
+    expect([for (final x in phone.schedule) x['kind']], ['pt', 'class']);
+    final cal = await phone.ask('GET', '/my/calendar?$hari');
+    expect((cal['events'] as List).where((x) => x['booking'] != null).length, 2);
+    expect(cal['rules'].keys, containsAll(['cancelHours', 'swapLeft', 'swapPerMonth', 'aheadDays', 'classQuota']));
+    expect((await tr.ask('GET', '/calendar?$hari') as List).length, greaterThanOrEqualTo(3));
+    expect((await adm.ask('GET', '/events/${c['ids'][1]}'))['people'].single['name'], 'Uji Coach');
+    for (final id in c['ids']) {
+      await adm.ask('POST', '/events/$id/cancel', {'reason': 'Selesai diuji', 'series': false});
+    }
+    await phone.refreshMy();
+    expect(phone.notices.any((x) => x['kind'] == 'schedule'), true);
   }, skip: url == null ? 'Isi SERVER untuk menjalankan' : false);
 }

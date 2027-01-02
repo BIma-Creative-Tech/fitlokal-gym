@@ -249,7 +249,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
 
   // --- aplikasi member
-  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id), photoEpoch: await photo.photoEpoch(q, ctx.member.id) }));
+  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id), photoEpoch: await photo.photoEpoch(q, ctx.member.id), schedule: await cal.upcoming(q, ctx) }));
   on('POST', '/my/notices/read', ME, ({ q, ctx, req }) => markRead(q, ctx, parse(z.strictObject({ upTo: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }), req.body).upTo));
   on('GET', '/my/freezes', ME, ({ q, ctx }) => frz.freezes(q, ctx.member.id, true));
   on('POST', '/my/freezes', ME, ({ q, ctx, req }) => frz.requestFreeze(q, ctx, ctx.member.id, parse(frz.freezeBody, req.body)));

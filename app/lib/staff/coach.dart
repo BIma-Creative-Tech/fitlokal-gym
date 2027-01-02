@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/common.dart';
+import '../calendar/staff.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/util.dart';
@@ -58,61 +60,88 @@ int? _away(Map x) => x['lastVisit'] == null ? null : daysBetween(DateTime.parse(
 class CoachHome extends StatelessWidget {
   const CoachHome({super.key});
   @override
-  Widget build(BuildContext context) => Loaded((s) => s.ask('GET', '/coach/members'), (context, d, reload) {
-    final l = d as List, inside = l.where((x) => x['insideSince'] != null).toList();
-    final away = l.where((x) => x['active'] == true && x['insideSince'] == null && (_away(x) ?? 99) >= 7).toList();
-    return PageList(
-      onRefresh: reload,
-      children: [
-        HeroCard(
-          children: [
-            Text('Halo, ${AppState.of(context).me['name']}'),
-            Text('${inside.length} sedang di gym', style: context.text.displaySmall?.copyWith(color: Colors.white)),
-            StatRow([
-              ('${l.length}', 'member didampingi'),
-              ('${l.where((x) => x['allowed'] == true).length}', 'mengizinkan'),
-              ('${away.length}', 'lama tidak datang'),
-            ], onDark: true),
-          ],
-        ),
-        if (AppState.of(context).active != null) const _Running(),
-        if (l.isEmpty) const Note('Belum ada member yang ditugaskan ke Anda. Admin memilih coach di halaman member.'),
-        Panel(
-          title: 'Sedang di gym',
-          children: [
-            Lines([
-              for (final x in inside)
-                PersonLine(
-                  '${x['name']}',
-                  'Masuk pukul ${jam(DateTime.parse(x['insideSince']).toLocal())}',
-                  pills: [if (x['allowed'] != true) const Pill('Belum mengizinkan', Mood.warn)],
-                  onTap: () => _open(context, x, reload),
-                ),
-            ], empty: 'Belum ada member Anda yang check-in.'),
-          ],
-        ),
-        if (away.isNotEmpty)
-          Panel(
-            title: 'Perlu disapa',
+  Widget build(BuildContext context) => Loaded(
+    (s) async {
+      final r = await Future.wait([
+        s.ask('GET', '/coach/members'),
+        s.ask('GET', '/calendar?${rangeQuery(dayOf(now()), dayOf(now()))}'),
+      ]);
+      return {'members': r[0], 'events': r[1]};
+    },
+    (context, data, reload) {
+      final l = data['members'] as List, events = data['events'] as List;
+      final inside = l.where((x) => x['insideSince'] != null).toList();
+      final away = l.where((x) => x['active'] == true && x['insideSince'] == null && (_away(x) ?? 99) >= 7).toList();
+      return PageList(
+        onRefresh: reload,
+        children: [
+          HeroCard(
             children: [
-              const Muted('Tidak datang 7 hari atau lebih, padahal membership-nya masih aktif.'),
-              Lines([
-                for (final x in away)
-                  PersonLine(
-                    '${x['name']}',
-                    _away(x) == null ? 'Belum pernah datang' : 'Terakhir datang ${_away(x)} hari lalu',
-                    onTap: () => _open(context, x, reload),
-                  ),
-              ]),
+              Text('Halo, ${AppState.of(context).me['name']}'),
+              Text('${inside.length} sedang di gym', style: context.text.displaySmall?.copyWith(color: Colors.white)),
+              StatRow([
+                ('${l.length}', 'member didampingi'),
+                ('${l.where((x) => x['allowed'] == true).length}', 'mengizinkan'),
+                ('${away.length}', 'lama tidak datang'),
+              ], onDark: true),
             ],
           ),
-        OutlinedButton(
-          onPressed: () => StaffShell.go(context, 'dampingi'),
-          child: const Text('Lihat semua member saya'),
-        ),
-      ],
-    );
-  });
+          if (AppState.of(context).active != null) const _Running(),
+          Panel(
+            title: 'Jadwal hari ini',
+            action: TextButton(onPressed: () => StaffShell.go(context, 'kalender'), child: const Text('Kalender')),
+            children: [
+              Lines([
+                for (final e in events)
+                  Line(
+                    '${jam(startOf(e))} ${e['name']}',
+                    '${e['branch']}${e['kind'] == 'class' ? ' · ${e['taken']} peserta' : ''}',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(builder: (_) => EventPage(e['id'])),
+                    ).then((_) => reload()),
+                  ),
+              ], empty: 'Tidak ada jadwal hari ini.'),
+            ],
+          ),
+          if (l.isEmpty) const Note('Belum ada member yang ditugaskan ke Anda. Admin memilih coach di halaman member.'),
+          Panel(
+            title: 'Sedang di gym',
+            children: [
+              Lines([
+                for (final x in inside)
+                  PersonLine(
+                    '${x['name']}',
+                    'Masuk pukul ${jam(DateTime.parse(x['insideSince']).toLocal())}',
+                    pills: [if (x['allowed'] != true) const Pill('Belum mengizinkan', Mood.warn)],
+                    onTap: () => _open(context, x, reload),
+                  ),
+              ], empty: 'Belum ada member Anda yang check-in.'),
+            ],
+          ),
+          if (away.isNotEmpty)
+            Panel(
+              title: 'Perlu disapa',
+              children: [
+                const Muted('Tidak datang 7 hari atau lebih, padahal membership-nya masih aktif.'),
+                Lines([
+                  for (final x in away)
+                    PersonLine(
+                      '${x['name']}',
+                      _away(x) == null ? 'Belum pernah datang' : 'Terakhir datang ${_away(x)} hari lalu',
+                      onTap: () => _open(context, x, reload),
+                    ),
+                ]),
+              ],
+            ),
+          OutlinedButton(
+            onPressed: () => StaffShell.go(context, 'dampingi'),
+            child: const Text('Lihat semua member saya'),
+          ),
+        ],
+      );
+    },
+  );
 }
 
 class CoachMembers extends StatefulWidget {
@@ -209,6 +238,11 @@ class _Member extends StatelessWidget {
         ],
       ),
       if (s.active != null) const _Running(),
+      OutlinedButton.icon(
+        onPressed: () => bookPtFor(context, m).then((_) => reload()),
+        icon: const Icon(Icons.event_available_outlined),
+        label: const Text('Jadwalkan sesi PT'),
+      ),
     ];
     if (!ok) {
       return PageList(

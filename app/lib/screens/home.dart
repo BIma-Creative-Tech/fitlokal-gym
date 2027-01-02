@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/member.dart';
 import '../core/state.dart';
 import '../core/util.dart';
 import '../nutrition/logic.dart';
@@ -78,6 +79,7 @@ class HomeScreen extends StatelessWidget {
               FilledButton(onPressed: () => startRoutine(context, r), child: const Text('Mulai')),
             ],
           ),
+        const SchedulePanel(),
         if (s.openVisit != null)
           Panel(
             onTap: () => Shell.go(context, 2),

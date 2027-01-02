@@ -339,6 +339,8 @@ class DemoApi extends Api {
     'rev': ++_rev,
   };
 
+  final _freezes = <Map<String, dynamic>>[];
+
   /// Lewat JSON, supaya bentuk datanya sama persis dengan jawaban server asli.
   @override
   Future<dynamic> call(String method, String path, [Object? body]) async =>
@@ -357,6 +359,7 @@ class DemoApi extends Api {
       return path == '/me' ? _staff.me() : _staff.answer(method, path, b);
     }
     if (_calendar.answer(method, path, b, 'member') case final r?) return r;
+    if (path.startsWith('/my/freezes/')) return _freezes.first..['status'] = 'cancelled';
     switch ('$method $path') {
       case 'POST /login/code':
         return {'minutes': 10};
@@ -380,8 +383,23 @@ class DemoApi extends Api {
       case 'POST /register':
         if (b['referralCode'] == 'SALAH') throw ApiError('bad_referral', 'Kode ajakan tidak ditemukan.', 422);
         return {'ok': true};
+      case 'GET /my/freezes':
+        return _freezes;
+      case 'POST /my/freezes':
+        final a = DateTime.parse(b['start']);
+        _freezes.insert(0, {
+          ...{'id': uuid(), 'status': 'pending', 'decision_note': null},
+          ...b,
+          'ends': isoDay(DateTime(a.year, a.month, a.day + (b['days'] as int) - 1)),
+        });
+        return _freezes.first;
       case 'GET /my':
-        return {..._my, 'schedule': _calendar.upcoming(), 'toConfirm': _calendar.toConfirm()};
+        return {
+          ..._my,
+          'schedule': _calendar.upcoming(),
+          'toConfirm': _calendar.toConfirm(),
+          'freezeRules': demoFreezeRules,
+        };
       case 'POST /my/notices/read':
         _my['notices'] = [
           for (final n in _my['notices']) {...n as Map, 'read': true},

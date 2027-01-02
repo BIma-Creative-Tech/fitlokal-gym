@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
 import 'account.dart';
+import 'freeze.dart';
 import 'notices.dart';
 import 'quiz.dart';
 import 'register.dart';
@@ -49,7 +50,11 @@ class ProfileScreen extends StatelessWidget {
                   ),
                 ),
                 trailing: Pill(
-                  ms['active'] == true ? 'Aktif' : 'Tidak aktif',
+                  ms['active'] == true
+                      ? 'Aktif'
+                      : ms['frozen'] == true
+                      ? 'Freeze'
+                      : 'Tidak aktif',
                   ms['active'] == true ? Mood.good : Mood.warn,
                 ),
               ),
@@ -91,6 +96,15 @@ class ProfileScreen extends StatelessWidget {
               FilledButton(
                 onPressed: () => sheet(context, (_) => const RenewSheet()),
                 child: const Text('Perpanjang atau bayar sekaligus'),
+              ),
+              Line(
+                'Freeze membership',
+                switch (ms['freeze']) {
+                  final Map f => '${f['now'] == true ? 'Sedang freeze' : 'Dijadwalkan'}, ${freezeText(f)}',
+                  _ => 'Bekukan sementara saat sakit atau bepergian',
+                },
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const FreezeScreen())),
               ),
             ],
           ),

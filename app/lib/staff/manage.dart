@@ -190,6 +190,12 @@ const _rules = {
     'freeCommission': 'Komisi sesi gratis (%)',
     'radius': 'Radius absensi (meter)',
   },
+  'Freeze': {
+    'freezeMinDays': 'Minimal sekali freeze (hari)',
+    'freezeMaxDays': 'Maksimal sekali freeze (hari)',
+    'freezeDaysPerYear': 'Maksimal per tahun (hari)',
+    'freezeAheadDays': 'Diajukan paling awal (hari sebelumnya)',
+  },
   'Poin dan streak': {
     'pointVisit': 'Poin per hari kunjungan',
     'streakDays': 'Hari kunjungan minimal per minggu',

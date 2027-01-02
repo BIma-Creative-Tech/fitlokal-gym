@@ -13,7 +13,7 @@ Dengan server:
 ```
 flutter run --dart-define=API_URL=https://alamat-server --dart-define=GYM=kode-gym --dart-define=APP_NAME="Nama Gym"
 ```
-Tanpa `GYM`, member mengisi kode gym saat login. `APP_NAME` dan `APP_ID` juga dibaca dari environment saat build untuk nama aplikasi dan id paket Android.
+Tanpa `GYM`, member mengisi kode gym saat login. Nama aplikasi dan id paket Android dibaca dari environment `APP_LABEL` dan `APP_ID` saat build.
 
 APK untuk server staging dibuat di CI lewat workflow `mobile` (Run workflow) dengan `api_url` dan `gym`. Hasilnya artifact `apk-staging`, tanpa push notification.
 

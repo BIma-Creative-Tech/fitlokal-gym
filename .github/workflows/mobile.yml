@@ -53,16 +53,25 @@ jobs:
       - *flutter
       # Versi contoh: berjalan tanpa server, hanya untuk mencoba tampilan dan alur.
       - if: ${{ !inputs.api_url }}
-        run: flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }} --dart-define=DEMO=true --dart-define=APP_NAME="$APP_NAME"
+        run: flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }} --dart-define=DEMO=true --dart-define=APP_NAME="$APP_LABEL"
         working-directory: app
-        env: { APP_NAME: Gym Contoh, APP_ID: tech.bimacreative.gym.contoh }
+        env: { APP_LABEL: Gym Contoh, APP_ID: tech.bimacreative.gym.contoh }
       # Versi staging: memakai server uji, tanpa push notification. Artifact repo ini bisa diunduh siapa pun, jadi jangan isi alamat production.
       - if: ${{ inputs.api_url }}
         run: |
           case "$API_URL" in https://*) ;; *) echo "::error::api_url harus https"; exit 1;; esac
-          flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }} --dart-define=API_URL="$API_URL" --dart-define=GYM="$GYM" --dart-define=APP_NAME="$APP_NAME"
+          flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }} --dart-define=API_URL="$API_URL" --dart-define=GYM="$GYM" --dart-define=APP_NAME="$APP_LABEL"
         working-directory: app
-        env: { API_URL: "${{ inputs.api_url }}", GYM: "${{ inputs.gym }}", APP_NAME: Gym Staging, APP_ID: tech.bimacreative.gym.staging }
+        env: { API_URL: "${{ inputs.api_url }}", GYM: "${{ inputs.gym }}", APP_LABEL: Gym Staging, APP_ID: tech.bimacreative.gym.staging }
+      - name: Pastikan nama dan id aplikasi benar
+        run: |
+          aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)
+          "$aapt2" dump badging build/app/outputs/flutter-apk/app-release.apk > "$RUNNER_TEMP/badging"
+          grep -E "^(package|application-label):" "$RUNNER_TEMP/badging"
+          grep -qF "application-label:'$LABEL'" "$RUNNER_TEMP/badging"
+          grep -qF "package: name='$ID'" "$RUNNER_TEMP/badging"
+        working-directory: app
+        env: { LABEL: "${{ inputs.api_url && 'Gym Staging' || 'Gym Contoh' }}", ID: "${{ inputs.api_url && 'tech.bimacreative.gym.staging' || 'tech.bimacreative.gym.contoh' }}" }
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: "${{ inputs.api_url && 'apk-staging' || 'apk-contoh' }}", path: app/build/app/outputs/flutter-apk/app-release.apk, retention-days: 7 }
 

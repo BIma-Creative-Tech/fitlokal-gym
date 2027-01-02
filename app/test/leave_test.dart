@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app/calendar/common.dart';
 import 'package:gym_app/core/util.dart';
 import 'package:gym_app/core/widgets.dart';
 import 'package:gym_app/staff/leave.dart';
@@ -26,6 +27,22 @@ void main() {
       leaveText(x(DateTime(2027, 1, 7, 9), DateTime(2027, 1, 7, 12), false)),
       'Kamis, 7 Jan pukul 09.00 sampai 12.00',
     );
+  });
+
+  test('cuti panjang tampil di setiap harinya dengan jam hari itu', () {
+    final e = {
+      'leave': true,
+      'start': DateTime(2027, 1, 7, 9).toUtc().toIso8601String(),
+      'ends': DateTime(2027, 1, 10).toUtc().toIso8601String(),
+    };
+    expect(daysOf([e]), {'2027-01-07', '2027-01-08', '2027-01-09'});
+    (Object?, Object?)? on(int d) => switch (eventsOn([e], DateTime(2027, 1, d))) {
+      [final x] => (x['dayFrom'], x['dayTo']),
+      _ => null,
+    };
+    expect([on(6), on(10)], [null, null]);
+    expect(on(7), (DateTime(2027, 1, 7, 9), DateTime(2027, 1, 8)));
+    expect(on(9), (DateTime(2027, 1, 9), DateTime(2027, 1, 10)));
   });
 
   testWidgets('coach mengajukan cuti dan menyelesaikan jadwal yang bentrok', (t) async {

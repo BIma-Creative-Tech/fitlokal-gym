@@ -35,6 +35,7 @@ async function check(q, ctx, accountId, r, plan) {
     const start = (await spanOf(q, ctx, p.date, p.start)).start, to = { start, ends: new Date(+start + (e.ends - e.start)) };
     if (to.start <= ctx.now) throw no(e, 'waktu barunya sudah lewat.'); if (overlap(to, r)) throw no(e, 'waktu barunya masih di dalam cuti.'); if (moved.some(m => overlap(m, to))) throw no(e, 'waktu barunya sama dengan jadwal lain di pengajuan ini.');
     if (await q.one("select 1 from event where id <> $1 and status = 'planned' and during && tstzrange($2::timestamptz, $3::timestamptz) and (trainer_id = $4 or room_id = $5)", [e.id, to.start, to.ends, accountId, e.room_id])) throw no(e, 'coach atau ruangnya sudah terisi di waktu baru.');
+    if (e.kind === 'pt' && await q.one("select 1 from booking k join booking o on o.member_id = k.member_id and o.id <> k.id and o.status not in ('cancelled', 'moved') and o.during && tstzrange($2::timestamptz, $3::timestamptz) where k.event_id = $1 and k.status = 'booked'", [e.id, to.start, to.ends])) throw no(e, 'member sudah punya jadwal lain di waktu baru.');
     if (await q.one("select 1 from leave_request where account_id = $1 and status in ('pending', 'approved') and during && tstzrange($2::timestamptz, $3::timestamptz)", [accountId, to.start, to.ends])) throw no(e, 'waktu barunya masih di dalam cuti.'); moved.push(to);
   }
   return todo;
@@ -65,7 +66,7 @@ export async function decide(q, ctx, id, { approve, note, plan }) {
   if (approve) {
     const todo = await check(q, ctx, a.id, l, plan ?? l.plan); done = todo.map(x => x.p);
     for (const { e, p } of todo) {
-      try { const r = p.action === 'cancel' ? await cancelEvent(q, ctx, e.id, { reason: 'Coach sedang cuti.', series: false }) : await editEvent(q, ctx, e.id, p.action === 'swap' ? { trainerId: p.trainerId } : { date: p.date, start: p.start }); warnings.push(...r.warnings ?? []); }
+      try { const r = p.action === 'cancel' ? await cancelEvent(q, ctx, e.id, { reason: 'Coach sedang cuti.', series: false }) : await editEvent(q, ctx, e.id, p.action === 'swap' ? { trainerId: p.trainerId } : { date: p.date, start: p.start }); if (r.released) warnings.push(`${e.name}: ${r.released} peserta dilepas karena tidak bisa ikut di waktu baru. Kuotanya kembali.`); warnings.push(...r.warnings ?? []); }
       catch (x) { if (x instanceof Reject) throw new Reject(409, 'bad_plan', `${e.name}, ${when(ctx, e.start)}: ${x.message}`, { eventIds: [e.id] }); throw x; }
     }
     if (a.role === 'trainer') await closeTime(q, ctx, l);

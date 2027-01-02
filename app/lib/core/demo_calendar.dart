@@ -278,7 +278,7 @@ class DemoCalendar {
       for (final e in _events)
         if (e['status'] == 'planned' &&
             ok(e) &&
-            isoDay(_start(e)).compareTo(q['from']!) >= 0 &&
+            isoDay(e['leave'] == true ? DateTime.parse(e['ends']).toLocal() : _start(e)).compareTo(q['from']!) >= 0 &&
             isoDay(_start(e)).compareTo(q['to']!) <= 0)
           _view(e),
     ]..sort((a, b) => '${a['start']}'.compareTo(b['start']));

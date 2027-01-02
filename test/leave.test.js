@@ -71,3 +71,23 @@ test('admin juga bisa cuti, dan hanya pemilik yang memutuskan', async t => {
   eq((await w.cuti({}, w.s.own)).s, 403); eq((await w.putus(r.b.id)).s, 200); eq((await w.kal()).length, 0); eq((await w.batal(r.b.id, w.s.own)).s, 200); const lain = await w.login('pemilik', 'gymlain'); eq((await w.batal(r.b.id, lain)).s, 404);
   const nia = (await w.cuti({}, w.s.nia)).b.id; await w.putus(nia); eq((await w.kal(w.s.adm)).length, 1); eq((await w.kal(w.s.budi)).length, 1); eq((await w.kal(w.s.own, '&branchId=' + w.br[1])).length, 1);
 });
+
+test('cuti panjang tampil di setiap minggu yang dilewatinya', async t => {
+  const w = await dunia(t), r = (await w.cuti({ from: '2027-01-07', to: '2027-01-20' })).b.id; await w.putus(r); const minggu = async (a, b, tok = w.s.adm) => (await w.call(tok, 'GET', `/calendar?from=${a}&to=${b}`)).b.length;
+  eq(await minggu('2027-01-04', '2027-01-06'), 0); for (const [a, b] of [['2027-01-04', '2027-01-10'], ['2027-01-11', '2027-01-17'], ['2027-01-18', '2027-01-24']]) { eq(await minggu(a, b), 1); eq(await minggu(a, b, w.s.arga), 1); } eq(await minggu('2027-01-21', '2027-01-24'), 0);
+});
+
+test('waktu cuti tetap tertutup walaupun rapat di dalamnya dibatalkan', async t => {
+  const w = await dunia(t), m = await w.member(), rapat = (await w.call(w.s.adm, 'POST', '/events', { kind: 'block', name: 'Rapat', branchId: w.br[0], trainerId: w.id.arga, date: '2027-01-06', start: '09:00', minutes: 60 })).b.ids[0], lain = await w.kelas({ date: '2027-01-08', start: '09:00' }); await w.putus((await w.cuti()).b.id);
+  eq((await w.call(w.s.adm, 'POST', `/events/${rapat}/cancel`, { reason: 'Rapat batal' })).s, 200); eq((await w.call(w.s.adm, 'POST', '/events', { kind: 'class', name: 'Yoga', branchId: w.br[0], trainerId: w.id.arga, date: '2027-01-06', start: '09:00', minutes: 60 })).b.error, 'clash');
+  eq((await w.call(w.s.adm, 'PATCH', `/events/${lain}`, { date: '2027-01-06' })).b.error, 'leave'); eq((await w.call(w.s.adm, 'POST', `/members/${m.id}/pt`, { trainerId: w.id.arga, branchId: w.br[0], date: '2027-01-06', start: '09:00' })).b.error, 'leave');
+});
+
+test('sesi PT tidak dipindah ke jam member yang sudah terisi', async t => {
+  const w = await dunia(t), m = await w.member(), s = (await w.pt(m, '2027-01-06', '09:00')).b.eventId, y = await w.kelas({ name: 'Pilates', trainerId: w.id.nia, date: '2027-01-07', start: '09:00' }); await w.ikut(m, y);
+  const r = await w.cuti({ plan: [{ eventId: s, action: 'move', date: '2027-01-07', start: '09:00' }] }); eq(r.b.error, 'bad_plan'); assert.match(r.b.message, /member sudah punya/);
+});
+
+test('peserta kelas yang terlepas saat dipindah dilaporkan ke pemilik', async t => {
+  const w = await dunia(t), m = await w.member(), y = await w.kelas(), p = await w.kelas({ name: 'Pilates', trainerId: w.id.nia, date: '2027-01-07' }); await w.ikut(m, y); await w.ikut(m, p); const r = (await w.cuti({ plan: [{ eventId: y, action: 'move', date: '2027-01-07', start: '18:00' }] })).b.id; const d = await w.putus(r); eq(d.s, 200, d.b.message); assert.ok(d.b.warnings.some(x => /Yoga: 1 peserta dilepas/.test(x)));
+});

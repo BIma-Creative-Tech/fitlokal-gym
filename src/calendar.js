@@ -33,7 +33,8 @@ const RANGE = (a, b) => `tstzrange($${a}::timestamptz, $${b}::timestamptz)`, LIV
 
 const EVENT = `e.id, e.kind, e.name, e.branch_id, b.name as branch, e.room_id, r.name as room, e.trainer_id, t.name as trainer, lower(e.during) as start, upper(e.during) as ends, e.capacity, e.status, e.cancel_reason, e.series_id, e.leave_id is not null as leave,
   (select count(*)::int from booking k where k.event_id = e.id and k.${LIVE}) as taken`, JOIN = 'from event e join branch b on b.id = e.branch_id left join room r on r.id = e.room_id left join account t on t.id = e.trainer_id';
-const INRANGE = "lower(e.during) >= ($1::date)::timestamp at time zone $3 and lower(e.during) < ($2::date + 1)::timestamp at time zone $3";
+/** Cuti bisa berhari-hari, jadi ikut tampil di setiap minggu yang dilewatinya. */
+const INRANGE = "(lower(e.during) >= ($1::date)::timestamp at time zone $3 and lower(e.during) < ($2::date + 1)::timestamp at time zone $3 or e.leave_id is not null and e.during && tstzrange(($1::date)::timestamp at time zone $3, ($2::date + 1)::timestamp at time zone $3))";
 
 /** Cuti berlaku di semua cabang tempat coach bertugas, bukan hanya cabang yang tercatat di jadwalnya. */
 const AT = x => `(e.branch_id ${x} or e.leave_id is not null and exists (select 1 from account_branch y where y.account_id = e.trainer_id and y.branch_id ${x}))`;
@@ -78,6 +79,10 @@ export async function setHours(q, ctx, i, { hours }) {
   if (left) throw new Reject(409, 'has_schedule', `Masih ada ${left} sesi PT di luar jam kerja yang baru. Pindahkan dulu jadwalnya.`);
   await audit(q, ctx, 'work_hour.update', 'account', i, { hours }); return { ok: true };
 }
+/** Dikunci sebelum jadwalnya diperiksa, supaya cuti tidak disetujui di saat yang sama. */
+const holdTrainer = (q, i) => i && q.query('select 1 from account where id = $1 for share', [i]);
+const away = (q, i, s) => i && q.one("select 1 from leave_request where account_id = $1 and status = 'approved' and during && tstzrange($2::timestamptz, $3::timestamptz)", [i, s.start, s.ends]);
+const notAway = async (q, i, s) => { if (await away(q, i, s)) throw new Reject(409, 'leave', 'Coach sedang cuti di waktu itu.'); };
 const INHOURS = (tz, who = 'e.trainer_id') => `exists (select 1 from work_hour w where w.account_id = ${who} and w.branch_id = e.branch_id and w.weekday = extract(isodow from lower(e.during) at time zone ${tz})::int - 1 and w.starts <= (lower(e.during) at time zone ${tz})::time and (lower(e.during) at time zone ${tz})::date + w.ends >= upper(e.during) at time zone ${tz})`;
 
 /** Jam kosong trainer untuk satu hari, mengikuti jam kerja dan lama sesi. */
@@ -108,12 +113,12 @@ export async function addEvents(q, ctx, b) {
   ctx.mine(b.branchId); if (!await q.one('select 1 from branch where id = $1 and active', [b.branchId])) throw new Reject(404, 'not_found', 'Cabang tidak ditemukan.');
   if (b.kind === 'class' && !b.trainerId) throw new Reject(422, 'no_trainer', 'Pilih instruktur kelas.'); if (b.kind === 'block' && !b.trainerId && !b.roomId) throw new Reject(422, 'no_target', 'Pilih coach atau ruang yang ditutup.');
   if (b.trainerId) await trainerOf(q, b.trainerId, [b.branchId]); if (b.roomId && !await q.one('select 1 from room where id = $1 and branch_id = $2 and active', [b.roomId, b.branchId])) throw new Reject(404, 'not_found', 'Ruang tidak ditemukan di cabang ini.');
-  const list = [], clash = [], series = b.weeks > 1 ? randomUUID() : null;
+  await holdTrainer(q, b.trainerId); const list = [], clash = [], series = b.weeks > 1 ? randomUUID() : null;
   for (let w = 0; w < b.weeks; w++) { // tanggalnya ditambah 7 hari setempat, jadi jamnya tetap sama
     const date = new Date(Date.parse(b.date) + w * 7 * 864e5).toISOString().slice(0, 10), s = await span(q, ctx, { ...b, date }); if (s.start <= ctx.now) throw new Reject(422, 'past', 'Jadwal tidak bisa dibuat di waktu yang sudah lewat.');
-    if (await q.one(`select 1 from event where status = 'planned' and during && ${RANGE(1, 2)} and (trainer_id = $3 or room_id = $4)`, [s.start, s.ends, b.trainerId ?? null, b.roomId ?? null])) clash.push(date); else list.push(s);
+    if (await q.one(`select 1 from event where status = 'planned' and during && ${RANGE(1, 2)} and (trainer_id = $3 or room_id = $4)`, [s.start, s.ends, b.trainerId ?? null, b.roomId ?? null]) || b.kind === 'class' && await away(q, b.trainerId, s)) clash.push(date); else list.push(s);
   }
-  if (clash.length && (!b.skip || !list.length)) throw new Reject(409, 'clash', `Coach atau ruang sudah terisi di ${clash.slice(0, 5).map(dateText).join(', ')}${clash.length > 5 ? ` dan ${clash.length - 5} tanggal lain` : ''}.`, { clash, free: list.length });
+  if (clash.length && (!b.skip || !list.length)) throw new Reject(409, 'clash', `Coach sedang cuti, atau coach atau ruangnya sudah terisi, di ${clash.slice(0, 5).map(dateText).join(', ')}${clash.length > 5 ? ` dan ${clash.length - 5} tanggal lain` : ''}.`, { clash, free: list.length });
   const ids = []; for (const s of list) ids.push((await q.one(`insert into event (gym_id, kind, name, branch_id, room_id, trainer_id, during, capacity, series_id, created_by, created_at) values ($3,$4,$5,$6,$7,$8,${RANGE(1, 2)},$9,$10,$11,$12) returning id`, [s.start, s.ends, ctx.gym.id, b.kind, b.name, b.branchId, b.roomId ?? null, b.trainerId ?? null, b.kind === 'class' ? b.capacity : 1, series, ctx.actorId, ctx.now])).id);
   await audit(q, ctx, 'event.create', 'event', ids[0], { kind: b.kind, name: b.name, count: ids.length }); return { ids, skipped: clash, warnings: await warnings(q, ctx, ids) };
 }
@@ -124,7 +129,7 @@ export async function editEvent(q, ctx, i, b) {
   if (ctx.me.role === 'trainer' && (e.kind !== 'pt' || b.trainerId || b.roomId !== undefined || b.capacity || b.name)) throw new Reject(403, 'forbidden', 'Coach hanya bisa memindahkan jam sesi PT miliknya.');
   const old = { date: localDate(e.start, TZ(ctx)), start: clock(ctx, e.start).replace('.', ':'), minutes: Math.round((e.ends - e.start) / 6e4) }, s = await span(q, ctx, { ...old, ...b }), moved = +s.start !== +e.start || +s.ends !== +e.ends; if (moved && s.start <= ctx.now) throw new Reject(422, 'past', 'Pilih waktu yang belum lewat.');
   if (b.trainerId) await trainerOf(q, b.trainerId, [e.branch_id]); if (b.roomId && !await q.one('select 1 from room where id = $1 and branch_id = $2 and active', [b.roomId, e.branch_id])) throw new Reject(404, 'not_found', 'Ruang tidak ditemukan di cabang ini.');
-  const people = await active(q, i), trainer = b.trainerId ?? e.trainer_id, swapped = trainer !== e.trainer_id; if (b.capacity && b.capacity < people.length) throw new Reject(409, 'too_small', `Sudah ada ${people.length} peserta.`);
+  const trainer = b.trainerId ?? e.trainer_id; await holdTrainer(q, trainer); if (e.kind !== 'block') await notAway(q, trainer, s); const people = await active(q, i), swapped = trainer !== e.trainer_id; if (b.capacity && b.capacity < people.length) throw new Reject(409, 'too_small', `Sudah ada ${people.length} peserta.`);
   await q.query(`update event set during = ${RANGE(2, 3)}, trainer_id = $4, room_id = $5, capacity = $6, moved_at = case when $7 then $8::timestamptz else moved_at end where id = $1`, [i, s.start, s.ends, trainer, b.roomId === undefined ? e.room_id : b.roomId, e.kind === 'class' ? b.capacity ?? e.capacity : 1, moved || swapped, ctx.now]);
   const coach = swapped ? (await q.one('select name from account where id = $1', [trainer])).name : null, name = b.name ?? (coach && e.kind === 'pt' ? ptName(coach) : e.name), date = localDate(s.start, TZ(ctx)), newDay = date !== localDate(e.start, TZ(ctx)); let released = 0;
   if (name !== e.name) await q.query('update event set name = $2 where id = $1', [i, name]);
@@ -198,7 +203,7 @@ export async function bookClass(q, ctx, eventId, memberId) { const e = await loc
 async function newPt(q, ctx, b) {
   const t = await trainerOf(q, b.trainerId, [b.branchId]); await q.query('select 1 from account where id = $1 for share', [t.id]); // jam kerjanya tidak berubah selama sesi ini disimpan
   if (ctx.member && !(await slots(q, ctx, t.id, b.date)).some(x => x.branch_id === b.branchId && x.start === b.start)) throw new Reject(409, 'taken', 'Jam ini sudah terisi atau di luar jam kerja coach. Pilih jam lain.');
-  const s = await span(q, ctx, { ...b, minutes: ctx.gym.rules.sessionMinutes }), e = await q.one(`insert into event (gym_id, kind, name, branch_id, trainer_id, during, created_by, created_at) values ($3,'pt',$4,$5,$6,${RANGE(1, 2)},$7,$8) returning *`, [s.start, s.ends, ctx.gym.id, ptName(t.name), b.branchId, t.id, ctx.actorId, ctx.now]); return { ...e, start: s.start, ends: s.ends };
+  const s = await span(q, ctx, { ...b, minutes: ctx.gym.rules.sessionMinutes }); await notAway(q, t.id, s); const e = await q.one(`insert into event (gym_id, kind, name, branch_id, trainer_id, during, created_by, created_at) values ($3,'pt',$4,$5,$6,${RANGE(1, 2)},$7,$8) returning *`, [s.start, s.ends, ctx.gym.id, ptName(t.name), b.branchId, t.id, ctx.actorId, ctx.now]); return { ...e, start: s.start, ends: s.ends };
 }
 export async function bookPt(q, ctx, b, memberId) { const e = await newPt(q, ctx, b), k = await book(q, ctx, e, memberId); return { id: k.id, eventId: e.id, warnings: ctx.member ? [] : await warnings(q, ctx, [e.id]) }; }
 

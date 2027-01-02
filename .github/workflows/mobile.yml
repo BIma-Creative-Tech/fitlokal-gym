@@ -46,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
+        with: { distribution: temurin, java-version: 21 } # lint Android memakai API Java 21
       - *flutter
       # Versi contoh: berjalan tanpa server, hanya untuk mencoba tampilan dan alur.
       - run: flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }} --dart-define=DEMO=true --dart-define=APP_NAME="$APP_NAME"

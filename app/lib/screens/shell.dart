@@ -6,6 +6,7 @@ import '../core/state.dart';
 import '../core/theme.dart';
 import 'checkin.dart';
 import 'home.dart';
+import 'nutrition.dart';
 import 'profile.dart';
 import 'progress.dart';
 import 'training.dart';
@@ -39,7 +40,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['Beranda', 'Latihan', 'Check-in', 'Progres', 'Profil'];
+    const titles = ['Beranda', 'Latihan', 'Check-in', 'Nutrisi', 'Progres'];
     final s = AppState.of(context);
     return Scaffold(
       appBar: AppBar(
@@ -56,14 +57,29 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 ],
               ),
             ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: IconButton(
+              tooltip: 'Profil',
+              onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ProfileScreen())),
+              icon: CircleAvatar(
+                radius: 17,
+                backgroundColor: context.tone.hero,
+                child: Text(
+                  '${s.member['name'] ?? '?'}'.substring(0, 1),
+                  style: context.text.labelLarge?.copyWith(color: Colors.white),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
       body: switch (_tab) {
         0 => const HomeScreen(),
         1 => const TrainingScreen(),
         2 => const CheckinScreen(),
-        3 => const ProgressScreen(),
-        _ => const ProfileScreen(),
+        3 => const NutritionScreen(),
+        _ => const ProgressScreen(),
       },
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
@@ -73,8 +89,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Beranda'),
           NavigationDestination(icon: Icon(Icons.fitness_center), label: 'Latihan'),
           NavigationDestination(icon: Icon(Icons.qr_code_2), label: 'QR'),
+          NavigationDestination(icon: Icon(Icons.restaurant), label: 'Nutrisi'),
           NavigationDestination(icon: Icon(Icons.show_chart), label: 'Progres'),
-          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profil'),
         ],
       ),
     );

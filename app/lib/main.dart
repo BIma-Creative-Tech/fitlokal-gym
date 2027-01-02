@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -44,6 +45,15 @@ Future<void> main() async {
     vault: _demo ? MemoryVault() : SecureVault(),
     library: lib,
     gym: _gym,
+    pickPhoto: (camera) async {
+      final f = await ImagePicker().pickImage(
+        source: camera ? ImageSource.camera : ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 80,
+      );
+      return f?.readAsBytes();
+    },
   );
   state.onRestDone = () => HapticFeedback.vibrate();
   runApp(GymApp(state, demo: _demo));

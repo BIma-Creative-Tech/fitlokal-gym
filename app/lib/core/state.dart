@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
+import '../nutrition/logic.dart';
 import '../training/logic.dart';
 import '../training/models.dart';
 import 'api.dart';
@@ -26,11 +28,21 @@ class MemoryVault implements Vault {
 enum Phase { loading, login, changePassword, ready, otherRole }
 
 class AppState extends ChangeNotifier {
-  AppState({required this.api, required this.disk, required this.vault, required this.library, required this.gym});
+  AppState({
+    required this.api,
+    required this.disk,
+    required this.vault,
+    required this.library,
+    required this.gym,
+    Future<Uint8List?> Function(bool camera)? pickPhoto,
+  }) : pickPhoto = pickPhoto ?? ((_) async => null);
   final Api api;
   final Disk disk;
   final Vault vault;
   final Library library;
+
+  /// Mengambil foto dari kamera atau galeri, sudah diperkecil.
+  final Future<Uint8List?> Function(bool camera) pickPhoto;
 
   /// Kode gym dari build. Kosong berarti member mengisinya saat login.
   final String gym;
@@ -50,6 +62,8 @@ class AppState extends ChangeNotifier {
   final session = ValueNotifier(0);
   int _consentRev = 0;
 
+  /// Membaca tanpa ikut digambar ulang. Aman dipakai di initState dan late final.
+  static AppState read(BuildContext c) => c.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
   static AppState of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
 
   Map<String, dynamic> get member => my['member'] ?? {};
@@ -74,6 +88,77 @@ class AppState extends ChangeNotifier {
   List<Measure> get measures =>
       [for (final d in store?.of('measure') ?? <Doc>[]) Measure.fromJson(d.id, d.data!)]
         ..sort((a, b) => a.on.compareTo(b.on));
+  // ---- makan
+  List<Food> foods = [];
+  String? _foodVersion;
+  static const _foodFile = 'makanan.json';
+  Map<String, List<Entry>>? _entries;
+  Map<String, List<Entry>> get _byDay {
+    if (_entries != null) return _entries!;
+    final m = <String, List<Entry>>{};
+    for (final d in store?.of('food') ?? <Doc>[]) {
+      final e = Entry.fromJson(d.id, d.data!);
+      (m[isoDay(e.on)] ??= []).add(e);
+    }
+    return _entries = m;
+  }
+
+  List<Entry> entriesOn(DateTime d) => _byDay[isoDay(d)] ?? const [];
+  int waterOn(DateTime d) => store?.get('water', waterId(d))?.data?['glasses'] ?? 0;
+  Future<void> setWater(DateTime d, int n) => put('water', waterId(d), {'on': isoDay(d), 'glasses': n});
+  Future<void> saveEntry(Entry e) => put('food', e.id, e.toJson());
+
+  /// Enam makanan yang paling sering dicatat dalam 30 hari terakhir.
+  List<Entry> get recentFoods {
+    final n = <String, int>{}, last = <String, Entry>{};
+    for (final e in _byDay.values.expand((l) => l)) {
+      if (daysBetween(e.on, now()) > 30 || e.source == 'scan') continue;
+      n[e.name] = (n[e.name] ?? 0) + 1;
+      if (last[e.name] == null || e.on.isAfter(last[e.name]!.on)) last[e.name] = e;
+    }
+    final k = n.keys.toList()..sort((a, b) => n[a] != n[b] ? n[b]! - n[a]! : a.compareTo(b));
+    return [for (final x in k.take(6)) last[x]!];
+  }
+
+  /// Satu catatan berat per hari. Ukuran lain di hari yang sama tidak berubah.
+  Future<void> saveWeight(double kg) {
+    final t = isoDay(now()), old = measures.where((m) => isoDay(m.on) == t).firstOrNull;
+    return put('measure', old?.id ?? uuid(), {...?old?.toJson(), 'on': t, 'weight': kg});
+  }
+
+  /// Makanan yang pernah diisi sendiri, supaya bisa dicari lagi.
+  List<Food> get ownFoods => {
+    for (final e in _byDay.values.expand((l) => l))
+      if (e.source == 'sendiri') e.name: Food(name: e.name, serving: '1 porsi', per: e.per, own: true),
+  }.values.toList();
+
+  void _useFoods(Map<String, dynamic> j) {
+    foods = [for (final f in j['foods']) Food.fromJson(f)];
+    _foodVersion = j['version'];
+  }
+
+  /// Daftar terakhir di ponsel. Dibaca sebelum menghubungi server, supaya pencarian jalan tanpa internet.
+  Future<void> _readFoods() async {
+    try {
+      final s = await disk.read(_foodFile);
+      if (s != null) _useFoods(jsonDecode(s));
+    } catch (_) {
+      _foodVersion = null; // file rusak, unduh ulang
+    }
+  }
+
+  /// Hanya mengunduh bila server punya versi baru.
+  Future<void> _loadFoods() async {
+    try {
+      final r = await api.call('GET', '/foods${_foodVersion == null ? '' : '?v=$_foodVersion'}');
+      if (r['foods'] == null) return;
+      _useFoods(r);
+      await disk.write(_foodFile, jsonEncode(r));
+    } on ApiError catch (_) {
+      // Tanpa koneksi, daftar terakhir tetap dipakai.
+    }
+  }
+
   Set<String> get unavailable => {
     for (final x in equipment)
       if (x['branchId'] == member['branch_id']) x['equipment'],
@@ -89,12 +174,14 @@ class AppState extends ChangeNotifier {
   @override
   void notifyListeners() {
     _coach = null;
+    _entries = null;
     super.notifyListeners();
   }
 
   // ---- akun
   Future<void> boot() async {
     api.token = await vault.read();
+    await _readFoods();
     final cached = await disk.read(_accountFile);
     if (api.token == null) {
       await disk.delete(_accountFile); // sisa sesi yang terputus, jangan sampai terbaca oleh member berikutnya
@@ -200,6 +287,7 @@ class AppState extends ChangeNotifier {
     offline = false;
     await _saveAccount();
     if (!consent('health')) await store?.dropHealth();
+    await _loadFoods();
     return n == session.value;
   }
 

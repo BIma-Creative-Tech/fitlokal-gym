@@ -1,6 +1,7 @@
 @Tags(['server'])
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/state.dart';
 import 'package:gym_app/core/store.dart';
 import 'package:gym_app/core/util.dart';
+import 'package:gym_app/nutrition/logic.dart';
 import 'package:gym_app/training/models.dart';
 
 /// Aplikasi dengan backend asli. Jalankan `npm run dev` dulu, lalu isi SERVER=http://127.0.0.1:3900.
@@ -90,6 +92,15 @@ void main() {
     });
     final mid = uuid();
     await a.put('measure', mid, Measure(mid, DateTime(2027, 1, 4), {'weight': 68.5, 'waist': 80}).toJson());
+    expect(a.foods.length, greaterThan(50));
+    final day = DateTime(2027, 1, 4), rice = searchFoods(a.foods, 'nasi').first;
+    await a.saveEntry(
+      Entry(id: uuid(), on: day, meal: 'Siang', name: rice.name, serving: rice.serving, qty: 1.5, per: rice.per),
+    );
+    await a.setWater(day, 4);
+    await a.setPrefs({
+      'nutrition': calcTarget(sex: 'P', age: 30, kg: 68, cm: 165, goal: 'kuat', days: 3).target.toJson(),
+    });
     await a.syncNow();
     expect(a.store!.failed.map((d) => '${d.kind}: ${d.error}'), isEmpty);
     expect(a.store!.pending, 0);
@@ -102,12 +113,21 @@ void main() {
     });
     await a.api.call('POST', '/my/invoices', {'packageId': pkg['id'], 'qty': 3});
 
+    await a.setConsent('scan_ai', true);
+    final photo = base64Encode([0xff, 0xd8, 0xff, 0xe0, ...List.filled(200, 7)]);
+    final r = await a.api.call('POST', '/my/food-scan', {'image': photo});
+    expect(r['items'].map((x) => x['name']), ['Nasi putih', 'Sambal matah']);
+    expect(r['scan'], {'used': 1, 'limit': 10});
+
     final b = phoneOf();
     await b.login('contoh', l['username'], 'password-baru-uji');
     await b.syncNow();
     expect(b.workouts.single.items.first.sets.length, 4);
     expect(b.routines.length, 3);
     expect(b.prefs.plan!.weeks, 6);
+    expect(b.entriesOn(day).single.total.kcal, rice.per.kcal * 1.5);
+    expect(b.waterOn(day), 4);
+    expect(b.prefs.target!.macro.protein, 110);
     expect(b.coach.find('Gerakan saya')!.startKg, 7.5);
     expect(b.measures.single.values['waist'], 80);
     expect(b.invoices.where((i) => i['status'] == 'open').single['amount'], 1050000);
@@ -125,6 +145,8 @@ void main() {
     expect(a.prefs.j['level'], 3, reason: 'pengaturan lain tetap tersimpan');
     expect(a.prefs.j['favorites'], ['Plank', 'Lat pulldown']);
     expect(a.measures, isEmpty);
+    expect(a.entriesOn(day), isEmpty);
+    expect(a.prefs.target, isNull);
     expect(a.prefs.heightCm, isNull);
     expect(a.prefs.goal, 'kuat');
     a.dispose();

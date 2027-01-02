@@ -11,12 +11,32 @@ class DemoApi extends Api {
   }
   final _docs = <String, Map<String, dynamic>>{};
   int _rev = 0;
-  final _consents = <String, dynamic>{'privacy': true, 'health': true, 'trainer': false, 'promo': false};
+  final _consents = <String, dynamic>{
+    'privacy': true,
+    'health': true,
+    'trainer': false,
+    'promo': false,
+    'scan_ai': false,
+  };
   late Map<String, dynamic> _my;
   static const branches = [
     {'id': 'cabang-a', 'name': 'Cabang A'},
     {'id': 'cabang-b', 'name': 'Cabang B'},
   ];
+  static const _foods = [
+    ('Nasi putih', '1 piring kecil', 200, 4, 44, .5),
+    ('Gado-gado', '1 piring', 360, 15, 32, 20),
+    ('Dada ayam panggang', '100 gram', 165, 31, 0, 3.6),
+    ('Telur rebus', '1 butir', 78, 6.3, .6, 5.3),
+    ('Oatmeal', '1 mangkuk', 150, 5, 27, 3),
+    ('Pisang', '1 buah', 95, 1.1, 23, .3),
+    ('Tempe goreng', '2 potong', 170, 10, 8, 11.5),
+    ('Ayam goreng', '1 potong', 260, 24, 6, 16),
+    ('Soto ayam', '1 mangkuk', 240, 19, 15, 12),
+    ('Tumis kangkung', '1 porsi', 85, 3, 6, 6),
+    ('Susu rendah lemak', '1 gelas', 90, 7, 10, 2.5),
+  ];
+  int _scans = 0;
   static const _packages = [
     {
       'id': 'p1',
@@ -115,6 +135,7 @@ class DemoApi extends Api {
       'injury': ['lutut'],
       'favorites': ['Lat pulldown'],
       'rir': false,
+      'nutrition': {'kcal': 1750, 'protein': 110, 'carbs': 205, 'fat': 55, 'manual': false},
     }, '00000000-0000-4000-8000-000000000000');
     Map<String, dynamic> it(String n, double kg, int reps, [int sets = 3, String unit = 'repetisi']) => {
       'exercise': n,
@@ -169,6 +190,31 @@ class DemoApi extends Api {
     ]) {
       doc('measure', {'on': isoDay(d.subtract(Duration(days: x))), 'weight': w, 'waist': p, 'hip': h, 'neck': 33});
     }
+    for (var i = 0; i < 13; i++) {
+      if (i == 5) continue;
+      for (final (meal, n, q) in [
+        ('Sarapan', 4, 1.0),
+        ('Sarapan', 3, 2.0),
+        if (i > 0) ('Siang', 0, 1.0),
+        if (i > 0) ('Siang', 2, i % 3 == 0 ? 1.0 : 1.5),
+        if (i > 0) ('Malam', i.isEven ? 1 : 2, 1.0),
+        if (i % 4 == 1) ('Camilan', 5, 1.0),
+      ]) {
+        final (name, serving, kcal, p, c, f) = _foods[n];
+        doc('food', {
+          'on': isoDay(DateTime(d.year, d.month, d.day - i)),
+          'meal': meal,
+          'name': name,
+          'serving': serving,
+          'qty': q,
+          'kcal': kcal,
+          'protein': p,
+          'carbs': c,
+          'fat': f,
+          'source': 'daftar',
+        });
+      }
+    }
   }
 
   void _put(Map<String, dynamic> c) {
@@ -215,6 +261,7 @@ class DemoApi extends Api {
         return {..._consents};
       case 'PATCH /my/consents':
         _consents.addAll(b.cast());
+        if (b['health'] == false) _docs.removeWhere((_, d) => ['measure', 'food', 'water'].contains(d['kind']));
         return {'ok': true};
       case 'GET /packages':
         return _packages;
@@ -222,6 +269,30 @@ class DemoApi extends Api {
         return [
           {'branchId': 'cabang-a', 'equipment': 'Smith machine', 'status': 'tidak_ada'},
         ];
+      case 'GET /foods':
+        return {
+          'version': 'contoh',
+          'foods': [
+            for (final (name, serving, kcal, p, c, f) in _foods)
+              {'name': name, 'serving': serving, 'kcal': kcal, 'protein': p, 'carbs': c, 'fat': f, 'aliases': []},
+          ],
+        };
+      case 'GET /foods?v=contoh':
+        return {'version': 'contoh'};
+      case 'POST /my/food-scan':
+        // Hasil tetap. Di versi contoh, foto tidak dikirim ke mana pun.
+        return {
+          'isFood': true,
+          'items': [
+            for (final (name, grams, kcal, p, c, f, y) in [
+              ('Nasi putih', 150, 200, 4, 44, .5, .94),
+              ('Ayam goreng', 100, 260, 24, 6, 16, .9),
+              ('Tumis kangkung', 90, 75, 3, 5, 5, .62),
+            ])
+              {'name': name, 'grams': grams, 'kcal': kcal, 'protein': p, 'carbs': c, 'fat': f, 'confidence': y},
+          ],
+          'scan': {'used': ++_scans, 'limit': 10},
+        };
       case 'GET /my/qr':
         return {'token': 'contoh.${now().millisecondsSinceEpoch ~/ 30000}.demo', 'expiresIn': 30 - now().second % 30};
       case 'POST /my/sync':

@@ -9,7 +9,7 @@ import 'api.dart';
 import 'util.dart';
 
 /// Field pengaturan yang termasuk data kesehatan.
-const healthPrefs = ['heightCm', 'injury'];
+const healthPrefs = ['heightCm', 'injury', 'nutrition'], healthKinds = ['measure', 'food', 'water'];
 
 class Doc {
   Doc(this.kind, this.id, this.data, this.updatedAt, {this.dirty = false, this.error, this.patch});
@@ -174,7 +174,7 @@ class Store extends ChangeNotifier {
   /// Menghapus data kesehatan dari ponsel. Server menghapus miliknya sendiri saat izin dicabut.
   Future<void> dropHealth() async {
     final n = _docs.length;
-    _docs.removeWhere((_, d) => d.kind == 'measure');
+    _docs.removeWhere((_, d) => healthKinds.contains(d.kind));
     var changed = n != _docs.length;
     for (final d in _docs.values.where((d) => d.kind == 'prefs')) {
       for (final k in healthPrefs) {

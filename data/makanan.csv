@@ -1,0 +1,67 @@
+name,category,serving,serving_g,kcal,protein,carbs,fat,fiber,aliases
+Nasi putih,Pokok,1 piring kecil,150,200,4,44,0.5,0.6,nasi
+Nasi merah,Pokok,1 piring kecil,150,170,4,35,1.5,2.5,
+Nasi goreng,Pokok,1 piring,250,430,12,58,16,2,nasgor
+Nasi uduk,Pokok,1 piring kecil,180,320,6,46,12,1.5,
+Mi goreng,Pokok,1 piring,250,420,11,58,16,3,mie goreng|bakmi goreng
+Mi instan rebus,Pokok,1 bungkus,300,380,8,54,14,2,mie instan|indomie rebus
+Bihun goreng,Pokok,1 piring,200,310,6,50,9,2,
+Roti tawar,Pokok,2 lembar,60,160,5,30,2,1.5,roti
+Roti gandum,Pokok,2 lembar,60,150,7,26,2.5,4,
+Kentang rebus,Pokok,1 buah sedang,150,130,3,30,0.2,2.7,
+Ubi rebus,Pokok,1 potong,150,130,2,31,0.2,4,ubi jalar rebus
+Singkong rebus,Pokok,1 potong,120,190,1.5,46,0.3,2,
+Jagung rebus,Pokok,1 tongkol,120,115,4,25,1.7,3,
+Oatmeal,Pokok,1 mangkuk,200,150,5,27,3,4,bubur oat
+Bubur ayam,Pokok,1 mangkuk,300,320,14,45,9,1.5,
+Ketupat,Pokok,1 buah,120,150,3,33,0.3,1,lontong
+Ayam goreng,Lauk,1 potong,100,260,24,6,16,0.3,ayam goreng paha|ayam goreng dada
+Ayam bakar,Lauk,1 potong,100,200,26,4,9,0.3,
+Dada ayam panggang,Lauk,100 gram,100,165,31,0,3.6,0,dada ayam
+Ayam geprek,Lauk,1 potong,150,390,27,18,23,1.5,
+Opor ayam,Lauk,1 potong dan kuah,180,300,22,6,21,1,
+Sate ayam,Lauk,5 tusuk dan bumbu,130,290,23,12,17,1.5,
+Rendang sapi,Lauk,1 potong,70,200,16,4,13,1,rendang
+Daging sapi tumis,Lauk,1 porsi,100,230,24,4,13,0.5,
+Bakso sapi,Lauk,5 butir,100,200,13,10,12,0.5,
+Ikan goreng,Lauk,1 potong,100,210,22,5,11,0.2,
+Ikan bakar,Lauk,1 potong,100,150,25,2,4.5,0,
+Tuna kalengan,Lauk,1 kaleng kecil,100,115,25,0,1,0,tuna
+Udang goreng,Lauk,5 ekor,80,160,16,7,7,0.3,
+Telur rebus,Lauk,1 butir,55,78,6.3,0.6,5.3,0,
+Telur ceplok,Lauk,1 butir,50,95,6.3,0.5,7.3,0,telur mata sapi|telur goreng
+Telur dadar,Lauk,1 porsi,80,160,10,1.5,12.5,0.2,
+Tahu goreng,Lauk,2 potong,80,155,9,4,12,1,
+Tempe goreng,Lauk,2 potong,60,170,10,8,11.5,3,
+Tempe orek,Lauk,1 porsi,60,160,9,13,8.5,3,orek tempe
+Perkedel kentang,Lauk,1 buah,50,110,3,12,6,1,perkedel
+Tumis kangkung,Sayur,1 porsi,100,85,3,6,6,2.5,cah kangkung
+Sayur asem,Sayur,1 mangkuk,200,90,3,16,2,4,
+Sayur sop,Sayur,1 mangkuk,200,80,3,13,2,3,sop sayur
+Sayur bayam,Sayur,1 mangkuk,200,55,3,9,0.8,3,bayam bening
+Capcay,Sayur,1 porsi,150,130,7,12,6,3,cap cay
+Gado-gado,Sayur,1 piring,250,360,15,32,20,7,
+Pecel,Sayur,1 piring,200,270,12,24,15,7,
+Lalapan,Sayur,1 porsi,80,20,1,4,0.2,1.8,
+Salad sayur,Sayur,1 mangkuk,150,110,2.5,10,7,3,
+Soto ayam,Berkuah,1 mangkuk,300,240,19,15,12,1.5,
+Rawon,Berkuah,1 mangkuk,300,290,23,9,18,1.5,
+Mi ayam,Berkuah,1 mangkuk,300,430,19,58,14,2.5,mie ayam
+Bakso kuah,Berkuah,1 mangkuk,350,350,18,36,15,2,
+Pisang,Buah,1 buah,100,95,1.1,23,0.3,2.6,
+Apel,Buah,1 buah,150,80,0.4,21,0.3,3.5,
+Pepaya,Buah,1 potong,150,65,0.7,16,0.4,2.5,
+Semangka,Buah,1 potong,200,60,1.2,15,0.3,0.8,
+Jeruk,Buah,1 buah,120,57,1.1,14,0.2,2.8,
+Mangga,Buah,1 buah,200,120,1.6,30,0.8,3.2,
+Alpukat,Buah,setengah buah,100,160,2,9,15,6.5,
+Susu sapi,Minuman,1 gelas,200,125,6.5,10,6.5,0,susu
+Susu rendah lemak,Minuman,1 gelas,200,90,7,10,2.5,0,
+Protein shake,Minuman,1 takaran,30,120,24,3,1.5,0.3,whey|whey protein
+Yogurt tawar,Minuman,1 cup,125,80,4.5,6,4,0,
+Teh manis,Minuman,1 gelas,250,80,0,20,0,0,es teh manis
+Kopi susu,Minuman,1 gelas,250,150,4,22,5,0,es kopi susu
+Gorengan,Camilan,1 buah,50,140,2.5,15,8,1,bakwan|pisang goreng
+Kacang tanah,Camilan,1 genggam,30,175,7.5,5.5,14.5,2.5,
+Siomay,Camilan,5 buah dan bumbu,200,340,18,35,14,3,
+Martabak telur,Camilan,2 potong,120,300,12,20,19,1,

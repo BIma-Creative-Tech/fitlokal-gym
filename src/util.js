@@ -5,6 +5,8 @@ const kdf = promisify(scrypt), OPT = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 *
 export class Reject extends Error { constructor(status, code, message, extra) { super(message); Object.assign(this, { status, code, extra }); } }
 export const hashPassword = async pw => { const salt = randomBytes(16); return `s1$${salt.toString('base64')}$${(await kdf(pw, salt, 32, OPT)).toString('base64')}`; };
 export const checkPassword = async (pw, stored) => { const [, s, h] = stored.split('$'), a = Buffer.from(h, 'base64'); return timingSafeEqual(a, await kdf(pw, Buffer.from(s, 'base64'), 32, OPT)); };
+/** NUL dan emoji yang terpotong ditolak PostgreSQL, jadi disaring saat validasi. */
+export const storable = s => s.isWellFormed() && !s.includes('\0');
 export const sha = x => createHash('sha256').update(x).digest('base64url');
 const ABC = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const tempPassword = () => Array.from({ length: 12 }, () => ABC[randomInt(ABC.length)]).join('');

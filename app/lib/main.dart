@@ -11,6 +11,7 @@ import 'core/api.dart';
 import 'core/demo.dart';
 import 'core/health.dart';
 import 'core/photos.dart';
+import 'core/push.dart';
 import 'core/state.dart';
 import 'core/store.dart';
 import 'core/theme.dart';
@@ -94,6 +95,7 @@ Future<void> main() async {
     scanner: QrCamera.new,
     hideScreen: (hide) => const MethodChannel('gym/layar').invokeMethod('rahasia', hide),
     health: _demo ? FakeHealthLink() : AndroidHealthLink(),
+    push: _demo ? NoPushLink() : FirebasePushLink(),
   );
   state.onRestDone = () => HapticFeedback.vibrate();
   if (Platform.isAndroid) {

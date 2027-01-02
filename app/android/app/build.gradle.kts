@@ -4,6 +4,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Push notification hanya aktif bila google-services.json ada. File itu berasal dari secret CI dan tidak pernah masuk repo.
+if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+
 android {
     namespace = "tech.bimacreative.gym_app"
     compileSdk = maxOf(flutter.compileSdkVersion, 37) // syarat plugin notifikasi

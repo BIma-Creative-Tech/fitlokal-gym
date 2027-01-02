@@ -13,9 +13,13 @@ import 'core/api.dart';
 /// Notifikasi lokal Android. Jadwalnya disimpan plugin dan dipasang lagi setelah ponsel dinyalakan ulang.
 class AndroidAlerts extends Alerts {
   final _p = FlutterLocalNotificationsPlugin();
-  late final _ready = _p.initialize(
-    settings: const InitializationSettings(android: AndroidInitializationSettings('ic_notif')),
-  );
+  late final _ready = () async {
+    await _p.initialize(settings: const InitializationSettings(android: AndroidInitializationSettings('ic_notif')));
+    // Saluran untuk push dari server (tagihan, pembayaran, jadwal). Namanya tampil di pengaturan notifikasi ponsel.
+    await _a?.createNotificationChannel(
+      const AndroidNotificationChannel('pemberitahuan', 'Pemberitahuan dari gym', importance: Importance.high),
+    );
+  }();
   AndroidFlutterLocalNotificationsPlugin? get _a =>
       _p.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   static const _countdown = 1, _restOver = 2, _first = 100;
@@ -32,7 +36,13 @@ class AndroidAlerts extends Alerts {
   });
 
   @override
-  Future<bool> allowed() async => await _a?.areNotificationsEnabled() ?? false;
+  Future<bool> allowed() async {
+    await _ready.catchError(
+      (_) {},
+    ); // saluran push dibuat di sini, karena allowed() selalu dipanggil saat aplikasi dibuka
+    return await _a?.areNotificationsEnabled() ?? false;
+  }
+
   @override
   Future<bool> ask() async {
     await _ready;

@@ -23,6 +23,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _tab = 0;
+  StreamSubscription<void>? _opened;
   void go(int i) => setState(() => _tab = i);
   @override
   void initState() {
@@ -31,6 +32,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final s = AppState.read(context);
     unawaited(s.checkAlerts());
     unawaited(_privacy(s));
+    // Push yang diketuk membuka kotak pemberitahuan dengan isi terbaru.
+    _opened = s.push.opened.listen((_) {
+      if (!mounted) return;
+      unawaited(s.refreshMy());
+      openNotices(context);
+    });
     if (s.photoLost) {
       s.photoLost = false;
       s.lostPhoto = null;
@@ -48,6 +55,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    unawaited(_opened?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

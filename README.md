@@ -52,6 +52,12 @@ Menyalakan `wa/`: isi `WA_NUMBER`, `WA_KEY` (`openssl rand -base64 32`), dan `WA
 - Ganti kunci: isi `PHOTO_KEY=baru,lama`, restart semua server aplikasi, lalu jalankan `node scripts/rotate-photo-key.js`. Buang kunci lama hanya setelah script itu melaporkan 0 gagal. Backup database lama tetap memerlukan kunci lama.
 - Member membuat PIN foto. Bila staf membuat ulang password member, fotonya terkunci sampai PIN dimasukkan, paling banyak 5 percobaan sehari. Mencabut izin tidak membuka kunci itu. PIN yang lupa dipulihkan dengan kode WhatsApp ke nomor yang tercatat saat PIN dibuat, bukan ke nomor yang diganti staf setelahnya. Nomor itu hanya tercatat bila sudah dibuktikan dengan kode. Nomor baru dipakai untuk pemulihan setelah member masuk dengan kode ke nomor itu lalu memasukkan PIN.
 
+## Push notification
+- Aktif bila `FCM_CREDENTIALS_FILE` menunjuk file service account Firebase (JSON). Pakai service account khusus dengan role **Firebase Cloud Messaging API Admin** saja, dan simpan file-nya sebagai secret.
+- Setiap pemberitahuan baru untuk member masuk antrean `push_out` dan dikirim tiap 10 detik ke ponsel yang terdaftar. Teksnya umum per jenis (misalnya "Tagihan baru"), tanpa nominal atau data kesehatan, karena tampil di layar kunci. Isi lengkapnya tetap di kotak pemberitahuan aplikasi.
+- Token ponsel dicatat per sesi login dan ikut terhapus saat member keluar, password dibuat ulang, atau akun dinonaktifkan. Token yang ditolak FCM dihapus. Gangguan sementara dicoba lagi sampai 4 kali, dan kiriman yang lebih tua dari sehari tidak dikirim lagi.
+- Aplikasi Android butuh `app/android/app/google-services.json` dari proyek Firebase yang sama. File ini tidak masuk repo. Tanpa file itu, APK tetap bisa dibuat, tetapi tanpa push.
+
 ## Aplikasi Android
 Ada di folder `app/` (Flutter). Cara menjalankan, test, dan build ada di `app/README.md`.
 

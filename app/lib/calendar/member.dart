@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/api.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/util.dart';
@@ -228,7 +229,7 @@ class _Detail extends StatelessWidget {
           Muted(
             'Bila ada yang batal, tempatnya otomatis dipesankan sesuai urutan'
             '${rules['classQuota'] == true ? ' dan 1 kuota kelas terpakai' : ''}. '
-            'Mulai ${rules['cancelHours']} jam sebelum kelas, Anda hanya diberi tahu dan memesan sendiri.',
+            'Mulai ${rules['cancelHours'] + 2} jam sebelum kelas, Anda hanya diberi tahu dan memesan sendiri.',
           ),
         ],
         if (tooFar) Muted('Pemesanan dibuka ${rules['aheadDays']} hari sebelum jadwal.'),
@@ -238,12 +239,7 @@ class _Detail extends StatelessWidget {
                 ? 'Memakai 1 kuota kelas. Sisa Anda ${s.my['quota']?['class'] ?? 0}.'
                 : 'Kelas gratis untuk membership aktif.',
           ),
-        if (full && e['place'] != null)
-          BusyButton('Keluar dari daftar tunggu', () async {
-            await s.ask('DELETE', '/my/waitlist/${e['id']}');
-            if (context.mounted) close('Anda keluar dari daftar tunggu');
-          }, outlined: true)
-        else if (full)
+        if (full && e['place'] == null)
           BusyButton(
             'Masuk daftar tunggu',
             tooFar
@@ -253,7 +249,7 @@ class _Detail extends StatelessWidget {
                     if (context.mounted) close('Anda masuk daftar tunggu');
                   },
           )
-        else
+        else if (!full)
           BusyButton(
             'Pesan tempat',
             tooFar
@@ -263,6 +259,17 @@ class _Detail extends StatelessWidget {
                     if (context.mounted) close('${e['name']} dipesan');
                   },
           ),
+        if (e['place'] != null)
+          BusyButton('Keluar dari daftar tunggu', () async {
+            try {
+              await s.ask('DELETE', '/my/waitlist/${e['id']}');
+              if (context.mounted) close('Anda keluar dari daftar tunggu');
+            } on ApiError catch (x) {
+              // Sudah dipesankan sementara layar ini terbuka. Kalender dimuat ulang supaya pesanannya terlihat.
+              if (x.code != 'booked') rethrow;
+              if (context.mounted) close(x.message);
+            }
+          }, outlined: true),
       ],
       if (b != null && b['status'] == 'booked' && future) ...[
         if (b['free'] != true && quota != null)

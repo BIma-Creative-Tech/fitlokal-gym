@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import { setup } from './helpers.js'; import { fillSeats, waitingClasses } from '../src/calendar.js'; import { withRules } from '../src/app.js';
+import test from 'node:test'; import assert from 'node:assert/strict'; import { setup } from './helpers.js'; import { eachGym, fillWaiting } from '../src/jobs.js';
 const eq = assert.equal; let n = 0;
 /** Senin 4 Jan 2027 pukul 10.00 WIB. Coach Arga bertugas di Cabang A, Senin sampai Jumat 08.00 sampai 12.00. */
 async function dunia(t) {
@@ -14,8 +14,8 @@ async function dunia(t) {
   const kuota = async id => (await w.call(await w.login('dewi.admin'), 'GET', '/members/' + id)).b.quota, pesan = (m, eventId) => w.call(m.tok, 'POST', '/my/bookings', { eventId }), pt = (m, date, start, x = {}) => w.call(m.tok, 'POST', '/my/pt', { trainerId: acc['coach.arga'], branchId: br[0], date, start, ...x });
   const batal = (m, id) => w.call(m.tok, 'POST', `/my/bookings/${id}/cancel`), kal = (tok, url = '/calendar') => w.call(tok, 'GET', url + '?from=2027-01-04&to=2027-02-10').then(r => r.b), kabar = async m => (await w.call(m.tok, 'GET', '/my')).b.notices.filter(x => x.kind === 'schedule');
   const tunggu = (m, id) => w.call(m.tok, 'POST', '/my/waitlist', { eventId: id }), keluar = (m, id) => w.call(m.tok, 'DELETE', '/my/waitlist/' + id), lihat = async (m, id) => (await kal(m.tok, '/my/calendar')).events.find(e => e.id === id);
-  const berkala = async () => { const now = new Date(w.clock.t), g = (await w.exec('select gym_id from account where id = $1', [acc['coach.arga']])).rows[0].gym_id; let n = 0; for (const e of await w.db.gym(g, q => waitingClasses(q, now))) n += await w.db.gym(g, async q => fillSeats(q, { gym: withRules(await q.one('select * from gym where id = $1', [g])), actorId: null, now, today: now.toISOString().slice(0, 10) }, e)); return n; };
-  return { tunggu, keluar, lihat, berkala, ...w, s, p, br, masukLagi, arga: acc['coach.arga'], hours, beli, member, kelas, kuota, pesan, pt, batal, kal, kabar };
+  const gym = (await w.exec('select gym_id from account where id = $1', [acc['coach.arga']])).rows[0].gym_id, berkala = () => fillWaiting(w.db, gym, new Date(w.clock.t));
+  return { gym, tunggu, keluar, lihat, berkala, ...w, s, p, br, masukLagi, arga: acc['coach.arga'], hours, beli, member, kelas, kuota, pesan, pt, batal, kal, kabar };
 }
 
 test('yang menunggu paling lama otomatis dapat tempat saat ada yang batal', async t => {
@@ -49,4 +49,28 @@ test('tukar hari mengisi tempat yang ditinggalkan, jadwal bentrok tidak bisa men
   const w = await dunia(t), [a, b] = [await w.member('bulanan'), await w.member('bulanan')], e = (await w.kelas({ capacity: 1 })).b.ids[0], lain = (await w.kelas({ date: '2027-01-07' })).b.ids[0], k = (await w.pesan(a, e)).b.id; await w.tunggu(b, e); eq((await w.call(a.tok, 'POST', `/my/bookings/${k}/move`, { eventId: lain })).s, 200); eq((await w.lihat(b, e)).booking.status, 'booked');
   const nia = w.a.accounts['coach.nia'] ?? null, sama = (await w.kelas({ trainerId: nia ?? undefined, ...(nia ? {} : { name: 'Pilates', start: '18:30', trainerId: undefined }), capacity: 1 })); if (sama.s === 200) { const d = await w.member('bulanan'); await w.pesan(d, sama.b.ids[0]); eq((await w.tunggu(b, sama.b.ids[0])).b.error, 'clash'); }
   const penuh = await w.member('tahunan'); for (let i = 0; i < 6; i++) { const x = (await w.kelas({ date: `2027-01-${String(11 + i).padStart(2, '0')}`, capacity: 1 })).b.ids[0]; eq((await w.pesan(penuh, x)).s, 200); const r = await w.tunggu(b, x); i < 5 ? eq(r.s, 200, r.b.message) : eq(r.b.error, 'too_many'); }
+});
+
+test('keluar setelah dipesankan diberi tahu, bukan dianggap berhasil', async t => {
+  const w = await dunia(t), [a, b] = [await w.member('bulanan'), await w.member('bulanan')], e = (await w.kelas({ capacity: 1 })).b.ids[0], k = (await w.pesan(a, e)).b.id; await w.tunggu(b, e); await w.batal(a, k); eq((await w.keluar(b, e)).b.error, 'booked'); eq((await w.lihat(b, e)).booking.status, 'booked'); eq((await w.keluar(a, e)).s, 200);
+});
+
+test('tempat dari freeze milik yang menunggu, bukan pemesan berikutnya', async t => {
+  const w = await dunia(t), [a, b, c] = [await w.member('bulanan'), await w.member('bulanan'), await w.member('bulanan')], e = (await w.kelas({ capacity: 1 })).b.ids[0]; await w.pesan(a, e); await w.tunggu(b, e); await w.call(w.s.adm, 'POST', `/members/${a.id}/freezes`, { start: '2027-01-05', days: 7, reason: 'Sakit' }); eq((await w.lihat(c, e)).taken, 0);
+  eq((await w.pesan(c, e)).b.error, 'full'); eq(await w.berkala(), 1); eq((await w.lihat(b, e)).booking.status, 'booked'); eq((await w.kuota(c.id)).class, 4);
+  const x = (await w.kelas({ date: '2027-01-08', capacity: 1 })).b.ids[0], d = await w.member('bulanan'); await w.pesan(d, x); await w.tunggu(b, x); await w.call(w.s.adm, 'POST', `/members/${d.id}/freezes`, { start: '2027-01-07', days: 7, reason: 'Sakit' }); eq((await w.pesan(b, x)).s, 200); eq((await w.kuota(b.id)).class, 2);
+});
+
+test('mendekati batas pembatalan hanya diumumkan, dan diumumkan lagi bila kosong lagi', async t => {
+  const w = await dunia(t), [a, b, c] = [await w.member('bulanan'), await w.member('bulanan'), await w.member('bulanan')], e = (await w.kelas({ capacity: 1 })).b.ids[0], k = (await w.pesan(a, e)).b.id; await w.tunggu(b, e); w.to('2027-01-05T22:00:00Z'); await w.masukLagi(a, b, c); // 13 jam sebelum kelas, batasnya 12 jam
+  eq((await w.batal(a, k)).b.returned, true); eq((await w.lihat(b, e)).booking, null); const n = async () => (await w.kabar(b)).filter(x => x.title === 'Ada tempat kosong di Yoga').length; eq(await n(), 1); await w.berkala(); eq(await n(), 1); const l = (await w.pesan(c, e)).b.id; eq((await w.batal(c, l)).s, 200); eq(await n(), 2);
+});
+
+test('peserta yang dikeluarkan admin digantikan yang menunggu', async t => {
+  const w = await dunia(t), [a, b] = [await w.member('bulanan'), await w.member('bulanan')], e = (await w.kelas({ capacity: 1 })).b.ids[0], k = (await w.pesan(a, e)).b.id; await w.tunggu(b, e); eq((await w.call(w.s.adm, 'POST', `/bookings/${k}/cancel`, { giveBack: true })).s, 200); eq((await w.lihat(b, e)).booking.status, 'booked');
+});
+
+test('satu kelas atau satu gym yang gagal tidak menahan yang lain', async () => {
+  const log = [], salah = [], db = { gyms: async () => [{ id: 'g1' }, { id: 'g2' }], gym: async (id, fn) => { const q = { query: async () => {}, rows: async () => [{ event_id: 'e1' }, { event_id: 'e2' }], one: async () => { log.push(id); throw new Error('putus'); } }; return fn(q); } };
+  await eachGym(db, [async g => { if (g.id === 'g1') throw new Error('gagal'); log.push('lain ' + g.id); }, g => fillWaiting(db, g.id, new Date(), x => salah.push(x.message))], x => salah.push(x.message)); assert.deepEqual(log, ['g1', 'g1', 'lain g2', 'g2', 'g2']); eq(salah.length, 5);
 });

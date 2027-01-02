@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'api.dart';
+import 'demo_staff.dart';
 import 'util.dart';
 
 /// Server tiruan di dalam aplikasi, untuk mencoba tampilan tanpa server. Dipakai bila build memakai DEMO=true.
@@ -11,6 +12,16 @@ class DemoApi extends Api {
   }
   final _docs = <String, Map<String, dynamic>>{};
   int _rev = 0;
+  late final _staff = DemoStaff(
+    [
+      for (final p in _packages) {...p},
+    ],
+    (kind) => [
+      for (final d in _docs.values)
+        if (d['kind'] == kind && d['deleted'] != true) {'id': d['id'], 'data': d['data']},
+    ],
+  );
+  bool _asStaff = false;
   final _photos = <String, Map<String, dynamic>>{};
   bool _pin = false;
   final _consents = <String, dynamic>{
@@ -329,9 +340,17 @@ class DemoApi extends Api {
 
   Object? _answer(String method, String path, Object? body) {
     final b = body as Map? ?? const {};
+    if ('$method $path' == 'POST /login') {
+      final role = DemoStaff.roles[b['username']];
+      _asStaff = role != null;
+      _staff.role = role ?? '';
+      return {'token': 'demo', 'role': role ?? 'member'};
+    }
+    if (path.startsWith('/login/code')) _asStaff = false;
+    if (_asStaff && !['/password', '/logout'].contains(path)) {
+      return path == '/me' ? _staff.me() : _staff.answer(method, path, b);
+    }
     switch ('$method $path') {
-      case 'POST /login':
-        return {'token': 'demo', 'role': 'member'};
       case 'POST /login/code':
         return {'minutes': 10};
       case 'POST /login/code/confirm':

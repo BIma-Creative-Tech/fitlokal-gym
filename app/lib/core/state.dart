@@ -27,7 +27,19 @@ class MemoryVault implements Vault {
   Future<void> write(String? token) async => value = token;
 }
 
-enum Phase { loading, login, changePassword, ready, otherRole }
+enum Phase { loading, login, changePassword, ready, staff }
+
+/// Catatan latihan member yang sedang dibuka coach. Hanya di memori, tidak pernah disimpan di ponsel coach.
+class Viewed {
+  Viewed(this.id, this.name, this.prefs, this.workouts, this.exercises, this.unavailable);
+  final String id, name;
+  final Prefs prefs;
+  final List<Workout> workouts;
+  final List<Exercise> exercises;
+  final Set<String> unavailable;
+  late final coach = Coach(exercises: exercises, workouts: workouts, prefs: prefs, unavailable: unavailable);
+  Viewed plus(Workout w) => Viewed(id, name, prefs, [w, ...workouts], exercises, unavailable);
+}
 
 class AppState extends ChangeNotifier {
   AppState({
@@ -41,11 +53,14 @@ class AppState extends ChangeNotifier {
     Alerts? alerts,
     PhotoBox? photos,
     void Function(bool hide)? hideScreen,
+    Future<bool> Function(String url)? openLink,
+    this.scanner,
   }) : pickPhoto = pickPhoto ?? ((_) async => null),
        shareText = shareText ?? ((_) async {}),
        alerts = alerts ?? Alerts(),
        photos = photos ?? MemoryPhotoBox(),
-       hideScreen = hideScreen ?? ((_) {});
+       hideScreen = hideScreen ?? ((_) {}),
+       openLink = openLink ?? ((_) async => false);
   final Api api;
   final Disk disk;
   final Vault vault;
@@ -56,6 +71,12 @@ class AppState extends ChangeNotifier {
 
   /// Membuka pilihan aplikasi untuk mengirim teks.
   final Future<void> Function(String text) shareText;
+
+  /// Membuka alamat di aplikasi lain. False bila tidak ada aplikasi yang bisa membukanya.
+  final Future<bool> Function(String url) openLink;
+
+  /// Kamera pembaca QR. Null di test.
+  final Widget Function(ValueChanged<String> onCode)? scanner;
 
   final Alerts alerts;
   final PhotoBox photos;
@@ -101,7 +122,7 @@ class AppState extends ChangeNotifier {
   bool consent(String k) => consents[k] == true;
 
   // ---- latihan
-  Prefs get prefs => Prefs(store?.get('prefs', Prefs.id)?.data ?? {});
+  Prefs get prefs => viewing?.prefs ?? Prefs(store?.get('prefs', Prefs.id)?.data ?? {});
   List<Routine> get routines =>
       [for (final d in store?.of('routine') ?? <Doc>[]) Routine.fromJson(d.id, d.data!)]
         ..sort((a, b) => a.name.compareTo(b.name));
@@ -187,12 +208,17 @@ class AppState extends ChangeNotifier {
       if (x['branchId'] == member['branch_id']) x['equipment'],
   };
   Coach? _coach;
-  Coach get coach => _coach ??= Coach(
-    exercises: [...library.exercises, for (final d in store?.of('exercise') ?? <Doc>[]) Exercise.custom(d.id, d.data!)],
-    workouts: workouts,
-    prefs: prefs,
-    unavailable: unavailable,
-  );
+  Coach get coach =>
+      viewing?.coach ??
+      (_coach ??= Coach(
+        exercises: [
+          ...library.exercises,
+          for (final d in store?.of('exercise') ?? <Doc>[]) Exercise.custom(d.id, d.data!),
+        ],
+        workouts: workouts,
+        prefs: prefs,
+        unavailable: unavailable,
+      ));
 
   @override
   void notifyListeners() {
@@ -372,7 +398,11 @@ class AppState extends ChangeNotifier {
       if (n != session.value) return;
       me = who;
       if (me['mustChange'] == true) return _to(Phase.changePassword);
-      if (me['role'] != 'member') return _to(Phase.otherRole);
+      if (me['role'] != 'member') {
+        await _loadSession();
+        if (n != session.value) return;
+        return _to(Phase.staff);
+      }
       if (!await _fetch()) return;
       await _openStore();
       // Catatan lama diambil dulu, supaya daftar favorit dan rencana tidak diubah dari keadaan kosong.
@@ -487,7 +517,9 @@ class AppState extends ChangeNotifier {
   Future<void> _problem(ApiError e) async {
     if (e.status == 401) {
       // Sesi habis. Catatan di ponsel tetap disimpan dan terkirim setelah login lagi.
-      notice = 'Sesi Anda sudah habis. Login lagi, catatan latihan di ponsel ini tetap aman.';
+      notice = phase == Phase.staff
+          ? 'Sesi Anda sudah habis. Login lagi.'
+          : 'Sesi Anda sudah habis. Login lagi, catatan latihan di ponsel ini tetap aman.';
       await _dropSession();
       return _to(Phase.login);
     }
@@ -508,6 +540,8 @@ class AppState extends ChangeNotifier {
     photoStore?.close();
     photoStore = null;
     active = null;
+    viewing = null;
+    trainee = null;
     _stopRest();
     me = {};
     my = {};
@@ -527,6 +561,8 @@ class AppState extends ChangeNotifier {
     if (n != session.value) return;
     await _dropSession();
     await s?.wipe();
+    await _writing;
+    await disk.delete(_sessionFile);
     notice = null;
     try {
       await p?.wipe();
@@ -595,6 +631,88 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  // ---- staf
+  Viewed? viewing;
+
+  /// Member yang sedang dilatih coach: id dan nama. Terpisah dari `viewing`, supaya sesi tidak pernah tersimpan ke member lain.
+  (String, String)? trainee;
+  static const _sessionFile = 'sesi.json';
+
+  /// Permintaan dari layar staf. Sesi yang habis langsung kembali ke login.
+  Future<dynamic> ask(String method, String path, [Object? body]) async {
+    final n = session.value;
+    try {
+      return await api.call(method, path, body);
+    } on ApiError catch (e) {
+      if (e.status == 401 && n == session.value) await _problem(e);
+      rethrow;
+    }
+  }
+
+  void setRules(Map<String, dynamic> rules) {
+    me = {
+      ...me,
+      'gym': {...me['gym'], 'rules': rules},
+    };
+    notifyListeners();
+  }
+
+  List<dynamic> get branches => me['branches'] ?? [];
+
+  /// Membuka data latihan member untuk layar gerakan, rutinitas, dan pencatatan.
+  Viewed view(Map<String, dynamic> d) => viewing = Viewed(
+    d['member']['id'],
+    d['member']['name'],
+    Prefs({...?d['prefs']}),
+    [for (final x in d['workouts'] ?? []) Workout.fromJson(x['id'], x['data'])]
+      ..sort((a, b) => b.start.compareTo(a.start)),
+    [...library.exercises, for (final x in d['exercises'] ?? []) Exercise.custom(x['id'], x['data'])],
+    {
+      for (final x in d['equipment'] ?? [])
+        if (x['branchId'] == d['member']['branch_id']) x['equipment'],
+    },
+  );
+
+  /// Data member untuk coach, lengkap dengan alat yang tidak tersedia di cabangnya.
+  Future<Map<String, dynamic>> trainingOf(String id) async {
+    final r = await Future.wait([ask('GET', '/coach/members/$id'), ask('GET', '/equipment')]);
+    return {...r[0], 'equipment': r[1]};
+  }
+
+  void startSession(Workout w) {
+    trainee = (viewing!.id, viewing!.name);
+    startWorkout(w);
+  }
+
+  Future<void>? _writing;
+
+  /// Ditulis berurutan, supaya ketikan terakhir yang tersimpan.
+  Future<void> _saveSession() {
+    final t = trainee, w = active;
+    final text = t == null || w == null
+        ? null
+        : jsonEncode({
+            'by': me['id'],
+            'member': [t.$1, t.$2],
+            'workout': w.toJson(active: true),
+          });
+    return _writing = (_writing ?? Future.value())
+        .then((_) => text == null ? disk.delete(_sessionFile) : disk.write(_sessionFile, text))
+        .catchError((_) {});
+  }
+
+  /// Sesi yang belum selesai saat aplikasi tertutup. Hanya untuk coach yang memulainya.
+  Future<void> _loadSession() async {
+    try {
+      final j = jsonDecode(await disk.read(_sessionFile) ?? 'null');
+      if (j == null || j['by'] != me['id']) return await disk.delete(_sessionFile);
+      active = Workout.fromJson(j['workout']['id'], j['workout']);
+      trainee = (j['member'][0], j['member'][1]);
+    } catch (_) {
+      await disk.delete(_sessionFile);
+    }
+  }
+
   // ---- latihan berjalan
   void startWorkout(Workout w) {
     active = w;
@@ -602,12 +720,17 @@ class AppState extends ChangeNotifier {
   }
 
   void saveActive() {
-    unawaited(store?.saveActive(active?.toJson(active: true)));
+    if (phase == Phase.staff) {
+      unawaited(_saveSession());
+    } else {
+      unawaited(store?.saveActive(active?.toJson(active: true)));
+    }
     notifyListeners();
   }
 
   void discardWorkout() {
     active = null;
+    trainee = null;
     _stopRest();
     saveActive();
   }
@@ -637,7 +760,15 @@ class AppState extends ChangeNotifier {
       light: w.light,
       items: items,
     );
-    await put('workout', done.id, done.toJson());
+    if (trainee case (final id, _)?) {
+      final n = session.value;
+      await ask('PUT', '/coach/members/$id/workouts/${done.id}', done.toJson());
+      if (n != session.value) return null;
+      if (viewing?.id == id) viewing = viewing!.plus(done);
+      trainee = null;
+    } else {
+      await put('workout', done.id, done.toJson());
+    }
     active = null;
     _stopRest();
     saveActive();

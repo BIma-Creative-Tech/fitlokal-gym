@@ -1,0 +1,440 @@
+import 'api.dart';
+import 'util.dart';
+
+/// Data tiruan untuk menu coach, admin, dan pemilik. Semua nama, nomor, dan angka di sini contoh.
+class DemoStaff {
+  DemoStaff(this.packages, this.trainingDocs);
+  final List<Map<String, Object?>> packages;
+
+  /// Catatan latihan member contoh, sama dengan yang tampil bila masuk sebagai member.
+  final List<Map<String, dynamic>> Function(String kind) trainingDocs;
+  String role = 'owner';
+  static const names = {'coach': 'Coach Arga', 'admin': 'Dewi Lestari', 'pemilik': 'Pemilik'};
+  static const roles = {'coach': 'trainer', 'admin': 'admin', 'pemilik': 'owner'};
+  static const _branches = [
+    {'id': 'cabang-a', 'name': 'Cabang A'},
+    {'id': 'cabang-b', 'name': 'Cabang B'},
+  ];
+  final _rules = <String, dynamic>{
+    ...{'cancelHours': 5, 'swapPerMonth': 2, 'quotaReturnDays': 30, 'freeCommission': 50, 'radius': 100},
+    ...{'pointVisit': 20, 'streakDays': 1, 'streakWeeks': 4, 'pointStreak': 50, 'pointReferral': 150, 'pointDays': 365},
+    ...{'scanPerDay': 10, 'scanPerMonth': 3000, 'photoMax': 60, 'otpPerDay': 200, 'upgradeCredit': 'per_day'},
+  };
+  int _no = 40;
+  final _today = dayOf(now());
+  String _on(int days) => isoDay(DateTime(_today.year, _today.month, _today.day + days));
+  String _ago(Duration d) => now().subtract(d).toUtc().toIso8601String();
+
+  late final _members = [
+    for (final (i, (name, branch, left, coach)) in const <(String, String, int?, String?)>[
+      ('Rani Puspita', 'cabang-a', 12, 'c1'),
+      ('Bagas Pratama', 'cabang-a', 3, 'c1'),
+      ('Sinta Maharani', 'cabang-a', 41, 'c1'),
+      ('Yusuf Hidayat', 'cabang-a', -4, null),
+      ('Maya Anggraini', 'cabang-b', 6, null),
+      ('Tono Wijaya', 'cabang-b', 77, 'c2'),
+      ('Lina Kartika', 'cabang-a', null, null),
+    ].indexed)
+      <String, dynamic>{
+        'id': i == 0 ? 'demo' : 'm$i',
+        'code': 'GM0000${i + 1}',
+        'name': name,
+        'phone': '+62812000011${10 + i}',
+        'email': null,
+        'born': '199${i + 1}-05-12',
+        'sex': i.isEven ? 'P' : 'L',
+        'address': null,
+        'emergency_name': null,
+        'emergency_phone': null,
+        'guardian_name': null,
+        'branch_id': branch,
+        'branch': branch == 'cabang-a' ? 'Cabang A' : 'Cabang B',
+        'left': left,
+        'coach': coach,
+        'status': left == null ? 'registered' : 'joined',
+        'account_id': left == null ? null : 'akun$i',
+      },
+  ];
+  late final _invoices = [
+    _invoice(_members[1], packages[0], due: 2),
+    _invoice(_members[3], packages[0], due: -4),
+    _invoice(_members[4], packages[1], due: -1, paid: 400000),
+    _invoice(_members[0], packages[0], due: -18, paid: 350000, status: 'paid'),
+  ];
+  late final _refunds = [
+    {
+      'id': 'r1',
+      'invoice_id': _invoices[3]['id'],
+      'number': _invoices[3]['number'],
+      'name': 'Rani Puspita',
+      'amount': 350000,
+      'scope': 'excess',
+      'reason': 'paid_twice',
+      'note': 'Transfer masuk dua kali, bukti sudah dicek.',
+      'requester': 'Dewi Lestari',
+      'requested_at': _ago(const Duration(hours: 3)),
+    },
+  ];
+  final _inside = <String, String>{};
+  late final _staff = <Map<String, dynamic>>[
+    for (final (id, user, name, role, b) in const [
+      ('c1', 'coach.arga', 'Coach Arga', 'trainer', ['Cabang A']),
+      ('c2', 'coach.nia', 'Coach Nia', 'trainer', ['Cabang A', 'Cabang B']),
+      ('s1', 'dewi.admin', 'Dewi Lestari', 'admin', ['Cabang A']),
+      ('s2', 'budi.admin', 'Budi Santoso', 'admin', ['Cabang B']),
+    ])
+      {'id': id, 'username': user, 'name': name, 'role': role, 'active': true, 'branches': b},
+  ];
+  final _equipment = {'cabang-a|Smith machine': 'tidak_ada', 'cabang-b|Treadmill': 'perbaikan'};
+  final _routines = <String, Map<String, dynamic>>{};
+  final _workouts = <String, Map<String, dynamic>>{};
+
+  Map<String, dynamic> _invoice(Map m, Map p, {int due = 1, int paid = 0, String status = 'open', int qty = 1}) => {
+    'id': uuid(),
+    'number': 'INV-00${_no++}',
+    'kind': p['kind'],
+    'member_id': m['id'],
+    'name': m['name'],
+    'branch': m['branch'],
+    'package': p['name'],
+    'snapshot': {'name': p['name']},
+    'qty': qty,
+    'credit': 0,
+    'amount': (p['price'] as int) * qty,
+    'paid': paid,
+    'status': status,
+    'due_on': _on(due),
+    'late': status == 'open' && due < 0,
+  };
+
+  bool get _own => role == 'owner';
+  Iterable<Map<String, dynamic>> get _mine => _members.where((m) => _own || m['branch_id'] == 'cabang-a');
+  Map<String, dynamic> _find(String id) => _members.firstWhere(
+    (m) => m['id'] == id,
+    orElse: () => throw ApiError('not_found', 'Member tidak ditemukan.', 404),
+  );
+  bool _active(Map m) => (m['left'] as int? ?? -1) >= 0;
+  String? _until(Map m) => m['left'] == null ? null : _on(m['left']);
+
+  Map<String, dynamic> me() => {
+    'id': role,
+    'name': names[roles.keys.firstWhere((k) => roles[k] == role)],
+    'role': role,
+    'mustChange': false,
+    'today': isoDay(now()),
+    'gym': {'name': 'Gym Contoh', 'rules': _rules},
+    'branches': _own ? _branches : [_branches.first],
+  };
+
+  Map<String, dynamic> _row(Map<String, dynamic> m) => {
+    ...m,
+    'until': _until(m),
+    'active': _active(m),
+    'owing': _invoices.any((i) => i['member_id'] == m['id'] && i['status'] == 'open'),
+  };
+
+  Map<String, dynamic> _detail(Map<String, dynamic> m) => {
+    'member': m,
+    'coach': m['coach'] == null ? null : _staff.firstWhere((x) => x['id'] == m['coach']),
+    'membership': {
+      'active': _active(m),
+      'until': _until(m),
+      'periods': [
+        if (_active(m)) {'start': _on(m['left'] - 30), 'ends': _until(m), 'days': 30, 'value': 350000},
+      ],
+    },
+    'quota': {'pt': m['id'] == 'demo' ? 3 : 0, 'class': 2, 'free': 1},
+    'invoices': _invoices.where((i) => i['member_id'] == m['id']).toList(),
+    'visits': [
+      if (_active(m))
+        for (final d in [2, 5, 7])
+          {
+            'id': 'v$d',
+            'in_at': _ago(Duration(days: d, hours: 2)),
+            'out_at': _ago(Duration(days: d, hours: 1)),
+            'estimated': false,
+            'branch': m['branch'],
+          },
+    ],
+    'rewards': {'points': 340, 'referredBy': null, 'canRefer': m['status'] == 'registered'},
+    'wa': {'on': true, 'last': null},
+  };
+
+  Map<String, dynamic> _report(int days, String? branch) {
+    final part = branch == null ? 1.0 : (branch == 'cabang-a' ? .6 : .4);
+    int n(num x) => (x * part).round();
+    final daily = [
+      for (var i = days - 1; i >= 0; i--)
+        {
+          'on': _on(-i),
+          'amount': n(
+            const [1050000, 350000, 2350000, 700000, 0, 960000, 1660000][(i * 3) % 7] * (1 + (i ~/ 7 * 5 % 4) / 10),
+          ),
+        },
+    ];
+    final total = daily.fold<int>(0, (a, x) => a + (x['amount'] as int));
+    return {
+      'daily': daily,
+      'methods': [
+        for (final (k, p) in [('qris', .48), ('transfer', .3), ('cash', .15), ('edc', .07)])
+          {'key': k, 'amount': (total * p).round()},
+      ],
+      'kinds': [
+        for (final (k, p) in [('membership', .62), ('pt', .26), ('program', .12)])
+          {'key': k, 'amount': (total * p).round()},
+      ],
+      'members': {'active': n(418), 'joined': n(days * 1.1), 'expiring': 3, 'lapsed': n(days * .4)},
+      'previous': (total * .91).round(),
+      'refunds': 0,
+      'late': {'n': 2, 'amount': 910000},
+      'visits': n(days * 96),
+    };
+  }
+
+  Object? answer(String method, String path, Map b) {
+    final u = Uri.parse(path), p = u.pathSegments, q = (u.queryParameters['q'] ?? '').toLowerCase();
+    if (method == 'GET' && path == '/packages') return packages;
+    final open = _invoices.where((i) => _own || i['branch'] == 'Cabang A');
+    switch ((method, p)) {
+      case ('GET', ['summary']):
+        return [
+          for (final (i, x) in (_own ? _branches : [_branches.first]).indexed)
+            {
+              ...x,
+              'visits': [58, 41][i],
+              'inside': [14, 9][i] + _inside.length,
+              'active': [251, 167][i],
+              'received': [2360000, 1310000][i],
+              'outstanding': [700000, 560000][i],
+            },
+        ];
+      case ('GET', ['members']):
+        return [
+          for (final m in _mine)
+            if ('${m['name']} ${m['code']} ${m['phone']}'.toLowerCase().contains(q)) _row(m),
+        ];
+      case ('GET', ['frontdesk', 'search']):
+        return [
+          for (final m in _members)
+            if (m['status'] == 'joined' && '${m['name']} ${m['code']}'.toLowerCase().contains(q))
+              {..._row(m), 'inside': _inside.containsKey(m['id'])},
+        ];
+      case ('POST', ['visits', 'scan']):
+        final m = _find(b['memberId'] ?? 'demo');
+        if (!_active(m)) throw ApiError('inactive', 'Membership ${m['name']} sudah tidak aktif.', 422);
+        final out = _inside.remove(m['id']) != null;
+        if (!out) _inside[m['id']] = now().toUtc().toIso8601String();
+        return {
+          'result': out ? 'out' : 'in',
+          'member': {'name': m['name']},
+          'until': _until(m),
+          'minutes': 64,
+          'points': out ? 0 : 20,
+        };
+      case ('POST', ['members']):
+        final m = <String, dynamic>{
+          ..._members.last,
+          'id': uuid(),
+          'code': 'GM000${_members.length + 1}',
+          'name': b['name'],
+          'phone': b['phone'],
+          'born': b['born'],
+          'sex': b['sex'],
+          'branch_id': b['branchId'],
+          'branch': _branches.firstWhere((x) => x['id'] == b['branchId'])['name'],
+        };
+        _members.add(m);
+        return m;
+      case ('GET', ['members', final id]):
+        return _detail(_find(id));
+      case ('PATCH', ['members', final id]):
+        const col = {
+          'emergencyName': 'emergency_name',
+          'emergencyPhone': 'emergency_phone',
+          'guardianName': 'guardian_name',
+        };
+        final m = _find(id);
+        b.forEach((k, v) => m[col[k] ?? k] = v);
+        return m;
+      case ('DELETE', ['members', final id]):
+        _members.remove(_find(id));
+        return {'ok': true};
+      case ('PUT', ['members', final id, 'coach']):
+        _find(id)['coach'] = b['coachId'];
+        return {'ok': true};
+      case ('POST', ['members', _, 'login']):
+        return {
+          'username': 'member.contoh',
+          'temporaryPassword': 'contoh-sementara',
+          'expiresAt': _ago(const Duration(days: -3)),
+        };
+      case ('POST', ['members', _, 'invite' || 'referral']):
+        return {'ok': true};
+      case ('POST', ['members', final id, 'invoices']):
+        final i = _invoice(_find(id), packages.firstWhere((x) => x['id'] == b['packageId']), qty: b['qty'] ?? 1);
+        _invoices.insert(0, i);
+        return i;
+      case ('GET', ['invoices']):
+        return open.where((i) => i['status'] == (u.queryParameters['status'] ?? 'open')).toList();
+      case ('POST', ['invoices', final id, final what]):
+        final i = _invoices.firstWhere((x) => x['id'] == id);
+        if (what == 'void') return i..['status'] = 'void';
+        if (what == 'refund') return {'id': 'r2', 'status': 'pending'};
+        final paid = (i['paid'] as int) + (b['amount'] as int);
+        if (paid > i['amount']) throw ApiError('too_much', 'Nominal melebihi sisa tagihan.', 422);
+        i['paid'] = paid;
+        if (paid == i['amount']) {
+          final m = _find(i['member_id']);
+          i['status'] = 'paid';
+          i['late'] = false;
+          m['status'] = 'joined';
+          m['left'] = (_active(m) ? m['left'] as int : 0) + 30;
+        }
+        return {'invoice': i};
+      case ('GET', ['registrations']):
+        return {
+          'total': 1,
+          'rows': [
+            {
+              'id': 'm6',
+              'name': 'Lina Kartika',
+              'phone': '+6281200001116',
+              'branch': 'Cabang A',
+              'status': 'registered',
+              'at': _ago(const Duration(hours: 5)),
+              'again': false,
+              'again_branch': null,
+            },
+          ],
+        };
+      case ('GET', ['expiring']):
+        return [
+          for (final m in _mine)
+            if (m['left'] != null && m['left'] >= -14 && m['left'] <= 7) _row(m),
+        ]..sort((a, b) => (a['left'] as int).compareTo(b['left'] as int));
+      case ('GET', ['coaches']):
+        return [
+          for (final x in _staff)
+            if (x['role'] == 'trainer' && x['active'] == true)
+              {...x, 'members': _members.where((m) => m['coach'] == x['id']).length},
+        ];
+      case ('POST', ['packages']):
+        final x = <String, Object?>{
+          'id': uuid(),
+          'kind': b['kind'],
+          'name': b['name'],
+          'price': b['price'],
+          'months': b['months'],
+          'valid_days': b['validDays'],
+          'pt_sessions': b['ptSessions'] ?? 0,
+          'class_sessions': b['classSessions'] ?? 0,
+          'free_sessions': b['freeSessions'] ?? 0,
+          'goal': b['goal'],
+          'description': b['description'],
+        };
+        packages.add(x);
+        return x;
+      case ('PATCH', ['packages', final id]):
+        return packages.firstWhere((x) => x['id'] == id)..addAll(b.cast());
+      case ('GET', ['equipment']):
+        return [
+          for (final e in _equipment.entries)
+            {'branchId': e.key.split('|').first, 'equipment': e.key.split('|').last, 'status': e.value},
+        ];
+      case ('PUT', ['branches', final id, 'equipment']):
+        _equipment['$id|${b['equipment']}'] = b['status'];
+        return {'ok': true};
+      case ('GET', ['report']) when _own:
+        return _report(int.parse(u.queryParameters['days'] ?? '30'), u.queryParameters['branchId']);
+      case ('GET', ['refunds']) when _own:
+        return _refunds;
+      case ('POST', ['refunds', final id, 'decide']) when _own:
+        _refunds.removeWhere((x) => x['id'] == id);
+        return {'ok': true};
+      case ('GET', ['staff']) when _own:
+        return _staff;
+      case ('POST', ['staff']) when _own:
+        _staff.add({
+          'id': uuid(),
+          'username': b['username'],
+          'name': b['name'],
+          'role': b['role'],
+          'active': true,
+          'branches': [
+            for (final x in _branches)
+              if ((b['branchIds'] as List).contains(x['id'])) x['name'],
+          ],
+        });
+        return answer('POST', '/members/x/login', {}).also((r) => (r as Map)['username'] = b['username']);
+      case ('PATCH', ['staff', final id]) when _own:
+        final x = _staff.firstWhere((x) => x['id'] == id);
+        if (b['active'] != null) x['active'] = b['active'];
+        return b['resetPassword'] == true
+            ? answer('POST', '/members/x/login', {}).also((r) => (r as Map)['username'] = x['username'])
+            : {'ok': true};
+      case ('PATCH', ['rules']) when _own:
+        return _rules..addAll(b.cast());
+      case ('GET', ['coach', 'members']):
+        return [
+          for (final m in _members)
+            if (m['coach'] == 'c1')
+              {
+                ..._row(m),
+                'allowed': m['id'] != 'm1',
+                'insideSince': m['id'] == 'demo' ? _ago(const Duration(minutes: 20)) : null,
+                'lastVisit': _on(m['id'] == 'm2' ? -11 : 0),
+              },
+        ];
+      case ('GET', ['coach', 'members', final id]):
+        final m = _find(id), rani = id == 'demo';
+        final base = {
+          'member': {
+            for (final k in ['id', 'code', 'name', 'sex', 'branch_id']) k: m[k],
+          },
+          'active': _active(m),
+          'until': _until(m),
+          'quota': _detail(m)['quota'],
+          'allowed': id != 'm1',
+          'health': rani,
+        };
+        if (id == 'm1') return base;
+        List<Map<String, dynamic>> docs(String k) => rani ? trainingDocs(k) : [];
+        final prefs = docs('prefs').firstOrNull?['data'] as Map? ?? {'goal': 'sehat'};
+        return {
+          ...base,
+          'prefs': {...prefs}..remove('nutrition'),
+          'workouts': [..._of(_workouts, id), ...docs('workout')],
+          'routines': [..._of(_routines, id), ...docs('routine')],
+          'exercises': docs('exercise'),
+          'measures': docs('measure').reversed.toList(),
+          'condition': rani
+              ? {
+                  'in': {'energy': 4, 'sleepHours': 6.5, 'pain': 'Lutut kiri agak kaku'},
+                }
+              : null,
+        };
+      case ('PUT', ['coach', 'members', final id, final kind, final doc]):
+        (kind == 'routines' ? _routines : _workouts)['$id|$doc'] = {
+          ...b,
+          if (kind == 'routines') 'folder': 'Coach' else 'coach': 'Coach Arga',
+        };
+        return {'ok': true};
+      case ('DELETE', ['coach', 'members', final id, 'routines', final doc]):
+        _routines.remove('$id|$doc');
+        return {'ok': true};
+    }
+    throw ApiError('not_found', 'Belum tersedia di contoh.', 404);
+  }
+
+  List<Map<String, dynamic>> _of(Map<String, Map<String, dynamic>> all, String member) => [
+    for (final e in all.entries)
+      if (e.key.startsWith('$member|')) {'id': e.key.split('|').last, 'data': e.value},
+  ];
+}
+
+extension<T> on T {
+  T also(void Function(T x) f) {
+    f(this);
+    return this;
+  }
+}

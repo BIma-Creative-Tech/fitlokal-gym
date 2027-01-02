@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import 'core/alerts.dart';
@@ -137,4 +139,45 @@ Future<void> clearPicked(Directory cache) async {
   } on FileSystemException catch (_) {
     // Dicoba lagi saat memilih foto berikutnya atau saat aplikasi dibuka.
   }
+}
+
+/// Kamera pembaca QR. Gambar dibaca di ponsel dan tidak disimpan.
+class QrCamera extends StatefulWidget {
+  const QrCamera(this.onCode, {super.key});
+  final ValueChanged<String> onCode;
+  @override
+  State<QrCamera> createState() => _QrCameraState();
+}
+
+class _QrCameraState extends State<QrCamera> {
+  final _c = MobileScannerController(formats: const [BarcodeFormat.qrCode]);
+  @override
+  void dispose() {
+    unawaited(_c.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MobileScanner(
+    controller: _c,
+    onDetect: (b) {
+      final t = b.barcodes.firstOrNull?.rawValue;
+      if (t != null) widget.onCode(t);
+    },
+    errorBuilder: (_, e) => ColoredBox(
+      color: Colors.black,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Text(
+            e.errorCode == MobileScannerErrorCode.permissionDenied
+                ? 'Izinkan kamera di Pengaturan ponsel, Aplikasi, supaya bisa scan. Sementara itu, cari nama member di bawah.'
+                : 'Kamera tidak bisa dibuka. Cari nama member di bawah.',
+            style: const TextStyle(color: Colors.white),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
+    ),
+  );
 }

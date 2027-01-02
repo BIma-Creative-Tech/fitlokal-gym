@@ -19,6 +19,7 @@ Future<void> bookPtFor(BuildContext context, Map member) async {
       (v) => s.ask('POST', '/members/${member['id']}/pt', v),
       trainerId: s.me['role'] == 'trainer' ? s.me['id'] : null,
       days: 60,
+      anyTime: true,
     ),
   );
   if (r == null || !context.mounted) return;
@@ -33,7 +34,7 @@ class StaffCalendar extends StatefulWidget {
 }
 
 class _StaffCalendarState extends State<StaffCalendar> {
-  DateTime _day = dayOf(now());
+  DateTime _day = dayOf(gymNow());
   String? _branch;
   int _n = 0;
 
@@ -111,7 +112,7 @@ class _StaffCalendarState extends State<StaffCalendar> {
                 showBranch: coach || _branch == null && s.branches.length > 1,
                 pills: [
                   if (e['kind'] == 'class') seats(e),
-                  if (e['kind'] == 'pt' && endOf(e).isBefore(now())) const Pill('Selesai'),
+                  if (e['kind'] == 'pt' && endOf(e).isBefore(gymNow())) const Pill('Selesai'),
                 ],
                 onTap: () => _open<void>(context, EventPage(e['id'])).then((_) => reload()),
               ),
@@ -251,7 +252,10 @@ class _Event extends StatelessWidget {
     );
     if (saved == null || !context.mounted) return;
     final out = saved is Map ? saved['released'] as int? ?? 0 : 0;
-    toast(context, out == 0 ? 'Jadwal diubah' : 'Jadwal diubah. $out peserta dilepas karena punya jadwal lain.');
+    toast(
+      context,
+      out == 0 ? 'Jadwal diubah' : 'Jadwal diubah. $out peserta dilepas karena tidak bisa ikut di waktu baru.',
+    );
     await showWarnings(context, saved);
     await reload();
   }
@@ -293,14 +297,19 @@ class _Event extends StatelessWidget {
 
   Future<void> _remove(BuildContext context, Map p) async {
     final s = AppState.read(context), quota = quotaNames[p['quota_kind']];
+    final late = quota != null && p['late'] == true; // sebelum batas batal, kuota selalu kembali
     final r = await sheet<Object>(
       context,
       (_) => FormSheet(
         'Keluarkan ${p['name']}?',
-        [if (quota != null) Field.check('giveBack', 'Kembalikan 1 kuota $quota', value: true)],
-        (v) => s.ask('POST', '/bookings/${p['id']}/cancel', {'giveBack': v['giveBack'] ?? false}),
+        [if (late) Field.check('giveBack', 'Kembalikan 1 kuota $quota', value: true)],
+        (v) => s.ask('POST', '/bookings/${p['id']}/cancel', {'giveBack': !late || v['giveBack'] == true}),
         yes: 'Keluarkan',
-        top: const [Muted('Member diberi tahu lewat aplikasinya.')],
+        top: [
+          Muted(
+            'Member diberi tahu lewat aplikasinya.${quota == null || late ? '' : ' Kuota $quota miliknya kembali.'}',
+          ),
+        ],
       ),
     );
     if (r != null) await reload();
@@ -308,7 +317,7 @@ class _Event extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = AppState.of(context), coach = s.me['role'] == 'trainer', started = !startOf(e).isAfter(now());
+    final s = AppState.of(context), coach = s.me['role'] == 'trainer', started = !startOf(e).isAfter(gymNow());
     final people = e['people'] as List,
         off = e['status'] != 'planned',
         pt = e['kind'] == 'pt',
@@ -382,7 +391,7 @@ class _Event extends StatelessWidget {
           OutlinedButton(onPressed: () => guard(context, () => _edit(context)), child: const Text('Ubah jadwal')),
           OutlinedButton(onPressed: () => guard(context, () => _cancel(context)), child: const Text('Batalkan jadwal')),
         ],
-        if (block && !coach && started && !off && endOf(e).isAfter(now()))
+        if (block && !coach && started && !off && endOf(e).isAfter(gymNow()))
           OutlinedButton(
             onPressed: () => guard(context, () => _cancel(context)),
             child: const Text('Buka lagi jadwalnya'),
@@ -594,7 +603,7 @@ class _HoursPageState extends State<HoursPage> {
         children: [
           for (var d = 0; d < 7; d++)
             Panel(
-              title: hariTgl(addDays(mondayOf(now()), d)).split(',').first,
+              title: hariTgl(addDays(mondayOf(gymNow()), d)).split(',').first,
               children: [
                 Lines([
                   for (final h in [

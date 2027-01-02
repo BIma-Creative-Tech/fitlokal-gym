@@ -3,7 +3,7 @@ import { Reject, daysBetween } from './util.js';
 import { cancelReferral, rewardReferral } from './rewards.js';
 import { dateText, rupiah, tell } from './notices.js';
 import { freezeAhead } from './freeze.js';
-import { releaseRange } from './calendar.js';
+import { carryBookings, releaseRange } from './calendar.js';
 export const audit = (q, ctx, action, entity, id, detail = {}) => q.query('insert into audit_log (gym_id, actor_id, action, entity, entity_id, detail, at) values ($1,$2,$3,$4,$5,$6,$7)', [ctx.gym.id, ctx.actorId, action, entity, id, detail, ctx.now]);
 const emit = (q, ctx, key, topic, payload) => q.query('insert into outbox (gym_id, event_key, topic, payload, created_at) values ($1,$2,$3,$4,$5) on conflict do nothing', [ctx.gym.id, key, topic, payload, ctx.now]);
 export const nextNumber = async (q, gymId, key) => (await q.one('insert into counter (gym_id, key, n) values ($1,$2,1) on conflict (gym_id, key) do update set n = counter.n + 1 returning n', [gymId, key])).n;
@@ -54,19 +54,21 @@ export async function createInvoice(q, ctx, { memberId, packageId, qty = 1, upgr
 }
 
 async function settle(q, ctx, inv) {
-  const s = inv.snapshot, st = await activeUntil(q, inv.member_id, ctx.today); let exp = null, first = false;
+  const s = inv.snapshot, st = await activeUntil(q, inv.member_id, ctx.today); let exp = null, first = false, old = [], carried = [];
   if (inv.kind === 'membership' || inv.kind === 'upgrade') {
     first = !await q.one("select 1 from membership_period where member_id = $1 and status <> 'refunded'", [inv.member_id]);
-    if (inv.kind === 'upgrade') { // sisa kuota paket lama ikut diganti, kecuali sesi gratis
-      const old = (await q.rows("update membership_period set status = 'replaced', replaced_by = $2 where member_id = $1 and status = 'active' and upper(during) > $3::date returning invoice_id", [inv.member_id, inv.id, ctx.today])).map(x => x.invoice_id);
-      await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, lot, delta, reason, cause_id, expires_on, at) select gym_id, member_id, invoice_id, kind, lot, -sum(delta), 'upgrade', $2, max(expires_on), $3 from quota_entry where invoice_id = any($1) and kind <> 'free' group by gym_id, member_id, invoice_id, kind, lot having sum(delta) > 0", [old, inv.id, ctx.now]);
-    }
+    if (inv.kind === 'upgrade') old = (await q.rows("update membership_period set status = 'replaced', replaced_by = $2 where member_id = $1 and status = 'active' and upper(during) > $3::date returning invoice_id", [inv.member_id, inv.id, ctx.today])).map(x => x.invoice_id);
     const p = await q.one("insert into membership_period (gym_id, member_id, invoice_id, during, value) select $1,$2,$3, daterange(s, (s + make_interval(months => $5::int))::date), $6 from (select case when $4::date is null then $7::date else $4::date + 1 end as s) x returning (upper(during) - 1) as ends",
       [ctx.gym.id, inv.member_id, inv.id, inv.kind === 'upgrade' ? null : st.until, s.months * inv.qty, inv.gross, ctx.today]);
+    if (inv.kind === 'upgrade') { // sisa kuota paket lama ikut diganti, kecuali sesi gratis
+      carried = await carryBookings(q, ctx, inv.member_id, old, { pt: s.pt * inv.qty, class: s.class * inv.qty }, inv.id);
+      await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, lot, delta, reason, cause_id, expires_on, at) select gym_id, member_id, invoice_id, kind, lot, -sum(delta), 'upgrade', $2, max(expires_on), $3 from quota_entry where invoice_id = any($1) and kind <> 'free' group by gym_id, member_id, invoice_id, kind, lot having sum(delta) > 0", [old, inv.id, ctx.now]);
+    }
     exp = p.ends; const m = await q.one('select * from member where id = $1', [inv.member_id]);
     if (m.status === 'registered') { await q.query("update member set status = 'joined' where id = $1", [m.id]); if (ctx.wa && !m.account_id) await queueInvite(q, ctx, m); }
   } else exp = (await q.one('select $1::date + $2::int - 1 as d', [ctx.today, s.validDays])).d;
   for (const [k, n] of [['pt', s.pt * inv.qty], ['class', s.class * inv.qty], ['free', first ? s.free : 0]]) if (n) await q.query('insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, expires_on, at) values ($1,$2,$3,$4,$5,$6,$7,$8)', [ctx.gym.id, inv.member_id, inv.id, k, n, 'purchase', exp, ctx.now]);
+  for (const k of carried) await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, cause_id, at) values ($1,$2,$3,$4,-1,'booking',$5,$6)", [ctx.gym.id, inv.member_id, inv.id, k.kind, k.id, ctx.now]);
   const r = await q.one("update invoice set status = 'paid', paid_at = $2 where id = $1 returning *", [inv.id, ctx.now]);
   await rewardReferral(q, ctx, r);
   await tell(q, ctx, inv.member_id, 'payment', inv.amount ? 'Pembayaran lunas' : 'Paket aktif', `${s.name} berlaku sampai ${dateText(exp)}.`);
@@ -148,7 +150,7 @@ async function cancelPaid(q, ctx, inv) {
     await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, lot, delta, reason, cause_id, expires_on, at) select gym_id, member_id, invoice_id, kind, lot, -delta, 'upgrade_refund', cause_id, expires_on, $2 from quota_entry where cause_id = $1 and reason = 'upgrade'", [inv.id, ctx.now]);
   }
   await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, lot, delta, reason, expires_on, at) select gym_id, member_id, invoice_id, kind, lot, -sum(delta), 'refund', max(expires_on), $2 from quota_entry where invoice_id = $1 group by gym_id, member_id, invoice_id, kind, lot having sum(delta) <> 0", [inv.id, ctx.now]);
-  if (per) await releaseRange(q, ctx, inv.member_id, ctx.today, new Date(Date.parse(per.u) - 864e5).toISOString().slice(0, 10), 'Membership dibatalkan', true);
+  if (per) await releaseRange(q, ctx, inv.member_id, ctx.today, new Date(Date.parse(per.u) - 864e5).toISOString().slice(0, 10), 'Membership dibatalkan', { uncovered: true });
   await cancelReferral(q, ctx, inv.id);
   await q.query("update invoice set status = 'refunded' where id = $1", [inv.id]);
 }

@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { Reject, localDate, phone, qrToken, readQr, sha, storable } from './util.js';
+import { Reject, localDate, phone, qrToken, readQr, sha, storable, offsetOf } from './util.js';
 import * as auth from './auth.js';
 import * as bill from './billing.js';
 import * as mem from './members.js';
@@ -123,7 +123,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
   on('POST', '/logout', ANY, async ({ q, ctx, rep }) => { await q.query('delete from session where token_hash = $1', [sha(ctx.token)]); rep.header('set-cookie', `${auth.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`); return { ok: true }; }, { allowTemp: true });
   on('POST', '/password', ANY, async ({ q, ctx, req }) => { await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); if (ctx.member) await photo.passwordChanged(q, ctx); return { ok: true }; }, { allowTemp: true });
-  on('GET', '/me', ANY, async ({ q, ctx }) => ({ id: ctx.me.id, name: ctx.me.name, role: ctx.me.role, mustChange: ctx.me.must_change, gym: { name: ctx.gym.name, rules: ctx.me.role === 'member' ? undefined : ctx.gym.rules }, today: ctx.today, branches: (await q.rows('select id, name from branch where active order by name')).filter(b => !ctx.me.branches || ctx.me.role === 'member' || ctx.me.branches.includes(b.id)) }), { allowTemp: true });
+  on('GET', '/me', ANY, async ({ q, ctx }) => ({ id: ctx.me.id, name: ctx.me.name, role: ctx.me.role, mustChange: ctx.me.must_change, gym: { name: ctx.gym.name, utcOffset: offsetOf(ctx.now, ctx.gym.timezone), rules: ctx.me.role === 'member' ? undefined : ctx.gym.rules }, today: ctx.today, branches: (await q.rows('select id, name from branch where active order by name')).filter(b => !ctx.me.branches || ctx.me.role === 'member' || ctx.me.branches.includes(b.id)) }), { allowTemp: true });
   app.post('/v1/register', { config: { rateLimit: { keyGenerator: byIp, max: limits.register, timeWindow: '1 minute' } } }, async req => {
     const b = parse(S.register, req.body), gym = await db.findGym(b.gym); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.');
     // Jawaban sama walaupun nomor sudah terdaftar, supaya keanggotaan seseorang tidak bisa ditebak dari luar.

@@ -297,7 +297,12 @@ class DemoCalendar {
         };
       case ('GET', ['events', final id]):
         final e = _find(id);
-        return {..._view(e), 'people': _of(e).toList()};
+        return {
+          ..._view(e),
+          'people': [
+            for (final x in _of(e)) {...x, 'late': !_free(e)},
+          ],
+        };
       case ('PATCH', ['events', final id]):
         final e = _find(id),
             old = _start(e),

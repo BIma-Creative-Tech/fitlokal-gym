@@ -96,7 +96,14 @@ class AppState extends ChangeNotifier {
   final String gym;
 
   Phase phase = Phase.loading;
-  Map<String, dynamic> me = {}, my = {}, consents = {};
+  Map<String, dynamic> my = {}, consents = {};
+  Map<String, dynamic> _me = {};
+  Map<String, dynamic> get me => _me;
+  set me(Map<String, dynamic> v) {
+    _me = v;
+    gymOffset = v['gym']?['utcOffset'] as int?;
+  }
+
   List<dynamic> packages = [], equipment = [];
   Store? store;
   bool offline = false;

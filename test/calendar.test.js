@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import { setup } from './helpers.js';
+import test from 'node:test'; import assert from 'node:assert/strict'; import { setup } from './helpers.js'; import { makeDb } from '../src/db.js';
 const eq = assert.equal; let n = 0;
 /** Senin 4 Jan 2027 pukul 10.00 WIB. Coach Arga bertugas di Cabang A, Senin sampai Jumat 08.00 sampai 12.00. */
 async function dunia(t) {
@@ -130,7 +130,8 @@ test('admin cabang lain dan member lain tidak bisa mengubah jadwal', async t => 
   const w = await dunia(t), m = await w.member('bulanan'), o = await w.member('bulanan'), e = (await w.kelas()).b.ids[0], b = (await w.pesan(m, e)).b.id;
   eq((await w.kelas({}, w.s.budi)).b.error, 'other_branch'); eq((await w.call(w.s.budi, 'GET', '/events/' + e)).s, 403); eq((await w.call(w.s.budi, 'POST', `/bookings/${b}/cancel`, { giveBack: true })).s, 403); eq((await w.kal(w.s.budi)).length, 0);
   eq((await w.batal(o, b)).s, 404); eq((await w.call(o.tok, 'POST', `/my/bookings/${b}/move`, { eventId: e })).s, 404); eq((await w.call(o.tok, 'GET', '/events/' + e)).s, 403); const lihat = JSON.stringify(await w.kal(o.tok, '/my/calendar')); assert.ok(!lihat.includes(m.id) && !lihat.includes(b));
-  eq((await w.call(w.s.adm, 'POST', `/events/${e}/bookings`, { memberId: o.id })).s, 200); eq((await w.call(w.s.adm, 'POST', `/bookings/${b}/cancel`, { giveBack: false })).b.returned, false); eq((await w.kuota(m.id)).class, 3);
+  eq((await w.call(w.s.adm, 'POST', `/events/${e}/bookings`, { memberId: o.id })).s, 200); eq((await w.call(w.s.adm, 'POST', `/bookings/${b}/cancel`, { giveBack: false })).b.error, 'in_time'); eq((await w.call(w.s.adm, 'GET', '/events/' + e)).b.people[0].late, false);
+  w.to('2027-01-06T01:00:00Z'); await w.masukLagi(m); eq((await w.call(w.s.adm, 'GET', '/events/' + e)).b.people[0].late, true); eq((await w.call(w.s.adm, 'POST', `/bookings/${b}/cancel`, { giveBack: false })).b.returned, false); eq((await w.kuota(m.id)).class, 3);
 });
 
 test('kuota yang kembali menjelang habis mendapat masa berlaku baru', async t => {
@@ -155,4 +156,57 @@ test('mengembalikan membership melepas jadwal yang tidak lagi tertutup masa akti
   await w.pt(m, '2027-01-06', '08:00'); const k = (await w.pt(m, '2027-01-07', '08:00')).b.id; const c = (await w.kal(w.s.arga)); eq(c.length, 2); assert.ok(k);
   const first = (await w.kal(m.tok, '/my/calendar')).events.find(x => x.booking?.quota === 'free'); if (first) await w.batal(m, first.booking.id); const r = await w.call(w.s.adm, 'POST', `/invoices/${i.id}/refund`, { reason: 'wrong_package', note: 'Salah pilih paket' }); eq(r.s, 200, JSON.stringify(r.b)); eq((await w.call(w.s.own, 'POST', `/refunds/${r.b.id}/decide`, { approve: true })).s, 200);
   eq((await w.kal(w.s.arga)).length, 0); eq((await w.kuota(m.id)).pt, 8);
+});
+
+// ---- temuan review
+const isi = (w, m) => w.exec("select k.status, k.quota_kind from booking k where member_id = $1 order by lower(k.during)", [m.id]).then(r => r.rows.map(x => x.status));
+const upgrade = async (w, m, packageId) => { const i = (await w.call(w.s.adm, 'POST', `/members/${m.id}/invoices`, { packageId, upgrade: true })).b; eq((await w.call(w.s.adm, 'POST', `/invoices/${i.id}/payments`, { amount: i.amount, method: 'cash', key: 'kunci-upgrade-' + ++n })).s, 200); return i; };
+const paket = async (w, isi) => (await w.exec("insert into package (gym_id, kind, name, price, months, pt_sessions, class_sessions, free_sessions) values ($1, 'membership', $2, 1500000, 1, 0, $3, 0) returning id", [w.a.gym, 'Paket ' + ++n, isi])).rows[0].id;
+
+test('upgrade memindahkan jadwal ke kuota paket baru, dan refund mengembalikan kuota lama', async t => {
+  const w = await dunia(t), m = await w.member('bulanan'), ids = (await w.kelas({ weeks: 4 })).b.ids, b = []; for (const e of ids) b.push((await w.pesan(m, e)).b.id); eq((await w.kuota(m.id)).class, 0);
+  const i = await upgrade(w, m, w.p.tahunan), penuh = (await w.exec('select class_sessions as n from package where id = $1', [w.p.tahunan])).rows[0].n; eq((await w.kuota(m.id)).class, penuh - 4); for (const k of b) eq((await w.batal(m, k)).b.returned, true); eq((await w.kuota(m.id)).class, penuh);
+  const r = (await w.call(w.s.adm, 'POST', `/invoices/${i.id}/refund`, { reason: 'wrong_package', note: 'Salah pilih paket' })); eq(r.s, 200); eq((await w.call(w.s.own, 'POST', `/refunds/${r.b.id}/decide`, { approve: true })).s, 200); eq((await w.kuota(m.id)).class, 4);
+});
+
+test('upgrade: jadwal di luar masa aktif atau kuota baru dilepas', async t => {
+  const w = await dunia(t), m = await w.member('bulanan', 'bulanan'), ids = (await w.kelas({ weeks: 7 })).b.ids; for (const e of [ids[0], ids[1], ids[6]]) eq((await w.call(w.s.adm, 'POST', `/events/${e}/bookings`, { memberId: m.id })).s, 200);
+  await upgrade(w, m, await paket(w, 1)); assert.deepEqual(await isi(w, m), ['booked', 'cancelled', 'cancelled']); eq((await w.kuota(m.id)).class, 0); const k = (await w.kabar(m)).map(x => x.body).join(' '); assert.match(k, /Kuota di paket baru tidak cukup/); assert.match(k, /Masa aktif berubah setelah upgrade/);
+});
+
+test('freeze yang dibatalkan melepas jadwal di luar masa aktif', async t => {
+  const w = await dunia(t), m = await w.member('bulanan'), f = (await w.call(w.s.adm, 'POST', `/members/${m.id}/freezes`, { start: '2027-01-10', days: 14, reason: 'Dinas luar' })).b, [a] = (await w.kelas()).b.ids, [b] = (await w.kelas({ date: '2027-02-12' })).b.ids;
+  for (const e of [a, b]) eq((await w.call(w.s.adm, 'POST', `/events/${e}/bookings`, { memberId: m.id })).s, 200); eq((await w.call(w.s.adm, 'POST', `/freezes/${f.id}/end`)).s, 200); assert.deepEqual(await isi(w, m), ['booked', 'cancelled']); eq((await w.kuota(m.id)).class, 3);
+});
+
+test('jadwal yang dipindah ke tanggal freeze atau di luar masa aktif melepas pesertanya', async t => {
+  const w = await dunia(t), m = await w.member('bulanan', 'pt8'), o = await w.member('tahunan'), [e, f] = (await w.kelas({ weeks: 2 })).b.ids; for (const x of [e, f]) for (const y of [m, o]) eq((await w.pesan(y, x)).s, 200);
+  eq((await w.call(w.s.adm, 'POST', `/members/${m.id}/freezes`, { start: '2027-01-16', days: 7, reason: 'Dinas luar' })).s, 200); eq((await w.call(w.s.adm, 'PATCH', '/events/' + e, { date: '2027-01-18' })).b.released, 1); eq((await w.call(w.s.adm, 'PATCH', '/events/' + f, { date: '2027-03-10' })).b.released, 1);
+  assert.deepEqual(await isi(w, m), ['cancelled', 'cancelled']); assert.deepEqual(await isi(w, o), ['booked', 'booked']); assert.match((await w.kabar(m)).map(x => x.body).join(' '), /sedang freeze di/);
+  await w.hours(); const k = (await w.pt(m, '2027-01-07', '09:00')).b; const pindah = await w.call(w.s.adm, 'PATCH', '/events/' + k.eventId, { date: '2027-01-18' }); eq(pindah.b.error, 'frozen'); eq((await w.call(w.s.adm, 'GET', '/events/' + k.eventId)).b.people.length, 1);
+});
+
+test('kuota yang kembali karena freeze berlaku sejak freeze selesai', async t => {
+  const w = await dunia(t), m = await w.member('bulanan', 'bulanan', 'pt8'); await w.exec("delete from quota_entry where kind = 'free'"); w.to('2027-02-20T03:00:00Z'); await w.masukLagi(m);
+  eq((await w.call(w.s.adm, 'POST', `/members/${m.id}/pt`, { trainerId: w.arga, branchId: w.br[0], date: '2027-02-25', start: '09:00' })).s, 200); eq((await w.call(w.s.adm, 'POST', `/members/${m.id}/freezes`, { start: '2027-02-24', days: 30, reason: 'Dinas luar' })).s, 200);
+  eq((await w.exec("select expires_on::text as d from quota_entry where member_id = $1 and reason = 'return'", [m.id])).rows[0].d, '2027-04-24');
+});
+
+test('nama sesi PT mengikuti coach yang baru', async t => {
+  const w = await dunia(t), m = await w.member('bulanan'), mia = (await w.call(w.s.own, 'POST', '/staff', { name: 'Coach Mia', username: 'coach.mia', role: 'trainer', branchIds: [w.br[0]] })).b; await w.hours(); const k = (await w.pt(m, '2027-01-06', '09:00')).b;
+  eq((await w.call(w.s.adm, 'PATCH', '/events/' + k.eventId, { trainerId: mia.id })).s, 200); eq((await w.call(m.tok, 'GET', '/my')).b.schedule[0].name, 'PT bersama Coach Mia'); eq((await w.kabar(m))[0].title, 'Coach PT diganti');
+});
+
+test('tukar hari lama tetap dihitung walaupun kelas asalnya baru diubah kemudian', async t => {
+  const w = await dunia(t), m = await w.member('bulanan'), ids = (await w.kelas({ weeks: 4 })).b.ids, k = (await w.pesan(m, ids[0])).b.id, r = await w.call(m.tok, 'POST', `/my/bookings/${k}/move`, { eventId: ids[1] }); eq(r.s, 200); const sisa = async () => (await w.kal(m.tok, '/my/calendar')).rules.swapLeft, awal = await sisa();
+  w.plus(6e4); eq((await w.call(w.s.adm, 'PATCH', '/events/' + ids[0], { start: '19:00' })).s, 200); eq(await sisa(), awal);
+});
+
+test('admin hanya melihat jam kosong di cabangnya, dan aplikasi menerima zona waktu gym', async t => {
+  const w = await dunia(t); await w.hours(); const u = `/trainers/${w.arga}/slots?date=2027-01-06`; eq((await w.call(w.s.adm, 'GET', u)).b.length, 4); eq((await w.call(w.s.budi, 'GET', u)).b.length, 0); eq((await w.call(w.s.adm, 'GET', '/me')).b.gym.utcOffset, 420);
+});
+
+test('transaksi yang kalah deadlock diulang, kesalahan lain tidak', async () => {
+  let n = 0; const db = makeDb({ tx: async fn => { n++; if (n < 3) throw Object.assign(new Error('deadlock'), { code: '40P01' }); return fn({ query: async () => ({ rows: [] }) }); } }); eq(await db.gym('x', async () => 'ok'), 'ok'); eq(n, 3);
+  n = 0; const lain = makeDb({ tx: async () => { n++; throw Object.assign(new Error('ganda'), { code: '23505' }); } }); await assert.rejects(lain.gym('x', async () => 1), /ganda/); eq(n, 1);
 });

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app/calendar/common.dart';
 import 'package:gym_app/calendar/staff.dart';
 import 'package:gym_app/core/alerts.dart';
 import 'package:gym_app/core/state.dart';
@@ -23,7 +24,10 @@ Future<void> hariKe(WidgetTester t, String iso) => tekan(t, find.byKey(ValueKey(
 void main() {
   setUpAll(fonts);
   setUp(() => now = () => _rabu);
-  tearDown(() => now = DateTime.now);
+  tearDown(() {
+    now = DateTime.now;
+    gymOffset = null;
+  });
 
   test('jam diketik dengan beberapa cara', () {
     expect(
@@ -62,6 +66,29 @@ void main() {
     ];
     expect(plan(null), ['2027-01-07T16:00:00.000 Yoga pukul 18.00: Cabang A, Studio 1']);
     expect(plan({'booking': false}), isEmpty);
+  });
+
+  test('jadwal tampil dalam jam gym walaupun zona ponselnya berbeda', () {
+    const e = {'start': '2027-01-06T17:30:00.000Z', 'ends': '2027-01-06T18:30:00.000Z'};
+    gymOffset = 420;
+    expect(waktu(e), 'Kamis, 7 Jan pukul 00.30 sampai 01.30');
+    gymOffset = 540;
+    expect(waktu(e), 'Kamis, 7 Jan pukul 02.30 sampai 03.30');
+    now = () => DateTime.parse('2027-01-06T17:00:00.000Z');
+    expect(startOf(e).difference(gymNow()).inMinutes, 30);
+  });
+
+  testWidgets('coach memilih jam di luar jam kerja, member tidak', (t) async {
+    final api = RecordApi();
+    await masuk(t, 'Coach', api: api);
+    await tab(t, 'Kalender');
+    await tekan(t, find.text('Tambah'));
+    await tekan(t, find.text('Rani Puspita'));
+    await tekan(t, find.text('Pilih jam lain'));
+    await t.enterText(find.byKey(const ValueKey('start')), '19.30');
+    await tekan(t, find.widgetWithText(BusyButton, 'Pesan'));
+    final v = api.sent.entries.firstWhere((x) => x.key.endsWith('/pt')).value as Map;
+    expect((v['start'], v['date']), ('19:30', '2027-01-06'));
   });
 
   testWidgets('member: pesan kelas, tukar hari, lalu batal dan kuota kembali', (t) async {

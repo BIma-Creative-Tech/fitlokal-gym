@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { Reject, storable } from './util.js';
 import { audit, lockMember } from './billing.js';
 import { dateText, tell } from './notices.js';
+import { releaseRange } from './calendar.js';
 
 /** Nilai awal. Pemilik bisa mengubahnya di menu Aturan. */
 export const FREEZE_RULES = { freezeMinDays: 7, freezeMaxDays: 30, freezeDaysPerYear: 60, freezeAheadDays: 60 };
@@ -54,7 +55,8 @@ async function approve(q, ctx, f) {
   const c = await check(q, ctx, f.member_id, f, f.id);
   await shift(q, f.member_id, c.periodId, f.days);
   await q.query("update member_freeze set status = 'approved', period_id = $2, decided_by = $3, decided_at = $4 where id = $1", [f.id, c.periodId, ctx.actorId, ctx.now]);
-  await audit(q, ctx, 'freeze.approve', 'freeze', f.id, { start: f.start, days: f.days });
+  const released = await releaseRange(q, ctx, f.member_id, f.start, f.ends, 'Membership sedang freeze');
+  await audit(q, ctx, 'freeze.approve', 'freeze', f.id, { start: f.start, days: f.days, released });
   await tell(q, ctx, f.member_id, 'freeze', 'Freeze disetujui', `${dateText(f.start)} sampai ${dateText(f.ends)}. Masa aktif diperpanjang ${f.days} hari.`);
   return one(q, f.id);
 }

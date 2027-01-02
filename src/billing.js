@@ -3,6 +3,7 @@ import { Reject, daysBetween } from './util.js';
 import { cancelReferral, rewardReferral } from './rewards.js';
 import { dateText, rupiah, tell } from './notices.js';
 import { freezeAhead } from './freeze.js';
+import { releaseRange } from './calendar.js';
 export const audit = (q, ctx, action, entity, id, detail = {}) => q.query('insert into audit_log (gym_id, actor_id, action, entity, entity_id, detail, at) values ($1,$2,$3,$4,$5,$6,$7)', [ctx.gym.id, ctx.actorId, action, entity, id, detail, ctx.now]);
 const emit = (q, ctx, key, topic, payload) => q.query('insert into outbox (gym_id, event_key, topic, payload, created_at) values ($1,$2,$3,$4,$5) on conflict do nothing', [ctx.gym.id, key, topic, payload, ctx.now]);
 export const nextNumber = async (q, gymId, key) => (await q.one('insert into counter (gym_id, key, n) values ($1,$2,1) on conflict (gym_id, key) do update set n = counter.n + 1 returning n', [gymId, key])).n;
@@ -14,9 +15,10 @@ export const activeUntil = async (q, memberId, today) => {
   const r = await q.rows(PERIODS + ' and upper(during) > $2::date order by lower(during)', [memberId, today]), now = r.find(p => p.start <= today), freeze = await freezeAhead(q, memberId, today);
   return { active: !!now && !freeze?.now, frozen: !!freeze?.now, until: r.length ? r.at(-1).ends : null, periods: r, freeze };
 };
-export const quotas = async (q, memberId, today) => { // kuota kedaluwarsa dihitung per invoice
-  const r = await q.rows('select kind, sum(n)::int as n from (select kind, invoice_id, sum(delta) as n, coalesce((select upper(during) - 1 from membership_period p where p.invoice_id = e.invoice_id and p.status = \'active\'), max(expires_on)) as exp from quota_entry e where member_id = $1 group by kind, invoice_id) x where (exp is null or exp >= $2::date) and n > 0 group by kind', [memberId, today]);
-  return { pt: 0, class: 0, free: 0, ...Object.fromEntries(r.map(x => [x.kind, x.n])) };
+/** Sisa kuota per kelompok yang habis bersama. Kuota membership mengikuti masa aktifnya, termasuk bila bergeser karena freeze. Kuota yang kembali dari pembatalan (`lot`) punya masa berlaku sendiri. */
+export const lots = (q, memberId) => q.rows("select kind, invoice_id, lot, sum(delta)::int as n, case when lot is null then coalesce((select upper(during) - 1 from membership_period p where p.invoice_id = e.invoice_id and p.status = 'active'), max(expires_on)) else max(expires_on) end as exp from quota_entry e where member_id = $1 group by kind, invoice_id, lot", [memberId]);
+export const quotas = async (q, memberId, today) => {
+  const r = { pt: 0, class: 0, free: 0 }; for (const l of await lots(q, memberId)) if (l.n > 0 && (l.exp === null || l.exp >= today)) r[l.kind] += l.n; return r;
 };
 
 /** Sisa nilai dihitung dari semua masa aktif mulai hari ini, termasuk yang dibayar di muka. Dikali dulu baru dibagi supaya tidak meleset karena pecahan. */
@@ -57,7 +59,7 @@ async function settle(q, ctx, inv) {
     first = !await q.one("select 1 from membership_period where member_id = $1 and status <> 'refunded'", [inv.member_id]);
     if (inv.kind === 'upgrade') { // sisa kuota paket lama ikut diganti, kecuali sesi gratis
       const old = (await q.rows("update membership_period set status = 'replaced', replaced_by = $2 where member_id = $1 and status = 'active' and upper(during) > $3::date returning invoice_id", [inv.member_id, inv.id, ctx.today])).map(x => x.invoice_id);
-      await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, cause_id, expires_on, at) select gym_id, member_id, invoice_id, kind, -sum(delta), 'upgrade', $2, max(expires_on), $3 from quota_entry where invoice_id = any($1) and kind <> 'free' group by gym_id, member_id, invoice_id, kind having sum(delta) > 0", [old, inv.id, ctx.now]);
+      await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, lot, delta, reason, cause_id, expires_on, at) select gym_id, member_id, invoice_id, kind, lot, -sum(delta), 'upgrade', $2, max(expires_on), $3 from quota_entry where invoice_id = any($1) and kind <> 'free' group by gym_id, member_id, invoice_id, kind, lot having sum(delta) > 0", [old, inv.id, ctx.now]);
     }
     const p = await q.one("insert into membership_period (gym_id, member_id, invoice_id, during, value) select $1,$2,$3, daterange(s, (s + make_interval(months => $5::int))::date), $6 from (select case when $4::date is null then $7::date else $4::date + 1 end as s) x returning (upper(during) - 1) as ends",
       [ctx.gym.id, inv.member_id, inv.id, inv.kind === 'upgrade' ? null : st.until, s.months * inv.qty, inv.gross, ctx.today]);
@@ -140,12 +142,13 @@ async function cancelPaid(q, ctx, inv) {
   if (per && await freezeAhead(q, inv.member_id, ctx.today)) throw new Reject(409, 'frozen', 'Member sedang atau akan freeze. Hentikan freeze dulu.');
   if (per && per.status !== 'active') throw new Reject(409, 'replaced', 'Masa aktif dari tagihan ini sudah diganti lewat upgrade.');
   if (per && await q.one("select 1 from membership_period where member_id = $1 and status = 'active' and lower(during) >= $2::date", [inv.member_id, per.u])) throw new Reject(409, 'has_later', 'Ada perpanjangan setelah tagihan ini. Kembalikan yang terakhir dulu.');
-  if (await q.one("select 1 from quota_entry where invoice_id = $1 and delta < 0 and reason <> 'upgrade'", [inv.id])) throw new Reject(409, 'quota_used', 'Sebagian sesi dari tagihan ini sudah dipakai.');
+  if ((await q.one("select coalesce(sum(delta), 0)::int as n from quota_entry where invoice_id = $1 and reason in ('booking', 'return')", [inv.id])).n < 0) throw new Reject(409, 'quota_used', 'Sebagian sesi dari tagihan ini sudah dipakai atau dipesan. Batalkan dulu jadwalnya.');
   if (per) {
     await q.query("update membership_period set status = 'refunded' where id = $1", [per.id]); await q.query("update membership_period set status = 'active', replaced_by = null where replaced_by = $1", [inv.id]);
-    await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, cause_id, expires_on, at) select gym_id, member_id, invoice_id, kind, -delta, 'upgrade_refund', cause_id, expires_on, $2 from quota_entry where cause_id = $1 and reason = 'upgrade'", [inv.id, ctx.now]);
+    await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, lot, delta, reason, cause_id, expires_on, at) select gym_id, member_id, invoice_id, kind, lot, -delta, 'upgrade_refund', cause_id, expires_on, $2 from quota_entry where cause_id = $1 and reason = 'upgrade'", [inv.id, ctx.now]);
   }
-  await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, expires_on, at) select gym_id, member_id, invoice_id, kind, -sum(delta), 'refund', max(expires_on), $2 from quota_entry where invoice_id = $1 group by gym_id, member_id, invoice_id, kind having sum(delta) <> 0", [inv.id, ctx.now]);
+  await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, lot, delta, reason, expires_on, at) select gym_id, member_id, invoice_id, kind, lot, -sum(delta), 'refund', max(expires_on), $2 from quota_entry where invoice_id = $1 group by gym_id, member_id, invoice_id, kind, lot having sum(delta) <> 0", [inv.id, ctx.now]);
+  if (per) await releaseRange(q, ctx, inv.member_id, ctx.today, new Date(Date.parse(per.u) - 864e5).toISOString().slice(0, 10), 'Membership dibatalkan', true);
   await cancelReferral(q, ctx, inv.id);
   await q.query("update invoice set status = 'refunded' where id = $1", [inv.id]);
 }

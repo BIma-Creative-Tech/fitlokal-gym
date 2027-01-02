@@ -1,0 +1,133 @@
+@Tags(['server'])
+library;
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app/core/api.dart';
+import 'package:gym_app/core/state.dart';
+import 'package:gym_app/core/store.dart';
+import 'package:gym_app/core/util.dart';
+import 'package:gym_app/training/models.dart';
+
+/// Aplikasi dengan backend asli. Jalankan `npm run dev` dulu, lalu isi SERVER=http://127.0.0.1:3900.
+void main() {
+  final url = Platform.environment['SERVER'];
+  test('login pertama, ganti password, tagihan, dan sinkronisasi dua ponsel', () async {
+    HttpOverrides.global = null;
+    final adm = HttpApi(url!), lib = Library.parse(File('assets/gerakan.json').readAsStringSync());
+    adm.token = (await adm.call('POST', '/login', {
+      'gym': 'contoh',
+      'username': 'dewi.admin',
+      'password': 'contoh-password',
+    }))['token'];
+    final branch = (await adm.call('GET', '/me'))['branches'][0]['id'];
+    final pkg = (await adm.call('GET', '/packages')).firstWhere((p) => p['name'] == 'Membership Bulanan');
+    final phone = '0812${DateTime.now().millisecondsSinceEpoch % 100000000}'.padRight(12, '0');
+    final m = await adm.call('POST', '/members', {
+      'name': 'Uji Aplikasi',
+      'phone': phone,
+      'branchId': branch,
+      'privacyAccepted': true,
+    });
+    final inv = await adm.call('POST', '/members/${m['id']}/invoices', {'packageId': pkg['id']});
+    await adm.call('POST', '/invoices/${inv['id']}/payments', {'amount': 350000, 'method': 'cash', 'key': uuid()});
+    final l = await adm.call('POST', '/members/${m['id']}/login');
+    AppState phoneOf() =>
+        AppState(api: HttpApi(url), disk: MemoryDisk(), vault: MemoryVault(), library: lib, gym: 'contoh');
+
+    final a = phoneOf();
+    await expectLater(a.login('contoh', l['username'], 'salah-password'), throwsA(isA<ApiError>()));
+    await a.login('contoh', l['username'], l['temporaryPassword']);
+    expect(a.phase, Phase.changePassword);
+    await a.changePassword(l['temporaryPassword'], 'password-baru-uji');
+    expect(a.phase, Phase.ready);
+    expect(a.membership['active'], true);
+    await adm.call('PUT', '/branches/$branch/equipment', {'equipment': 'Leg press', 'status': 'perbaikan'});
+    await adm.call('POST', '/visits/scan', {'branchId': branch, 'token': (await a.api.call('GET', '/my/qr'))['token']});
+    await a.refresh();
+    expect(a.unavailable, {'Leg press'});
+    expect(a.openVisit, isNotNull);
+
+    // Semua jenis catatan diterima server dengan bentuk yang dikirim aplikasi.
+    await a.setConsent('health', true);
+    a.startWorkout(
+      a.coach.start('Uji', [
+        RoutineItem('Lat pulldown', 3, 10),
+        RoutineItem('Plank', 2, 30),
+        RoutineItem('Treadmill', 1, 20),
+      ]),
+    );
+    for (final x in a.active!.items) {
+      x.note = 'Catatan';
+      for (final r in x.sets) {
+        r
+          ..rir = 2
+          ..done = true;
+      }
+    }
+    a.active!.items.first.sets.insert(0, SetRow(type: 'P', kg: 10, reps: 10, done: true));
+    expect(await a.finishWorkout(), isNotNull);
+    for (final r in a.coach.composePlan(days: 3, minutes: 45)) {
+      await a.put('routine', r.id, r.toJson());
+    }
+    await a.setPrefs({
+      'goal': 'kuat',
+      'level': 2,
+      'heightCm': 165.5,
+      'injury': ['lutut'],
+      'rir': true,
+      'restCompound': 90,
+      'plan': Plan(start: DateTime(2027, 1, 4), weeks: 6).toJson(),
+    });
+    await a.toggle('favorites', 'Plank');
+    await a.put('exercise', uuid(), {
+      'name': 'Gerakan saya',
+      'equipment': 'Dumbbell',
+      'muscle': 'Dada',
+      'pattern': 'bench',
+      'startKg': 7.5,
+    });
+    final mid = uuid();
+    await a.put('measure', mid, Measure(mid, DateTime(2027, 1, 4), {'weight': 68.5, 'waist': 80}).toJson());
+    await a.syncNow();
+    expect(a.store!.failed.map((d) => '${d.kind}: ${d.error}'), isEmpty);
+    expect(a.store!.pending, 0);
+    await a.api.call('PUT', '/my/visits/${a.openVisit!['id']}/condition', {
+      'phase': 'in',
+      'energy': 4,
+      'sleepHours': 7,
+      'weightKg': 68.5,
+      'pain': 'bahu',
+    });
+    await a.api.call('POST', '/my/invoices', {'packageId': pkg['id'], 'qty': 3});
+
+    final b = phoneOf();
+    await b.login('contoh', l['username'], 'password-baru-uji');
+    await b.syncNow();
+    expect(b.workouts.single.items.first.sets.length, 4);
+    expect(b.routines.length, 3);
+    expect(b.prefs.plan!.weeks, 6);
+    expect(b.coach.find('Gerakan saya')!.startKg, 7.5);
+    expect(b.measures.single.values['waist'], 80);
+    expect(b.invoices.where((i) => i['status'] == 'open').single['amount'], 1050000);
+    expect(b.openVisit!['condition']['in']['energy'], 4);
+
+    // A mencatat saat offline, lalu izin dicabut di B. Tidak ada data kesehatan yang tertinggal di A.
+    await a.setPrefs({'heightCm': 170, 'level': 3});
+    await a.put('measure', uuid(), {'on': '2027-01-05', 'weight': 67});
+    await b.setConsent('health', false);
+    await b.toggle('favorites', 'Lat pulldown');
+    await b.syncNow();
+    await a.syncNow();
+    expect(a.consent('health'), false);
+    expect(a.store!.unsaved, 0);
+    expect(a.prefs.j['level'], 3, reason: 'pengaturan lain tetap tersimpan');
+    expect(a.prefs.j['favorites'], ['Plank', 'Lat pulldown']);
+    expect(a.measures, isEmpty);
+    expect(a.prefs.heightCm, isNull);
+    expect(a.prefs.goal, 'kuat');
+    a.dispose();
+    b.dispose();
+  }, skip: url == null ? 'SERVER belum diisi' : false);
+}

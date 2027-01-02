@@ -17,9 +17,9 @@ async function siapkan() {
   const lite = await PGlite.create({ extensions: { btree_gist }, parsers }); await lite.exec(sql()); const exec = (s, p) => lite.query(s, p), a = await seed(exec), other = await seed(exec, { slug: 'gymlain', name: 'Gym Lain' });
   const dump = await lite.dumpDataDir('none'); await lite.close(); return { dump, a, other };
 }
-export async function setup() {
+export async function setup({ limits = {} } = {}) {
   const x = await openLite(), clock = { t: new Date('2027-01-04T03:00:00Z') }; // Senin 10.00 WIB
-  const app = await buildApp({ db: x.db, qrSecret: 'rahasia-untuk-test-saja-0123456789abcd', now: () => new Date(clock.t), limits: { login: 1000, register: 1000, all: 1e5 } });
+  const app = await buildApp({ db: x.db, qrSecret: 'rahasia-untuk-test-saja-0123456789abcd', now: () => new Date(clock.t), limits: { login: 1000, register: 1000, all: 1e5, token: 1e5, ...limits } });
   const call = (token, method, url, payload, headers = {}) => app.inject({ method, url: '/v1' + url, payload, headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), ...headers } }).then(r => ({ s: r.statusCode, b: r.body ? r.json() : null, h: r.headers }));
   const login = async (username, gym = 'contoh', password = PASSWORD) => (await call(null, 'POST', '/login', { gym, username, password })).b.token;
   return { ...x, app, call, login, clock, to: iso => { clock.t = new Date(iso); }, plus: ms => { clock.t = new Date(+clock.t + ms); }, close: async () => { await app.close(); await x.db.close(); } };

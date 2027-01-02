@@ -7,6 +7,7 @@ import * as auth from './auth.js';
 import * as bill from './billing.js';
 import * as mem from './members.js';
 import { scan } from './visits.js';
+import * as train from './training.js';
 
 const id = z.uuid(), text = (n, min = 1) => z.string().trim().min(min).max(n), day = z.iso.date(), money = z.number().int().min(0).max(1e10);
 const consents = z.strictObject(Object.fromEntries(mem.CONSENTS.map(k => [k, z.boolean().optional()])));
@@ -35,10 +36,12 @@ const S = {
 const parse = (s, v) => { const r = s.safeParse(v ?? {}); if (!r.success) { const i = r.error.issues[0]; throw new Reject(400, 'invalid', /^(Invalid|Too|Unrecognized)/.test(i.message) ? `Isian ${i.path.join('.') || 'data'} tidak valid.` : i.message, { field: i.path.join('.') }); } return r.data; };
 const WEB = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
-export async function buildApp({ db, qrSecret, now = () => new Date(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300 } }) {
+export async function buildApp({ db, qrSecret, now = () => new Date(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300, token: 1500 } }) {
   if (!qrSecret || qrSecret.length < 32) throw new Error('QR_SECRET minimal 32 karakter');
   const app = Fastify({ logger: logger && { ...(logger === true ? {} : logger), serializers: { req: r => ({ method: r.method, path: r.url.split('?')[0], ip: r.ip }) } }, trustProxy, bodyLimit: 1e6 });
-  await app.register(rateLimit, { max: limits.all, timeWindow: '1 minute', errorResponseBuilder: () => new Reject(429, 'rate', 'Terlalu banyak permintaan. Coba lagi sebentar.') });
+  // Banyak ponsel memakai satu IP di WiFi gym. Permintaan dengan token punya batas sendiri per IP yang lebih longgar.
+  const byIp = req => req.ip, hasToken = req => /^Bearer ./.test(req.headers.authorization ?? '') || (req.headers.cookie ?? '').includes(auth.COOKIE + '=');
+  await app.register(rateLimit, { keyGenerator: req => (hasToken(req) ? 't:' : '') + req.ip, max: (req, key) => key.startsWith('t:') ? limits.token : limits.all, timeWindow: '1 minute', errorResponseBuilder: () => new Reject(429, 'rate', 'Terlalu banyak permintaan. Coba lagi sebentar.') });
   app.addHook('onSend', async (req, rep) => { rep.headers({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" }); if (req.url.startsWith('/v1/')) rep.header('cache-control', 'no-store'); });
   app.setErrorHandler((e, req, rep) => {
     if (e instanceof Reject) return rep.code(e.status).send({ error: e.code, message: e.message, ...e.extra });
@@ -70,7 +73,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), cookieSec
   const invoices = (q, memberId) => q.rows('select i.*, (select coalesce(sum(amount),0)::bigint from payment p where p.invoice_id = i.id and not p.excess) as paid from invoice i where member_id = $1 order by created_at desc', [memberId]);
 
   // --- akun
-  app.post('/v1/login', { config: { rateLimit: { max: limits.login, timeWindow: '1 minute' } } }, async (req, rep) => {
+  app.post('/v1/login', { config: { rateLimit: { keyGenerator: byIp, max: limits.login, timeWindow: '1 minute' } } }, async (req, rep) => {
     const b = parse(S.login, req.body), { maxAge, ...r } = await auth.login(db, await db.findGym(b.gym), b.username, b.password, now(), req.ip);
     if (req.headers['x-requested-with'] !== 'gym') return r;
     rep.header('set-cookie', `${auth.COOKIE}=${r.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${cookieSecure ? '; Secure' : ''}`); const { token, ...web } = r; return web;
@@ -78,7 +81,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), cookieSec
   on('POST', '/logout', ANY, async ({ q, ctx, rep }) => { await q.query('delete from session where token_hash = $1', [sha(ctx.token)]); rep.header('set-cookie', `${auth.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`); return { ok: true }; }, { allowTemp: true });
   on('POST', '/password', ANY, async ({ q, ctx, req }) => { await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); return { ok: true }; }, { allowTemp: true });
   on('GET', '/me', ANY, async ({ q, ctx }) => ({ name: ctx.me.name, role: ctx.me.role, mustChange: ctx.me.must_change, gym: { name: ctx.gym.name, rules: ctx.me.role === 'member' ? undefined : ctx.gym.rules }, today: ctx.today, branches: (await q.rows('select id, name from branch where active order by name')).filter(b => !ctx.me.branches || ctx.me.role === 'member' || ctx.me.branches.includes(b.id)) }), { allowTemp: true });
-  app.post('/v1/register', { config: { rateLimit: { max: limits.register, timeWindow: '1 minute' } } }, async req => {
+  app.post('/v1/register', { config: { rateLimit: { keyGenerator: byIp, max: limits.register, timeWindow: '1 minute' } } }, async req => {
     const b = parse(S.register, req.body), gym = await db.findGym(b.gym); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.');
     // Jawaban sama walaupun nomor sudah terdaftar, supaya keanggotaan seseorang tidak bisa ditebak dari luar.
     await db.gym(gym.id, async q => mem.createMember(q, await ctxOf(q, gym.id, null), b)).catch(e => { if (!['phone_used', '23505'].includes(e.code)) throw e; });
@@ -130,6 +133,14 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), cookieSec
   // --- kunjungan. Member boleh masuk di semua cabang, jadi pencarian meja depan lintas cabang dengan data seperlunya.
   on('GET', '/frontdesk/search', STAFF, ({ q, ctx, req }) => { const s = String(req.query.q ?? '').trim().slice(0, 60); if (s.length < 3) throw new Reject(400, 'invalid', 'Ketik minimal 3 huruf.'); return q.rows("select m.id, m.code, m.name, exists (select 1 from membership_period p where p.member_id = m.id and p.status = 'active' and p.during @> $2::date) as active, exists (select 1 from visit v where v.member_id = m.id and v.out_at is null and v.in_on = $2::date) as inside from member m where m.status = 'joined' and (m.name ilike $1 or m.code ilike $1) order by m.name limit 10", [`%${s.replace(/[\\%_]/g, '\\$&')}%`, ctx.today]); });
   on('POST', '/visits/scan', STAFF, async ({ q, ctx, req }) => { const b = parse(S.scan, req.body); ctx.mine(b.branchId); if (!await q.one('select 1 from branch where id = $1 and active', [b.branchId])) throw new Reject(404, 'not_found', 'Cabang tidak ditemukan.'); const memberId = b.memberId ?? readQr(qrSecret, ctx.gym.id, b.token, +ctx.now); if (!memberId) throw new Reject(422, 'bad_qr', 'Kode QR sudah berganti atau tidak valid. Minta member membuka kartunya lagi.'); return scan(q, ctx, { memberId, branchId: b.branchId, manual: !!b.memberId }); });
+
+  // --- latihan
+  on('GET', '/equipment', ANY, ({ q, ctx }) => train.equipment(q, ctx.me.role === 'member' ? null : ctx.me.branches));
+  on('PUT', '/branches/:id/equipment', STAFF, async ({ q, ctx, req }) => {
+    const b = parse(train.equipmentBody, req.body); ctx.mine(req.params.id); if (!await q.one('select 1 from branch where id = $1', [req.params.id])) throw new Reject(404, 'not_found', 'Cabang tidak ditemukan.');
+    await q.query('insert into branch_equipment (gym_id, branch_id, equipment, status) values ($1,$2,$3,$4) on conflict (gym_id, branch_id, equipment) do update set status = excluded.status', [ctx.gym.id, req.params.id, b.equipment, b.status]); await bill.audit(q, ctx, 'equipment.update', 'branch', req.params.id, b); return { ok: true };
+  });
+  on('POST', '/my/sync', ME, ({ q, ctx, req }) => train.sync(q, ctx, parse(train.syncBody, req.body)));
 
   // --- aplikasi member
   on('GET', '/my', ME, async ({ q, ctx }) => view(q, ctx, ctx.member));

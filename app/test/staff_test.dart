@@ -65,7 +65,15 @@ Future<void> tekan(WidgetTester t, Finder f) async {
 Future<void> menu(WidgetTester t, String page) async {
   await tab(t, 'Menu');
   await t.pumpAndSettle();
-  await tekan(t, find.descendant(of: find.byType(Drawer), matching: find.text(page)));
+  final drawer = find.byType(Drawer), f = find.descendant(of: drawer, matching: find.text(page));
+  if (f.evaluate().isEmpty) {
+    await t.scrollUntilVisible(
+      f,
+      200,
+      scrollable: find.descendant(of: drawer, matching: find.byType(Scrollable)).first,
+    );
+  }
+  await tekan(t, f);
 }
 
 Future<void> mundur(WidgetTester t) async {

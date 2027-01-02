@@ -24,6 +24,8 @@ class _NoticeScreenState extends State<NoticeScreen> {
     'reward': Icons.emoji_events_outlined,
     'account': Icons.person_outline,
     'training': Icons.fitness_center,
+    'schedule': Icons.calendar_month_outlined,
+    'freeze': Icons.ac_unit,
   };
 
   /// Yang belum dibaca saat layar dibuka tetap bertanda, walaupun di server sudah dicatat terbaca.
@@ -121,12 +123,17 @@ class _ReminderSheetState extends State<ReminderSheet> with WidgetsBindingObserv
     if (mounted) setState(() => _exact = e);
   }
 
-  Future<void> _save({String? Function()? workout, bool? due, bool? rest}) async {
+  Future<void> _save({String? Function()? workout, bool? due, bool? booking, bool? rest}) async {
     final r = _s.prefs.remind;
     await _s.setPrefs({
-      'remind': {'workout': workout == null ? r.workout : workout(), 'due': due ?? r.due, 'rest': rest ?? r.rest},
+      'remind': {
+        'workout': workout == null ? r.workout : workout(),
+        'due': due ?? r.due,
+        'booking': booking ?? r.booking,
+        'rest': rest ?? r.rest,
+      },
     });
-    if ((workout?.call() != null || due == true || rest == true) && !_allowed) await _ask();
+    if ((workout?.call() != null || due == true || booking == true || rest == true) && !_allowed) await _ask();
   }
 
   Future<void> _ask() async {
@@ -162,6 +169,7 @@ class _ReminderSheetState extends State<ReminderSheet> with WidgetsBindingObserv
         (v) => _save(workout: () => v ? '18:00' : null),
       ),
       if (r.workout != null) Pick('Jam', times, r.workout!, (v) => _save(workout: () => v)),
+      toggle('Kelas dan sesi PT', '2 jam sebelum jadwal yang sudah dipesan', r.booking, (v) => _save(booking: v)),
       toggle(
         'Masa aktif dan tagihan',
         '7, 3, dan 1 hari sebelum membership habis, dan saat tagihan jatuh tempo',
@@ -181,5 +189,6 @@ class _ReminderSheetState extends State<ReminderSheet> with WidgetsBindingObserv
 Map<String, dynamic> remindFromQuiz(String time, RemindPrefs old) => {
   'workout': const {'pagi': '07:00', 'siang': '12:00', 'malam': '18:00'}[time],
   'due': old.due,
+  'booking': old.booking,
   'rest': old.rest,
 };

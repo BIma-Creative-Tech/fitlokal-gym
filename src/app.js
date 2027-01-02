@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { Reject, localDate, phone, qrToken, readQr, sha, storable } from './util.js';
+import { Reject, localDate, phone, qrToken, readQr, sha, storable, offsetOf } from './util.js';
 import * as auth from './auth.js';
 import * as bill from './billing.js';
 import * as mem from './members.js';
@@ -10,6 +10,7 @@ import { scan } from './visits.js';
 import * as train from './training.js';
 import * as coach from './coach.js';
 import { expiring, report } from './report.js';
+import * as cal from './calendar.js';
 import { markRead, notices } from './notices.js';
 import * as photo from './photos.js';
 import * as otp from './otp.js';
@@ -40,13 +41,13 @@ const S = {
   decide: z.strictObject({ approve: z.boolean(), note: text(300).optional() }).refine(d => d.approve || d.note, 'Isi alasan penolakan.'),
   scan: z.strictObject({ branchId: id, token: text(120).optional(), memberId: id.optional() }).refine(s => !s.token !== !s.memberId, 'Kirim kode QR atau member.'),
   cond: z.strictObject({ phase: z.enum(['in', 'out']), energy: z.number().int().min(1).max(5).optional(), sleepHours: z.number().min(0).max(24).optional(), pain: text(100).optional(), weightKg: z.number().min(20).max(350).optional() }),
-  rules: z.strictObject({ cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6), photoMax: z.number().int().min(0).max(500), otpPerDay: z.number().int().min(0).max(1e5), pointVisit: pts, streakDays: z.number().int().min(1).max(7), streakWeeks: z.number().int().min(1).max(52), pointStreak: pts, pointReferral: pts, pointDays: z.number().int().min(30).max(1095), ...frz.freezeRules }).partial(),
+  rules: z.strictObject({ ...cal.calendarRules, cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6), photoMax: z.number().int().min(0).max(500), otpPerDay: z.number().int().min(0).max(1e5), pointVisit: pts, streakDays: z.number().int().min(1).max(7), streakWeeks: z.number().int().min(1).max(52), pointStreak: pts, pointReferral: pts, pointDays: z.number().int().min(30).max(1095), ...frz.freezeRules }).partial(),
   photo: z.strictObject({ image: z.base64().min(100).max(950_000, 'Foto terlalu besar.') }),
   consents,
 };
 const parse = (s, v) => { const r = s.safeParse(v ?? {}); if (!r.success) { const i = r.error.issues[0]; throw new Reject(400, 'invalid', /^(Invalid|Too|Unrecognized)/.test(i.message) ? `Isian ${i.path.join('.') || 'data'} tidak valid.` : i.message, { field: i.path.join('.') }); } return r.data; };
 /** Aturan yang ditambahkan setelah gym dibuat. Nilai di database menang. */
-const RULES = { scanPerDay: 10, scanPerMonth: 3000, photoMax: 60, otpPerDay: 300, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365, ...frz.FREEZE_RULES };
+const RULES = { ...cal.CALENDAR_RULES, scanPerDay: 10, scanPerMonth: 3000, photoMax: 60, otpPerDay: 300, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365, ...frz.FREEZE_RULES };
 const WEB = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
 export async function buildApp({ db, qrSecret, now = () => new Date(), vision = null, photoKeys = [], senders = new Map(), foods = loadFoods(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300, token: 1500 } }) {
@@ -58,6 +59,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   app.addHook('onSend', async (req, rep) => { rep.headers({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" }); if (req.url.startsWith('/v1/')) rep.header('cache-control', 'no-store'); });
   app.setErrorHandler((e, req, rep) => {
     if (e instanceof Reject) return rep.code(e.status).send({ error: e.code, message: e.message, ...e.extra });
+    if (e.code === '23P01' && cal.CLASH[e.constraint]) return rep.code(409).send({ error: 'clash', message: cal.CLASH[e.constraint] });
     if (['23505', '23P01', '40001', '40P01'].includes(e.code)) return rep.code(409).send({ error: 'conflict', message: 'Data baru saja berubah. Muat ulang lalu coba lagi.' });
     if (e.statusCode >= 400 && e.statusCode < 500) return rep.code(e.statusCode).send({ error: 'invalid', message: 'Permintaan tidak valid.' });
     req.log.error(e); return rep.code(500).send({ error: 'server', message: 'Terjadi kesalahan di server.' });
@@ -120,7 +122,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
   on('POST', '/logout', ANY, async ({ q, ctx, rep }) => { await q.query('delete from session where token_hash = $1', [sha(ctx.token)]); rep.header('set-cookie', `${auth.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`); return { ok: true }; }, { allowTemp: true });
   on('POST', '/password', ANY, async ({ q, ctx, req }) => { await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); if (ctx.member) await photo.passwordChanged(q, ctx); return { ok: true }; }, { allowTemp: true });
-  on('GET', '/me', ANY, async ({ q, ctx }) => ({ id: ctx.me.id, name: ctx.me.name, role: ctx.me.role, mustChange: ctx.me.must_change, gym: { name: ctx.gym.name, rules: ctx.me.role === 'member' ? undefined : ctx.gym.rules }, today: ctx.today, branches: (await q.rows('select id, name from branch where active order by name')).filter(b => !ctx.me.branches || ctx.me.role === 'member' || ctx.me.branches.includes(b.id)) }), { allowTemp: true });
+  on('GET', '/me', ANY, async ({ q, ctx }) => ({ id: ctx.me.id, name: ctx.me.name, role: ctx.me.role, mustChange: ctx.me.must_change, gym: { name: ctx.gym.name, utcOffset: offsetOf(ctx.now, ctx.gym.timezone), rules: ctx.me.role === 'member' ? undefined : ctx.gym.rules }, today: ctx.today, branches: (await q.rows('select id, name from branch where active order by name')).filter(b => !ctx.me.branches || ctx.me.role === 'member' || ctx.me.branches.includes(b.id)) }), { allowTemp: true });
   app.post('/v1/register', { config: { rateLimit: { keyGenerator: byIp, max: limits.register, timeWindow: '1 minute' } } }, async req => {
     const b = parse(S.register, req.body), gym = await db.findGym(b.gym); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.');
     // Jawaban sama walaupun nomor sudah terdaftar, supaya keanggotaan seseorang tidak bisa ditebak dari luar.
@@ -206,6 +208,32 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
   on('POST', '/my/sync', ME, ({ q, ctx, req }) => train.sync(q, ctx, parse(train.syncBody, req.body)));
 
+  // --- kalender
+  const CREW = ['owner', 'admin', 'trainer'], q1 = (req, s) => parse(s, { ...req.query });
+  on('GET', '/calendar', CREW, ({ q, ctx, req }) => cal.calendar(q, ctx, q1(req, cal.body.range)));
+  on('GET', '/rooms', STAFF, ({ q, ctx }) => cal.rooms(q, ctx));
+  on('POST', '/rooms', STAFF, ({ q, ctx, req }) => cal.addRoom(q, ctx, parse(cal.body.room, req.body)));
+  on('PATCH', '/rooms/:id', STAFF, ({ q, ctx, req }) => cal.editRoom(q, ctx, req.params.id, parse(cal.body.roomEdit, req.body)));
+  on('GET', '/trainers', ANY, ({ q, ctx }) => cal.trainers(q, ctx));
+  on('PUT', '/trainers/:id/hours', STAFF, ({ q, ctx, req }) => cal.setHours(q, ctx, req.params.id, parse(cal.body.hours, req.body)));
+  on('GET', '/trainers/:id/slots', ANY, ({ q, ctx, req }) => cal.slots(q, ctx, req.params.id, parse(day, req.query.date)));
+  on('POST', '/events', STAFF, ({ q, ctx, req }) => cal.addEvents(q, ctx, parse(cal.body.event, req.body)));
+  on('GET', '/events/:id', CREW, ({ q, ctx, req }) => cal.eventDetail(q, ctx, req.params.id));
+  on('PATCH', '/events/:id', CREW, ({ q, ctx, req }) => cal.editEvent(q, ctx, req.params.id, parse(cal.body.eventEdit, req.body)));
+  on('POST', '/events/:id/cancel', CREW, ({ q, ctx, req }) => cal.cancelEvent(q, ctx, req.params.id, parse(cal.body.cancel, req.body)));
+  on('POST', '/events/:id/bookings', STAFF, async ({ q, ctx, req }) => cal.bookClass(q, ctx, req.params.id, parse(z.strictObject({ memberId: id }), req.body).memberId));
+  on('POST', '/bookings/:id/cancel', STAFF, ({ q, ctx, req }) => cal.cancelByStaff(q, ctx, req.params.id, parse(cal.body.release, req.body)));
+  on('POST', '/bookings/:id/mark', CREW, ({ q, ctx, req }) => cal.mark(q, ctx, req.params.id, parse(cal.body.mark, req.body)));
+  on('POST', '/members/:id/pt', CREW, async ({ q, ctx, req }) => {
+    const b = parse(cal.body.pt, req.body); if (ctx.me.role === 'trainer') { if (b.trainerId !== ctx.me.id || !await q.one('select 1 from member where id = $1 and coach_id = $2', [req.params.id, ctx.me.id])) throw new Reject(403, 'forbidden', 'Coach hanya bisa memesankan sesi dengan dirinya untuk member yang didampingi.'); } else { ctx.mine(b.branchId); }
+    return cal.bookPt(q, ctx, b, req.params.id);
+  });
+  on('GET', '/my/calendar', ME, ({ q, ctx, req }) => cal.myCalendar(q, ctx, q1(req, cal.body.range)));
+  on('POST', '/my/bookings', ME, ({ q, ctx, req }) => cal.bookClass(q, ctx, parse(z.strictObject({ eventId: id }), req.body).eventId, ctx.member.id));
+  on('POST', '/my/pt', ME, ({ q, ctx, req }) => cal.bookPt(q, ctx, parse(cal.body.pt, req.body), ctx.member.id));
+  on('POST', '/my/bookings/:id/cancel', ME, ({ q, ctx, req }) => cal.cancelMine(q, ctx, req.params.id));
+  on('POST', '/my/bookings/:id/move', ME, ({ q, ctx, req }) => cal.moveMine(q, ctx, req.params.id, parse(cal.body.move, req.body)));
+
   // --- makanan
   on('GET', '/foods', ANY, ({ req }) => req.query.v === foods.version ? { version: foods.version } : foods);
   on('POST', '/my/food-scan', ME, async ({ q, ctx, req }) => {
@@ -221,7 +249,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
 
   // --- aplikasi member
-  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id), photoEpoch: await photo.photoEpoch(q, ctx.member.id) }));
+  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id), photoEpoch: await photo.photoEpoch(q, ctx.member.id), schedule: await cal.upcoming(q, ctx) }));
   on('POST', '/my/notices/read', ME, ({ q, ctx, req }) => markRead(q, ctx, parse(z.strictObject({ upTo: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }), req.body).upTo));
   on('GET', '/my/freezes', ME, ({ q, ctx }) => frz.freezes(q, ctx.member.id, true));
   on('POST', '/my/freezes', ME, ({ q, ctx, req }) => frz.requestFreeze(q, ctx, ctx.member.id, parse(frz.freezeBody, req.body)));

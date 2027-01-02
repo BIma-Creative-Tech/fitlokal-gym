@@ -1,0 +1,358 @@
+import 'api.dart';
+import 'util.dart';
+
+/// Kalender tiruan untuk semua peran. Member contoh adalah 'demo', coach contoh adalah 'c1'.
+class DemoCalendar {
+  static const _branch = {'cabang-a': 'Cabang A', 'cabang-b': 'Cabang B'},
+      _coach = {'c1': 'Coach Arga', 'c2': 'Coach Nia'};
+  static const _people = {
+    'demo': 'Rani Puspita',
+    'm1': 'Bagas Pratama',
+    'm2': 'Sinta Maharani',
+    'm4': 'Maya Anggraini',
+    'm5': 'Tono Wijaya',
+  };
+  final _today = dayOf(now());
+  final quota = {'pt': 3, 'class': 2, 'free': 1};
+  final notices = <(String, String)>[];
+  late final rooms = [
+    {'id': 'r1', 'branch_id': 'cabang-a', 'branch': 'Cabang A', 'name': 'Studio 1', 'active': true},
+    {'id': 'r2', 'branch_id': 'cabang-b', 'branch': 'Cabang B', 'name': 'Studio Lantai 2', 'active': true},
+  ];
+  final _hours = <String, List<Map>>{
+    'c1': [
+      for (var d = 0; d < 6; d++)
+        {'weekday': d, 'branchId': 'cabang-a', 'branch': 'Cabang A', 'start': '08:00', 'end': '12:00'},
+      for (var d = 0; d < 5; d++)
+        {'weekday': d, 'branchId': 'cabang-a', 'branch': 'Cabang A', 'start': '16:00', 'end': '20:00'},
+    ],
+    'c2': [
+      for (var d = 1; d < 7; d++)
+        {'weekday': d, 'branchId': 'cabang-b', 'branch': 'Cabang B', 'start': '13:00', 'end': '18:00'},
+    ],
+  };
+  late final _events = <Map<String, dynamic>>[
+    for (var w = -1; w < 6; w++)
+      for (final (name, day, h, coach, branch, room, n) in const [
+        ('Yoga', 1, 18, 'c2', 'cabang-a', 'r1', 15),
+        ('HIIT', 3, 20, 'c1', 'cabang-a', 'r1', 12),
+        ('Body Combat', 5, 9, 'c2', 'cabang-b', 'r2', 3),
+      ])
+        _event(
+          'class',
+          name,
+          _at(w * 7 + day - _today.weekday + 1, h),
+          coach,
+          branch,
+          room: room,
+          capacity: n,
+          series: name,
+        ),
+    _event('pt', 'PT bersama Coach Arga', _at(0, _today.weekday == 7 ? 15 : 7), 'c1', 'cabang-a'),
+    _event('pt', 'PT bersama Coach Arga', _at(2, 15), 'c1', 'cabang-a'),
+  ];
+  late final _books = <Map<String, dynamic>>[
+    for (final e in _events.where((e) => e['kind'] == 'class'))
+      for (final m in const ['m1', 'm2', 'm4', 'm5'].take((e['capacity'] as int) == 3 ? 3 : 2)) _book(e, m, 'class'),
+    _book(_events[_events.length - 2], 'm2', 'pt'),
+    _book(_events.last, 'demo', 'pt'),
+    _book(_events.firstWhere((e) => e['name'] == 'Yoga' && DateTime.parse(e['start']).isAfter(now())), 'demo', 'class'),
+  ];
+
+  DateTime _at(int day, int h, [int m = 0]) => DateTime(_today.year, _today.month, _today.day + day, h, m);
+  Map<String, dynamic> _event(
+    String kind,
+    String name,
+    DateTime at,
+    String? coach,
+    String branch, {
+    String? room,
+    int capacity = 1,
+    String? series,
+    int minutes = 60,
+  }) => {
+    'id': uuid(),
+    'kind': kind,
+    'name': name,
+    'branch_id': branch,
+    'branch': _branch[branch],
+    'room_id': room,
+    'room': room == null ? null : rooms.firstWhere((r) => r['id'] == room)['name'],
+    'trainer_id': coach,
+    'trainer': _coach[coach],
+    'start': at.toUtc().toIso8601String(),
+    'ends': at.add(Duration(minutes: minutes)).toUtc().toIso8601String(),
+    'capacity': capacity,
+    'status': 'planned',
+    'cancel_reason': null,
+    'series_id': series,
+  };
+  Map<String, dynamic> _book(Map e, String m, String? kind) => {
+    'id': uuid(),
+    'event': e['id'],
+    'member_id': m,
+    'name': _people[m] ?? 'Member',
+    'code': 'GM00001',
+    'status': 'booked',
+    'quota_kind': kind,
+  };
+
+  DateTime _start(Map e) => DateTime.parse(e['start']).toLocal();
+  Iterable<Map<String, dynamic>> _of(Map e) =>
+      _books.where((b) => b['event'] == e['id'] && !['cancelled', 'moved'].contains(b['status']));
+  Map<String, dynamic> _view(Map<String, dynamic> e) => {...e, 'taken': _of(e).length};
+  Map<String, dynamic> _find(String id) => _events.firstWhere(
+    (e) => e['id'] == id,
+    orElse: () => throw ApiError('not_found', 'Jadwal tidak ditemukan.', 404),
+  );
+  Map<String, dynamic>? _mine(Map e) => _of(e).where((b) => b['member_id'] == 'demo').firstOrNull;
+  bool _busy(DateTime a, DateTime b, bool Function(Map e) same, [Object? skip]) => _events.any(
+    (e) =>
+        e['id'] != skip &&
+        e['status'] == 'planned' &&
+        same(e) &&
+        _start(e).isBefore(b) &&
+        DateTime.parse(e['ends']).toLocal().isAfter(a),
+  );
+  DateTime _time(Map b) {
+    final d = DateTime.parse(b['date']);
+    final [h, m] = '${b['start']}'.split(':').map(int.parse).toList();
+    return DateTime(d.year, d.month, d.day, h, m);
+  }
+
+  List<Map<String, dynamic>> upcoming() => [
+    for (final e in _events)
+      if (e['status'] == 'planned' && _start(e).isAfter(now()) && _mine(e) != null) _view(e),
+  ]..sort((a, b) => '${a['start']}'.compareTo(b['start']));
+
+  List<Map> _slots(String coach, String date) => [
+    for (final h in _hours[coach] ?? const <Map>[])
+      if (h['weekday'] == DateTime.parse(date).weekday - 1)
+        for (var x = int.parse('${h['start']}'.split(':').first); x < int.parse('${h['end']}'.split(':').first); x++)
+          if (_time({'date': date, 'start': '$x:00'}) case final t
+              when t.isAfter(now()) && !_busy(t, t.add(const Duration(hours: 1)), (e) => e['trainer_id'] == coach))
+            {'branch_id': h['branchId'], 'branch': h['branch'], 'start': '${'$x'.padLeft(2, '0')}:00'},
+  ];
+
+  String? _take(List<String> kinds) {
+    final k = kinds.where((k) => quota[k]! > 0).firstOrNull;
+    if (k == null) {
+      throw ApiError(
+        'no_quota',
+        kinds.first == 'class' ? 'Kuota kelas habis.' : 'Kuota PT habis. Beli paket PT dulu.',
+        409,
+      );
+    }
+    quota[k] = quota[k]! - 1;
+    return k;
+  }
+
+  Map<String, dynamic> _pt(Map b) {
+    final t = _time(b);
+    if (_busy(t, t.add(const Duration(hours: 1)), (e) => e['trainer_id'] == b['trainerId'])) {
+      throw ApiError('clash', 'Coach sudah punya jadwal lain di jam itu.', 409);
+    }
+    final e = _event('pt', 'PT bersama ${_coach[b['trainerId']]}', t, b['trainerId'], b['branchId']);
+    _events.add(e);
+    return e;
+  }
+
+  static const _rules = {
+    'cancelHours': 5,
+    'swapLeft': 2,
+    'swapPerMonth': 2,
+    'aheadDays': 30,
+    'minutes': 60,
+    'classQuota': true,
+    'returnDays': 30,
+  };
+  bool _free(Map e) => _start(e).difference(now()).inMinutes >= 300;
+
+  /// Null bila alamatnya bukan milik kalender.
+  Object? answer(String method, String path, Map b, String role) {
+    final u = Uri.parse(path), p = u.pathSegments, q = u.queryParameters;
+    List<Map<String, dynamic>> range(bool Function(Map e) ok) => [
+      for (final e in _events)
+        if (e['status'] == 'planned' &&
+            ok(e) &&
+            isoDay(_start(e)).compareTo(q['from']!) >= 0 &&
+            isoDay(_start(e)).compareTo(q['to']!) <= 0)
+          _view(e),
+    ]..sort((a, b) => '${a['start']}'.compareTo(b['start']));
+    switch ((method, p)) {
+      case ('GET', ['calendar']):
+        return range(
+          (e) =>
+              (role != 'trainer' || e['trainer_id'] == 'c1') &&
+              (role != 'admin' || e['branch_id'] == 'cabang-a') &&
+              (q['branchId'] == null || e['branch_id'] == q['branchId']),
+        );
+      case ('GET', ['my', 'calendar']):
+        return {
+          'rules': _rules,
+          'events': [
+            for (final e in range((e) => e['kind'] == 'class' || _mine(e) != null))
+              {
+                ...e,
+                'booking': switch (_mine(e)) {
+                  final k? => {'id': k['id'], 'status': k['status'], 'quota': k['quota_kind'], 'free': _free(e)},
+                  null => null,
+                },
+              },
+          ],
+        };
+      case ('POST', ['my', 'bookings']):
+        final e = _find(b['eventId']);
+        if (_of(e).length >= e['capacity']) throw ApiError('full', 'Kelas ini sudah penuh. Pilih jadwal lain.', 409);
+        final k = _book(e, 'demo', _take(['class']));
+        _books.add(k);
+        return {'id': k['id']};
+      case ('POST', ['my', 'pt']):
+        final kind = _take(['free', 'pt']), e = _pt(b), k = _book(e, 'demo', kind);
+        _books.add(k);
+        return {'id': k['id'], 'eventId': e['id'], 'warnings': []};
+      case ('POST', ['my', 'bookings', final id, final what]):
+        final k = _books.firstWhere((x) => x['id'] == id), e = _find(k['event']), back = _free(e);
+        if (what == 'move') {
+          if (!back) throw ApiError('late', 'Tukar hari paling lambat 5 jam sebelum jadwal.', 409);
+          k['status'] = 'moved';
+          final to = b['eventId'] == null ? _pt(b) : _find(b['eventId']), n = _book(to, 'demo', k['quota_kind']);
+          _books.add(n);
+          if (e['kind'] == 'pt') e['status'] = 'cancelled';
+          return {'id': n['id'], 'left': 1};
+        }
+        k['status'] = 'cancelled';
+        if (e['kind'] == 'pt') e['status'] = 'cancelled';
+        if (back) quota[k['quota_kind']] = quota[k['quota_kind']]! + 1;
+        return {'ok': true, 'returned': back};
+      case ('GET', ['trainers']):
+        return [
+          for (final c in _coach.entries) {'id': c.key, 'name': c.value, 'hours': _hours[c.key]},
+        ];
+      case ('GET', ['trainers', final id, 'slots']):
+        return _slots(id, q['date']!);
+      case ('PUT', ['trainers', final id, 'hours']):
+        _hours[id] = [
+          for (final h in b['hours']) {...h as Map, 'branch': _branch[h['branchId']]},
+        ];
+        return {'ok': true};
+      case ('GET', ['rooms']):
+        return [
+          for (final r in rooms)
+            if (role == 'owner' || r['branch_id'] == 'cabang-a') r,
+        ];
+      case ('POST', ['rooms']):
+        final r = {
+          'id': uuid(),
+          'branch_id': b['branchId'],
+          'branch': _branch[b['branchId']],
+          'name': b['name'],
+          'active': true,
+        };
+        rooms.add(r.cast<String, Object>());
+        return r;
+      case ('PATCH', ['rooms', final id]):
+        return rooms.firstWhere((r) => r['id'] == id)..addAll(b.cast<String, Object>());
+      case ('POST', ['events']):
+        final first = _time(b),
+            clash = <String>[],
+            out = <Map<String, dynamic>>[],
+            long = Duration(minutes: b['minutes']);
+        if (b['kind'] == 'class' && b['trainerId'] == null) {
+          throw ApiError('no_trainer', 'Pilih instruktur kelas.', 422);
+        }
+        if (first.isBefore(now())) throw ApiError('past', 'Jadwal tidak bisa dibuat di waktu yang sudah lewat.', 422);
+        for (var w = 0; w < (b['weeks'] ?? 1); w++) {
+          final t = DateTime(first.year, first.month, first.day + w * 7, first.hour, first.minute);
+          _busy(
+                t,
+                t.add(long),
+                (e) =>
+                    e['trainer_id'] != null && e['trainer_id'] == b['trainerId'] ||
+                    e['room_id'] != null && e['room_id'] == b['roomId'],
+              )
+              ? clash.add(isoDay(t))
+              : out.add(
+                  _event(
+                    b['kind'],
+                    b['name'],
+                    t,
+                    b['trainerId'],
+                    b['branchId'],
+                    room: b['roomId'],
+                    capacity: b['capacity'] ?? 1,
+                    minutes: b['minutes'],
+                    series: (b['weeks'] ?? 1) > 1 ? 'seri-${b['name']}' : null,
+                  ),
+                );
+        }
+        if (clash.isNotEmpty && (b['skip'] != true || out.isEmpty)) {
+          throw ApiError('clash', 'Coach atau ruang sudah terisi di ${clash.map(tglIso).join(', ')}.', 409);
+        }
+        _events.addAll(out);
+        return {
+          'ids': [for (final e in out) e['id']],
+          'skipped': clash,
+          'warnings': [],
+        };
+      case ('GET', ['events', final id]):
+        final e = _find(id);
+        return {
+          ..._view(e),
+          'people': [
+            for (final x in _of(e)) {...x, 'late': !_free(e)},
+          ],
+        };
+      case ('PATCH', ['events', final id]):
+        final e = _find(id),
+            old = _start(e),
+            long = b['minutes'] ?? DateTime.parse(e['ends']).difference(DateTime.parse(e['start'])).inMinutes;
+        final t = _time({'date': b['date'] ?? isoDay(old), 'start': b['start'] ?? jam(old).replaceAll('.', ':')});
+        final coach = b['trainerId'] ?? e['trainer_id'];
+        if (_busy(t, t.add(Duration(minutes: long)), (x) => x['trainer_id'] == coach, id)) {
+          throw ApiError('clash', 'Coach sudah punya jadwal lain di jam itu.', 409);
+        }
+        e
+          ..['start'] = t.toUtc().toIso8601String()
+          ..['ends'] = t.add(Duration(minutes: long)).toUtc().toIso8601String()
+          ..['name'] = b['name'] ?? e['name']
+          ..['capacity'] = b['capacity'] ?? e['capacity']
+          ..['trainer_id'] = coach
+          ..['trainer'] = _coach[coach];
+        if (b.containsKey('roomId')) {
+          e['room_id'] = b['roomId'];
+          e['room'] = rooms.where((r) => r['id'] == b['roomId']).firstOrNull?['name'];
+        }
+        return {'ok': true, 'told': _of(e).length, 'released': 0, 'warnings': []};
+      case ('POST', ['events', final id, 'cancel']):
+        final e = _find(id),
+            all = b['series'] == true
+                ? _events.where((x) => x['series_id'] == e['series_id'] && !_start(x).isBefore(_start(e))).toList()
+                : [e];
+        for (final x in all) {
+          x['status'] = 'cancelled';
+          x['cancel_reason'] = b['reason'];
+        }
+        return {'ok': true, 'cancelled': all.length, 'people': 0};
+      case ('POST', ['events', final id, 'bookings']):
+        final e = _find(id);
+        if (_of(e).any((k) => k['member_id'] == b['memberId'])) {
+          throw ApiError('clash', 'Member sudah punya jadwal lain di jam itu.', 409);
+        }
+        _books.add(_book(e, b['memberId'], 'class'));
+        return {'id': _books.last['id']};
+      case ('POST', ['bookings', final id, 'cancel']):
+        final k = _books.firstWhere((x) => x['id'] == id)..['status'] = 'cancelled', e = _find(k['event']);
+        if (e['kind'] == 'pt') e['status'] = 'cancelled';
+        return {'ok': true, 'returned': b['giveBack']};
+      case ('POST', ['bookings', final id, 'mark']):
+        _books.firstWhere((x) => x['id'] == id)['status'] = b['status'];
+        return {'ok': true};
+      case ('POST', ['members', final id, 'pt']):
+        final e = _pt(b);
+        _books.add(_book(e, id, 'pt'));
+        return {'id': _books.last['id'], 'eventId': e['id'], 'warnings': []};
+    }
+    return null;
+  }
+}

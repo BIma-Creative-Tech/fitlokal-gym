@@ -11,11 +11,15 @@ class Reminder {
 
 /// Pilihan pengingat member, tersimpan bersama pengaturan lain dan ikut ke ponsel berikutnya.
 class RemindPrefs {
-  RemindPrefs(Map<String, dynamic>? j) : workout = j?['workout'], due = j?['due'] ?? true, rest = j?['rest'] ?? true;
+  RemindPrefs(Map<String, dynamic>? j)
+    : workout = j?['workout'],
+      due = j?['due'] ?? true,
+      booking = j?['booking'] ?? true,
+      rest = j?['rest'] ?? true;
 
   /// Jam pengingat latihan, misalnya 18:00. Null berarti mati.
   final String? workout;
-  final bool due, rest;
+  final bool due, booking, rest;
 }
 
 /// Notifikasi di ponsel. Di test dan di luar Android tidak melakukan apa-apa.
@@ -47,6 +51,7 @@ List<Reminder> planReminders({
   required bool doneToday,
   required String? until,
   required List<dynamic> invoices,
+  List<dynamic> schedule = const [],
 }) {
   final l = <Reminder>[],
       end = until == null ? null : DateTime.parse(until),
@@ -94,6 +99,18 @@ List<Reminder> planReminders({
           on(due, 0, 9),
           'Tagihan jatuh tempo hari ini',
           '${i['snapshot']['name']}, sisa ${rp(i['amount'] - i['paid'])}. Bayar di meja depan.',
+        ),
+      );
+    }
+  }
+  if (prefs.booking) {
+    for (final e in schedule) {
+      final t = DateTime.parse(e['start']).toLocal();
+      l.add(
+        Reminder(
+          t.subtract(const Duration(hours: 2)),
+          '${e['name']} pukul ${jam(gymTime(t))}',
+          [e['branch'], if (e['room'] != null) e['room']].join(', '),
         ),
       );
     }

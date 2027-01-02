@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'api.dart';
+import 'demo_calendar.dart';
 import 'demo_staff.dart';
 import 'util.dart';
 
@@ -12,6 +13,7 @@ class DemoApi extends Api {
   }
   final _docs = <String, Map<String, dynamic>>{};
   int _rev = 0;
+  final _calendar = DemoCalendar();
   late final _staff = DemoStaff(
     [
       for (final p in _packages) {...p},
@@ -20,6 +22,7 @@ class DemoApi extends Api {
       for (final d in _docs.values)
         if (d['kind'] == kind && d['deleted'] != true) {'id': d['id'], 'data': d['data']},
     ],
+    _calendar,
   );
   bool _asStaff = false;
   final _photos = <String, Map<String, dynamic>>{};
@@ -125,7 +128,7 @@ class DemoApi extends Api {
           {'start': isoDay(d.subtract(const Duration(days: 18))), 'ends': isoDay(d.add(const Duration(days: 12)))},
         ],
       },
-      'quota': {'pt': 3, 'class': 2, 'free': 1},
+      'quota': _calendar.quota,
       'notices': [
         for (final (id, kind, title, body, ago) in [
           (3, 'reward', 'Anda mendapat 150 poin', 'Teman yang Anda ajak sudah bergabung.', 3),
@@ -353,6 +356,7 @@ class DemoApi extends Api {
     if (_asStaff && !['/password', '/logout'].contains(path)) {
       return path == '/me' ? _staff.me() : _staff.answer(method, path, b);
     }
+    if (_calendar.answer(method, path, b, 'member') case final r?) return r;
     switch ('$method $path') {
       case 'POST /login/code':
         return {'minutes': 10};
@@ -377,7 +381,7 @@ class DemoApi extends Api {
         if (b['referralCode'] == 'SALAH') throw ApiError('bad_referral', 'Kode ajakan tidak ditemukan.', 422);
         return {'ok': true};
       case 'GET /my':
-        return _my;
+        return {..._my, 'schedule': _calendar.upcoming()};
       case 'POST /my/notices/read':
         _my['notices'] = [
           for (final n in _my['notices']) {...n as Map, 'read': true},

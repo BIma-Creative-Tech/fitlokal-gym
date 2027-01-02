@@ -47,11 +47,28 @@ Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasil
 
 Belum diuji: kamera scan dan tombol WhatsApp di ponsel asli.
 
-Belum: push notification, kirim rutinitas ke teman, bandingkan latihan, Health Connect. Kalender, cuti, absensi, dan gaji di menu staf menunggu M3.
+Belum: push notification, kirim rutinitas ke teman, bandingkan latihan, Health Connect. Layar freeze di aplikasi juga belum ada.
 
 Teks pemberitahuan privasi di aplikasi masih rancangan dan perlu diperiksa penasihat hukum sebelum dipakai.
 
+## M3 Kalender, absensi, dan gaji
+Sudah ada dan lolos test:
+- Satu kalender untuk semua peran. Member melihat kelas di semua cabang dan jadwalnya sendiri, coach melihat jadwalnya, admin mengelola cabangnya, dan pemilik melihat semuanya.
+- Kelas dengan ruang, instruktur, jumlah tempat, dan pengulangan mingguan. Minggu yang bentrok disebutkan tanggalnya dan bisa dilewati. Coach atau ruang juga bisa ditutup untuk waktu tertentu.
+- Jam kerja coach per cabang. Member memesan sesi PT hanya di jam kosong. Staf boleh menjadwalkan di luar jam kerja dengan peringatan. Jam kerja tidak bisa diubah selama masih ada sesi di jam itu.
+- Coach, ruang, dan member tidak bisa punya dua jadwal di waktu yang sama. Ini dijaga database, jadi pemesanan yang bersamaan juga aman.
+- Memesan memotong kuota yang paling cepat habis. Membership dan kuota harus berlaku di tanggal jadwalnya.
+- Batal sebelum batas waktu mengembalikan kuota, setelahnya kuota hangus. Kuota yang kembali berlaku minimal selama hari yang diatur pemilik. Tukar hari dibatasi per bulan.
+- Bila gym memindahkan atau membatalkan jadwal, peserta diberi tahu. Kuota selalu kembali saat gym membatalkan, dan peserta boleh membatalkan jadwal yang dipindah kapan saja sebelum mulai. Freeze dan pengembalian uang membatalkan jadwal di rentangnya.
+- Coach atau admin mencatat hadir dan tidak datang, bisa dibetulkan sampai 7 hari.
+- Pengingat di ponsel member 2 jam sebelum jadwal.
+- Lama sesi, batas batal, jumlah tukar hari, masa pemesanan, dan kuota kelas diatur pemilik.
+
+Coach belum punya kotak pemberitahuan. Jadwal yang baru dipesan atau dibatalkan member terlihat saat coach membuka kalender.
+
+Belum: absensi, cuti, gaji, penilaian sesi oleh member, daftar tunggu kelas penuh, dan kalender di web admin.
+
 ## Berikutnya
 - M2: sisa di atas.
-- M3: kalender bersama, kelas, PT, absensi, gaji.
+- M3: absensi, cuti, gaji.
 - M4: dashboard pemilik yang lebih lengkap, toko, voucher, penawaran, tukar poin, badge, challenge antar cabang.

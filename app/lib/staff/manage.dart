@@ -127,12 +127,24 @@ class TeamScreen extends StatelessWidget {
               )) {
             return;
           }
-          await s.ask('PATCH', '/staff/${x['id']}', {'active': !active});
-          if (c.mounted) Navigator.pop(c, true);
+          final r = await s.ask('PATCH', '/staff/${x['id']}', {'active': !active});
+          if (c.mounted) Navigator.pop(c, r['schedule'] is int && r['schedule'] > 0 ? r['schedule'] : true);
         }, outlined: true),
       ]),
     );
     if (r == null || !context.mounted) return;
+    if (r is int) {
+      await sheet<void>(
+        context,
+        (c) => SheetBody('Masih ada jadwal', [
+          Note(
+            '${x['name']} sudah nonaktif, tetapi masih punya $r jadwal mendatang. Ganti coach atau batalkan di Kalender.',
+          ),
+          FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Mengerti')),
+        ]),
+      );
+    }
+    if (!context.mounted) return;
     if (r is Map) await sheet<void>(context, (_) => TempPassword(r, '${x['name']}'));
     await reload();
   }
@@ -173,6 +185,8 @@ const _rules = {
     'cancelHours': 'Batas batal (jam)',
     'swapPerMonth': 'Maksimal tukar hari per bulan',
     'quotaReturnDays': 'Masa berlaku kuota kembali (hari)',
+    'bookAheadDays': 'Pemesanan dibuka berapa hari sebelumnya',
+    'sessionMinutes': 'Lama sesi PT (menit)',
     'freeCommission': 'Komisi sesi gratis (%)',
     'radius': 'Radius absensi (meter)',
   },
@@ -196,6 +210,7 @@ Iterable<String> get staffRules => _rules.values.expand((g) => g.keys);
 
 class RulesScreen extends StatelessWidget {
   const RulesScreen({super.key});
+  static const _class = {'quota': 'Memakai kuota kelas', 'free': 'Gratis selama membership aktif'};
   static const _credit = {'per_day': 'Dihitung per hari', 'none': 'Tidak dihitung'};
 
   /// Hanya yang diubah yang dikirim, supaya perubahan dari tempat lain tidak kembali ke angka lama.
@@ -232,9 +247,17 @@ class RulesScreen extends StatelessWidget {
             action: const Icon(Icons.edit_outlined, size: 20),
             children: [
               Lines([for (final e in g.value.entries) _Rule(e.value, '${r[e.key] ?? '-'}')]),
-              if (g.key == 'Jadwal dan absensi') const Muted('Dipakai setelah jadwal, kelas, dan absensi tersedia.'),
+              if (g.key == 'Jadwal dan absensi')
+                const Muted('Komisi sesi gratis dan radius dipakai setelah absensi dan gaji tersedia.'),
             ],
           ),
+        Panel(
+          title: 'Kelas',
+          onTap: () =>
+              _edit(context, 'Kelas', [Field.pick('classQuota', 'Ikut kelas', _class, value: r['classQuota'])], reload),
+          action: const Icon(Icons.edit_outlined, size: 20),
+          children: [_Rule('Ikut kelas', _class[r['classQuota']] ?? '-')],
+        ),
         Panel(
           title: 'Upgrade paket',
           onTap: () => _edit(context, 'Upgrade paket', [

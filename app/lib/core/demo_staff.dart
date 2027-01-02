@@ -1,9 +1,11 @@
 import 'api.dart';
+import 'demo_calendar.dart';
 import 'util.dart';
 
 /// Data tiruan untuk menu coach, admin, dan pemilik. Semua nama, nomor, dan angka di sini contoh.
 class DemoStaff {
-  DemoStaff(this.packages, this.trainingDocs);
+  DemoStaff(this.packages, this.trainingDocs, this.calendar);
+  final DemoCalendar calendar;
   final List<Map<String, Object?>> packages;
 
   /// Catatan latihan member contoh, sama dengan yang tampil bila masuk sebagai member.
@@ -17,6 +19,7 @@ class DemoStaff {
   ];
   final _rules = <String, dynamic>{
     ...{'cancelHours': 5, 'swapPerMonth': 2, 'quotaReturnDays': 30, 'freeCommission': 50, 'radius': 100},
+    ...{'sessionMinutes': 60, 'bookAheadDays': 30, 'classQuota': 'quota'},
     ...{'pointVisit': 20, 'streakDays': 1, 'streakWeeks': 4, 'pointStreak': 50, 'pointReferral': 150, 'pointDays': 365},
     ...{'scanPerDay': 10, 'scanPerMonth': 3000, 'photoMax': 60, 'otpPerDay': 200, 'upgradeCredit': 'per_day'},
   };
@@ -118,7 +121,7 @@ class DemoStaff {
   String? _until(Map m) => m['left'] == null ? null : _on(m['left']);
 
   Map<String, dynamic> me() => {
-    'id': role,
+    'id': role == 'trainer' ? 'c1' : role,
     'name': names[roles.keys.firstWhere((k) => roles[k] == role)],
     'role': role,
     'mustChange': false,
@@ -195,6 +198,7 @@ class DemoStaff {
   Object? answer(String method, String path, Map b) {
     final u = Uri.parse(path), p = u.pathSegments, q = (u.queryParameters['q'] ?? '').toLowerCase();
     if (method == 'GET' && path == '/packages') return packages;
+    if (calendar.answer(method, path, b, role) case final r?) return r;
     final open = _invoices.where((i) => _own || i['branch'] == 'Cabang A');
     switch ((method, p)) {
       case ('GET', ['summary']):

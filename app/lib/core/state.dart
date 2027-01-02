@@ -90,7 +90,14 @@ class AppState extends ChangeNotifier {
   final String gym;
 
   Phase phase = Phase.loading;
-  Map<String, dynamic> me = {}, my = {}, consents = {};
+  Map<String, dynamic> my = {}, consents = {};
+  Map<String, dynamic> _me = {};
+  Map<String, dynamic> get me => _me;
+  set me(Map<String, dynamic> v) {
+    _me = v;
+    gymOffset = v['gym']?['utcOffset'] as int?;
+  }
+
   List<dynamic> packages = [], equipment = [];
   Store? store;
   bool offline = false;
@@ -250,6 +257,7 @@ class AppState extends ChangeNotifier {
           workouts.any((w) => isoDay(w.start) == today),
       until: membership['until'],
       invoices: invoices,
+      schedule: schedule,
     );
     if (_planned == '$l') return;
     _planned = '$l';
@@ -659,6 +667,11 @@ class AppState extends ChangeNotifier {
   /// Dipanggil setelah server pasti menjawab berhasil, supaya kejadian berikutnya punya kunci baru.
   void moneyDone(String what) => _keys.remove(what);
 
+  /// Jadwal member yang sudah dipesan, yang terdekat dulu.
+  List<dynamic> get schedule => [
+    for (final e in my['schedule'] ?? const [])
+      if (DateTime.parse(e['start']).isAfter(now())) e,
+  ];
   List<dynamic> get branches => me['branches'] ?? [];
 
   /// Membuka data latihan member untuk layar gerakan, rutinitas, dan pencatatan.

@@ -3,6 +3,18 @@ import 'dart:math';
 /// Jam aplikasi. Test menggantinya supaya hasilnya tetap.
 DateTime Function() now = DateTime.now;
 
+/// Selisih zona waktu gym dari UTC dalam menit, dari server. Kosong berarti ikut ponsel.
+int? gymOffset;
+
+/// Jam di gym, untuk jadwal dan absensi. Zona ponsel bisa berbeda, misalnya saat member sedang di luar kota.
+DateTime gymTime(DateTime t) {
+  if (gymOffset == null) return t.toLocal();
+  final u = t.toUtc().add(Duration(minutes: gymOffset!));
+  return DateTime(u.year, u.month, u.day, u.hour, u.minute, u.second);
+}
+
+DateTime gymNow() => gymTime(now());
+
 final _rnd = Random.secure();
 String uuid() {
   final b = List.generate(16, (_) => _rnd.nextInt(256));

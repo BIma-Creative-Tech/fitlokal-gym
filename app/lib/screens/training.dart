@@ -594,8 +594,11 @@ class _UseCodeState extends State<UseCode> {
 }
 
 class RoutineEditor extends StatefulWidget {
-  const RoutineEditor(this.routine, {super.key});
+  const RoutineEditor(this.routine, {super.key, this.onSave});
   final Routine? routine;
+
+  /// Diisi bila coach menyusun rutinitas untuk member. Foldernya ditentukan server.
+  final Future<void> Function(Routine r)? onSave;
   @override
   State<RoutineEditor> createState() => _RoutineEditorState();
 }
@@ -643,11 +646,12 @@ class _RoutineEditorState extends State<RoutineEditor> {
             maxLength: 40,
             decoration: const InputDecoration(labelText: 'Nama', counterText: ''),
           ),
-          TextField(
-            controller: _folder,
-            maxLength: 20,
-            decoration: const InputDecoration(labelText: 'Folder', counterText: ''),
-          ),
+          if (widget.onSave == null)
+            TextField(
+              controller: _folder,
+              maxLength: 20,
+              decoration: const InputDecoration(labelText: 'Folder', counterText: ''),
+            ),
           const Muted('Hari latihan'),
           Wrap(
             spacing: 6,
@@ -724,7 +728,7 @@ class _RoutineEditorState extends State<RoutineEditor> {
               days: _days.toList()..sort(),
               items: _items,
             );
-            await s.put('routine', r.id, r.toJson());
+            await (widget.onSave?.call(r) ?? s.put('routine', r.id, r.toJson()));
             if (context.mounted) Navigator.pop(context);
           }),
         ],

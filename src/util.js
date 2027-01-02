@@ -25,3 +25,6 @@ export function readQr(secret, gym, token, now) {
   const [id, n, mac] = String(token).split('.'), cur = Math.floor(now / STEP); if (!mac || !/^[0-9a-f-]{36}$/.test(id) || ![cur, cur - 1].includes(+n)) return null;
   const a = Buffer.from(mac), b = Buffer.from(sign(secret, gym, id, +n)); return a.length === b.length && timingSafeEqual(a, b) ? id : null;
 }
+
+/** Selisih zona waktu gym dari UTC dalam menit, supaya aplikasi menampilkan jam gym walaupun zona ponselnya berbeda. */
+export const offsetOf = (t, tz) => { const x = new Date(Math.floor(+t / 6e4) * 6e4); return Math.round((Date.parse(x.toLocaleString('sv-SE', { timeZone: tz }).replace(' ', 'T') + 'Z') - +x) / 6e4); };

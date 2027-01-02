@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { Reject, storable } from './util.js';
 import { audit, lockMember } from './billing.js';
 import { dateText, tell } from './notices.js';
+import { releaseRange } from './calendar.js';
 
 /** Nilai awal. Pemilik bisa mengubahnya di menu Aturan. */
 export const FREEZE_RULES = { freezeMinDays: 7, freezeMaxDays: 30, freezeDaysPerYear: 60, freezeAheadDays: 60 };
@@ -54,7 +55,8 @@ async function approve(q, ctx, f) {
   const c = await check(q, ctx, f.member_id, f, f.id);
   await shift(q, f.member_id, c.periodId, f.days);
   await q.query("update member_freeze set status = 'approved', period_id = $2, decided_by = $3, decided_at = $4 where id = $1", [f.id, c.periodId, ctx.actorId, ctx.now]);
-  await audit(q, ctx, 'freeze.approve', 'freeze', f.id, { start: f.start, days: f.days });
+  const released = await releaseRange(q, ctx, f.member_id, f.start, f.ends, 'Membership sedang freeze', { since: f.ends });
+  await audit(q, ctx, 'freeze.approve', 'freeze', f.id, { start: f.start, days: f.days, released });
   await tell(q, ctx, f.member_id, 'freeze', 'Freeze disetujui', `${dateText(f.start)} sampai ${dateText(f.ends)}. Masa aktif diperpanjang ${f.days} hari.`);
   return one(q, f.id);
 }
@@ -97,6 +99,7 @@ export async function endFreeze(q, ctx, id) {
   if (started) await q.query('update member_freeze set during = daterange(lower(during), $2::date) where id = $1', [id, ctx.today]);
   else await q.query("update member_freeze set status = 'cancelled' where id = $1", [id]);
   await shift(q, f.member_id, (await q.one('select period_id from member_freeze where id = $1', [id])).period_id, -back);
+  await releaseRange(q, ctx, f.member_id, ctx.today, '9999-01-01', 'Masa aktif memendek karena freeze tidak jadi dipakai penuh', { uncovered: true });
   await audit(q, ctx, started ? 'freeze.end' : 'freeze.cancel', 'freeze', id, { back });
   await tell(q, ctx, f.member_id, 'freeze', started ? 'Freeze dihentikan' : 'Freeze dibatalkan', started ? `Membership aktif lagi mulai ${dateText(ctx.today)}.` : `Freeze ${dateText(f.start)} tidak jadi dipakai.`);
   return one(q, id);

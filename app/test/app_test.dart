@@ -142,6 +142,8 @@ Future<AppState> open(
   FakeAlerts? alerts,
   Future<Uint8List?> Function(bool)? pick,
   HealthLink? health,
+  Widget Function(ValueChanged<String>)? scanner,
+  Future<Fix?> Function()? locate,
 }) async {
   t.view.physicalSize = Size(width * 2, 844 * 2);
   t.view.devicePixelRatio = 2;
@@ -158,6 +160,9 @@ Future<AppState> open(
     pickPhoto: pick ?? (_) async => Uint8List.fromList([0xff, 0xd8, 0xff, 0xda, 0, 2, 5, 0xff, 0xd9]),
     shareText: (x) async => shared?.add(x),
     health: health,
+    scanner: scanner,
+    selfie: () async => Uint8List.fromList([0xff, 0xd8, 0xff, 0xd9]),
+    locate: locate ?? () async => (lat: -6.2, lon: 106.8, accuracy: 12.0, mocked: false),
   );
   await t.pumpWidget(RepaintBoundary(child: GymApp(s, demo: true, mode: mode)));
   await s.boot();

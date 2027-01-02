@@ -46,6 +46,7 @@ Menyalakan `wa/`: isi `WA_NUMBER`, `WA_KEY` (`openssl rand -base64 32`), dan `WA
 
 ## Foto perkembangan
 - Aktif bila `PHOTO_KEY` diisi. Foto dienkripsi AES-256-GCM di API sebelum masuk database, dengan kunci berbeda untuk setiap member. Kunci member dibungkus `PHOTO_KEY`.
+- Foto absensi karyawan memakai `PHOTO_KEY` yang sama, dengan kunci berbeda untuk setiap foto. Tanpa `PHOTO_KEY`, absensi tidak bisa dipakai. Foto dan titik lokasinya dihapus otomatis setelah 90 hari.
 - Simpan `PHOTO_KEY` di secret manager, terpisah dari backup database. Backup database tanpa kunci ini tidak bisa membuka foto, dan kunci yang hilang berarti fotonya hilang.
 - Enkripsi ini tidak melindungi dari orang yang menguasai server sekaligus kuncinya.
 - Ganti kunci: isi `PHOTO_KEY=baru,lama`, restart semua server aplikasi, lalu jalankan `node scripts/rotate-photo-key.js`. Buang kunci lama hanya setelah script itu melaporkan 0 gagal. Backup database lama tetap memerlukan kunci lama.

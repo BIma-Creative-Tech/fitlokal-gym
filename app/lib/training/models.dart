@@ -170,6 +170,7 @@ class Workout {
     DateTime? end,
     this.outside = false,
     this.light = false,
+    this.coach,
     required this.items,
   }) : end = end ?? start;
   final String id;
@@ -177,6 +178,9 @@ class Workout {
   final DateTime start;
   DateTime end;
   bool outside, light;
+
+  /// Diisi server bila latihan dicatat coach.
+  final String? coach;
   List<WorkItem> items;
   int get minutes => (end.difference(start).inSeconds / 60).round();
   double get volume => items.fold(0, (a, x) => a + x.volume);
@@ -197,6 +201,7 @@ class Workout {
     end: DateTime.parse(j['endedAt']).toLocal(),
     outside: j['outside'] ?? false,
     light: j['light'] ?? false,
+    coach: j['coach'],
     items: [for (final x in j['items']) WorkItem.fromJson(x)],
   );
 }

@@ -40,6 +40,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     });
     if (s.photoLost) {
       s.photoLost = false;
+      s.lostPhoto = null;
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => toast(context, 'Foto terakhir belum tersimpan karena ponsel menutup aplikasi. Silakan ambil lagi.'),
       );

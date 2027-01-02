@@ -2,12 +2,19 @@ import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { Reject, localDate, phone, qrToken, readQr, sha, storable } from './util.js';
+import { Reject, localDate, phone, qrToken, readQr, sha, storable, offsetOf } from './util.js';
 import * as auth from './auth.js';
 import * as bill from './billing.js';
 import * as mem from './members.js';
 import { scan } from './visits.js';
 import * as train from './training.js';
+import * as coach from './coach.js';
+import { expiring, report } from './report.js';
+import * as cal from './calendar.js';
+import * as att from './attendance.js';
+import * as ses from './sessions.js';
+import * as pay from './payroll.js';
+import * as leave from './leave.js';
 import { markRead, notices } from './notices.js';
 import * as photo from './photos.js';
 import * as otp from './otp.js';
@@ -40,13 +47,14 @@ const S = {
   decide: z.strictObject({ approve: z.boolean(), note: text(300).optional() }).refine(d => d.approve || d.note, 'Isi alasan penolakan.'),
   scan: z.strictObject({ branchId: id, token: text(120).optional(), memberId: id.optional() }).refine(s => !s.token !== !s.memberId, 'Kirim kode QR atau member.'),
   cond: z.strictObject({ phase: z.enum(['in', 'out']), energy: z.number().int().min(1).max(5).optional(), sleepHours: z.number().min(0).max(24).optional(), pain: text(100).optional(), weightKg: z.number().min(20).max(350).optional() }),
-  rules: z.strictObject({ cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6), photoMax: z.number().int().min(0).max(500), otpPerDay: z.number().int().min(0).max(1e5), pointVisit: pts, streakDays: z.number().int().min(1).max(7), streakWeeks: z.number().int().min(1).max(52), pointStreak: pts, pointReferral: pts, pointDays: z.number().int().min(30).max(1095), ...frz.freezeRules }).partial(),
+  rules: z.strictObject({ ...cal.calendarRules, cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6), photoMax: z.number().int().min(0).max(500), otpPerDay: z.number().int().min(0).max(1e5), pointVisit: pts, streakDays: z.number().int().min(1).max(7), streakWeeks: z.number().int().min(1).max(52), pointStreak: pts, pointReferral: pts, pointDays: z.number().int().min(30).max(1095), ...frz.freezeRules }).partial(),
   photo: z.strictObject({ image: z.base64().min(100).max(950_000, 'Foto terlalu besar.') }),
   consents,
 };
 const parse = (s, v) => { const r = s.safeParse(v ?? {}); if (!r.success) { const i = r.error.issues[0]; throw new Reject(400, 'invalid', /^(Invalid|Too|Unrecognized)/.test(i.message) ? `Isian ${i.path.join('.') || 'data'} tidak valid.` : i.message, { field: i.path.join('.') }); } return r.data; };
 /** Aturan yang ditambahkan setelah gym dibuat. Nilai di database menang. */
-const RULES = { scanPerDay: 10, scanPerMonth: 3000, photoMax: 60, otpPerDay: 300, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365, ...frz.FREEZE_RULES };
+const RULES = { ...cal.CALENDAR_RULES, scanPerDay: 10, scanPerMonth: 3000, photoMax: 60, otpPerDay: 300, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365, ...frz.FREEZE_RULES };
+export const withRules = gym => ({ ...gym, rules: { ...RULES, ...gym.rules } });
 const WEB = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
 export async function buildApp({ db, qrSecret, now = () => new Date(), vision = null, photoKeys = [], senders = new Map(), foods = loadFoods(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300, token: 1500 } }) {
@@ -58,6 +66,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   app.addHook('onSend', async (req, rep) => { rep.headers({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" }); if (req.url.startsWith('/v1/')) rep.header('cache-control', 'no-store'); });
   app.setErrorHandler((e, req, rep) => {
     if (e instanceof Reject) return rep.code(e.status).send({ error: e.code, message: e.message, ...e.extra });
+    if (e.code === '23P01' && cal.CLASH[e.constraint]) return rep.code(409).send({ error: 'clash', message: cal.CLASH[e.constraint] });
     if (['23505', '23P01', '40001', '40P01'].includes(e.code)) return rep.code(409).send({ error: 'conflict', message: 'Data baru saja berubah. Muat ulang lalu coba lagi.' });
     if (e.statusCode >= 400 && e.statusCode < 500) return rep.code(e.statusCode).send({ error: 'invalid', message: 'Permintaan tidak valid.' });
     req.log.error(e); return rep.code(500).send({ error: 'server', message: 'Terjadi kesalahan di server.' });
@@ -119,8 +128,8 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
     if (!ctx.wa) throw new Reject(503, 'wa_off', 'WhatsApp belum aktif di gym ini.'); await memberFor(q, ctx, req.params.id); return inviteAgain(q, ctx, await bill.lockMember(q, req.params.id));
   });
   on('POST', '/logout', ANY, async ({ q, ctx, rep }) => { await q.query('delete from session where token_hash = $1', [sha(ctx.token)]); rep.header('set-cookie', `${auth.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`); return { ok: true }; }, { allowTemp: true });
-  on('POST', '/password', ANY, async ({ q, ctx, req }) => { await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); if (ctx.member) await photo.passwordChanged(q, ctx); return { ok: true }; }, { allowTemp: true });
-  on('GET', '/me', ANY, async ({ q, ctx }) => ({ name: ctx.me.name, role: ctx.me.role, mustChange: ctx.me.must_change, gym: { name: ctx.gym.name, rules: ctx.me.role === 'member' ? undefined : ctx.gym.rules }, today: ctx.today, branches: (await q.rows('select id, name from branch where active order by name')).filter(b => !ctx.me.branches || ctx.me.role === 'member' || ctx.me.branches.includes(b.id)) }), { allowTemp: true });
+  on('POST', '/password', ANY, async ({ q, ctx, req }) => { const no = await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); if (no) return no; if (ctx.member) await photo.passwordChanged(q, ctx); return { ok: true }; }, { allowTemp: true });
+  on('GET', '/me', ANY, async ({ q, ctx }) => ({ id: ctx.me.id, name: ctx.me.name, role: ctx.me.role, mustChange: ctx.me.must_change, gym: { name: ctx.gym.name, utcOffset: offsetOf(ctx.now, ctx.gym.timezone), rules: ctx.me.role === 'member' ? undefined : ctx.gym.rules }, today: ctx.today, branches: (await q.rows('select id, name from branch where active order by name')).filter(b => !ctx.me.branches || ctx.me.role === 'member' || ctx.me.branches.includes(b.id)) }), { allowTemp: true });
   app.post('/v1/register', { config: { rateLimit: { keyGenerator: byIp, max: limits.register, timeWindow: '1 minute' } } }, async req => {
     const b = parse(S.register, req.body), gym = await db.findGym(b.gym); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.');
     // Jawaban sama walaupun nomor sudah terdaftar, supaya keanggotaan seseorang tidak bisa ditebak dari luar.
@@ -132,8 +141,9 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   // --- member, dikelola staf
   on('GET', '/members', STAFF, async ({ q, ctx, req }) => {
     const s = `%${String(req.query.q ?? '').slice(0, 60).replace(/[\\%_]/g, '\\$&')}%`, ph = phone(req.query.q || 'x').replace(/^\+62$/, '-');
-    return q.rows(`select m.id, m.code, m.name, m.phone, m.status, m.created_at, b.name as branch, (select max(upper(during) - 1) from membership_period p where p.member_id = m.id and p.status = 'active') as until, exists (select 1 from membership_period p where p.member_id = m.id and p.status = 'active' and p.during @> $3::date) as active, exists (select 1 from invoice i where i.member_id = m.id and i.status = 'open') as owing
-      from member m join branch b on b.id = m.branch_id where ($2::uuid[] is null or m.branch_id = any($2)) and (m.name ilike $1 or m.code ilike $1 or m.phone like $4) order by m.created_at desc limit 50`, [s, ctx.me.branches, ctx.today, `%${ph}%`]);
+    const st = { active: 'where active', inactive: 'where not active', owing: 'where owing' }[parse(z.enum(['all', 'active', 'inactive', 'owing']), req.query.status ?? 'all')] ?? '';
+    return q.rows(`select * from (select m.id, m.code, m.name, m.phone, m.status, m.created_at, b.name as branch, (select max(upper(during) - 1) from membership_period p where p.member_id = m.id and p.status = 'active') as until, exists (select 1 from membership_period p where p.member_id = m.id and p.status = 'active' and p.during @> $3::date) as active, exists (select 1 from invoice i where i.member_id = m.id and i.status = 'open') as owing
+      from member m join branch b on b.id = m.branch_id where ($2::uuid[] is null or m.branch_id = any($2)) and (m.name ilike $1 or m.code ilike $1 or m.phone like $4)) x ${st} order by created_at desc limit 50`, [s, ctx.me.branches, ctx.today, `%${ph}%`]);
   });
   on('POST', '/members', STAFF, async ({ q, ctx, req }) => { const b = parse(S.member, req.body); ctx.mine(b.branchId); mem.checkAge(ctx, b); return mem.createMember(q, ctx, b); });
   on('DELETE', '/members/:id', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return mem.deleteRegistration(q, ctx, req.params.id); });
@@ -145,10 +155,23 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
     // Data lama belum punya bukti persetujuan privasi, jadi dicatat belum disetujui.
     for (const d of ok) await mem.createMember(q, ctx, { ...d, consents: { privacy: false } }); return { imported: ok.length, valid: ok.length, errors };
   });
-  const view = async (q, ctx, m) => ({ member: m, membership: await bill.activeUntil(q, m.id, ctx.today), quota: await bill.quotas(q, m.id, ctx.today), invoices: await invoices(q, m.id), visits: await q.rows(`select v.id, v.in_at, v.out_at, v.estimated, v.manual, b.name as branch${ctx.member ? ', v.condition' : ''} from visit v join branch b on b.id = v.branch_id where member_id = $1 order by in_at desc limit 30`, [m.id]) });
+  const view = async (q, ctx, m) => ({ member: m, coach: m.coach_id ? await q.one('select id, name from account where id = $1', [m.coach_id]) : null, membership: await bill.activeUntil(q, m.id, ctx.today), quota: await bill.quotas(q, m.id, ctx.today), invoices: await invoices(q, m.id), visits: await q.rows(`select v.id, v.in_at, v.out_at, v.estimated, v.manual, b.name as branch${ctx.member ? ', v.condition' : ''} from visit v join branch b on b.id = v.branch_id where member_id = $1 order by in_at desc limit 30`, [m.id]) });
   on('GET', '/members/:id', STAFF, async ({ q, ctx, req }) => { const m = await memberFor(q, ctx, req.params.id); return { ...await view(q, ctx, m), rewards: await reward.forStaff(q, ctx, m), wa: { on: ctx.wa, last: await lastMessage(q, m.id) } }; });
   on('POST', '/members/:id/referral', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return reward.setReferral(q, ctx, req.params.id, parse(z.strictObject({ code: text(20) }), req.body).code); });
   on('PATCH', '/members/:id', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return mem.updateMember(q, ctx, req.params.id, parse(S.memberEdit, req.body)); });
+  on('GET', '/expiring', STAFF, ({ q, ctx }) => expiring(q, ctx));
+  on('GET', '/report', ['owner'], ({ q, ctx, req }) => report(q, ctx, parse(z.strictObject({ days: z.coerce.number().int().min(1).max(366).default(30), branchId: id.optional() }), { ...req.query })));
+
+  // --- coach. Hanya member yang didampingi, dan catatan latihannya hanya setelah member mengizinkan.
+  on('GET', '/coaches', STAFF, ({ q, ctx }) => coach.coaches(q, ctx.me.branches));
+  on('PUT', '/members/:id/coach', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return coach.setCoach(q, ctx, req.params.id, parse(z.strictObject({ coachId: id.nullable() }), req.body).coachId); });
+  const COACH = ['trainer'], doc = req => parse(id, req.params.doc).toLowerCase();
+  on('GET', '/coach/members', COACH, ({ q, ctx }) => coach.myMembers(q, ctx));
+  on('GET', '/coach/members/:id', COACH, ({ q, ctx, req }) => coach.memberDetail(q, ctx, req.params.id));
+  on('PUT', '/coach/members/:id/routines/:doc', COACH, ({ q, ctx, req }) => coach.saveRoutine(q, ctx, req.params.id, doc(req), parse(coach.routineBody, req.body)));
+  on('DELETE', '/coach/members/:id/routines/:doc', COACH, ({ q, ctx, req }) => coach.removeRoutine(q, ctx, req.params.id, doc(req)));
+  on('PUT', '/coach/members/:id/workouts/:doc', COACH, ({ q, ctx, req }) => coach.saveWorkout(q, ctx, req.params.id, doc(req), parse(coach.workoutBody, req.body)));
+
   on('GET', '/staff', ['owner'], ({ q }) => q.rows("select a.id, a.username, a.name, a.role, a.active, array(select b.name from account_branch x join branch b on b.id = x.branch_id where x.account_id = a.id order by b.name) as branches from account a where a.role in ('admin','trainer') order by a.name"));
   on('POST', '/staff', ['owner'], ({ q, ctx, req }) => mem.createStaff(q, ctx, parse(S.staff, req.body)));
   on('PATCH', '/staff/:id', ['owner'], ({ q, ctx, req }) => mem.updateStaff(q, ctx, req.params.id, parse(S.staffEdit, req.body)));
@@ -192,6 +215,66 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
   on('POST', '/my/sync', ME, ({ q, ctx, req }) => train.sync(q, ctx, parse(train.syncBody, req.body)));
 
+  // --- kalender
+  const CREW = ['owner', 'admin', 'trainer'], q1 = (req, s) => parse(s, { ...req.query });
+  on('GET', '/calendar', CREW, ({ q, ctx, req }) => cal.calendar(q, ctx, q1(req, cal.body.range)));
+  on('GET', '/rooms', STAFF, ({ q, ctx }) => cal.rooms(q, ctx));
+  on('POST', '/rooms', STAFF, ({ q, ctx, req }) => cal.addRoom(q, ctx, parse(cal.body.room, req.body)));
+  on('PATCH', '/rooms/:id', STAFF, ({ q, ctx, req }) => cal.editRoom(q, ctx, req.params.id, parse(cal.body.roomEdit, req.body)));
+  on('GET', '/trainers', ANY, ({ q, ctx }) => cal.trainers(q, ctx));
+  on('PUT', '/trainers/:id/hours', STAFF, ({ q, ctx, req }) => cal.setHours(q, ctx, req.params.id, parse(cal.body.hours, req.body)));
+  on('GET', '/trainers/:id/slots', ANY, ({ q, ctx, req }) => cal.slots(q, ctx, req.params.id, parse(day, req.query.date)));
+  on('POST', '/events', STAFF, ({ q, ctx, req }) => cal.addEvents(q, ctx, parse(cal.body.event, req.body)));
+  on('GET', '/events/:id', CREW, ({ q, ctx, req }) => cal.eventDetail(q, ctx, req.params.id));
+  on('PATCH', '/events/:id', CREW, ({ q, ctx, req }) => cal.editEvent(q, ctx, req.params.id, parse(cal.body.eventEdit, req.body)));
+  on('POST', '/events/:id/cancel', CREW, ({ q, ctx, req }) => cal.cancelEvent(q, ctx, req.params.id, parse(cal.body.cancel, req.body)));
+  on('POST', '/events/:id/bookings', STAFF, async ({ q, ctx, req }) => cal.bookClass(q, ctx, req.params.id, parse(z.strictObject({ memberId: id }), req.body).memberId));
+  on('POST', '/bookings/:id/cancel', STAFF, ({ q, ctx, req }) => cal.cancelByStaff(q, ctx, req.params.id, parse(cal.body.release, req.body)));
+  on('POST', '/bookings/:id/mark', CREW, ({ q, ctx, req }) => cal.mark(q, ctx, req.params.id, parse(cal.body.mark, req.body)));
+  on('GET', '/sessions/review', STAFF, ({ q, ctx }) => ses.toReview(q, ctx));
+  on('POST', '/sessions/:id/decide', STAFF, ({ q, ctx, req }) => ses.decide(q, ctx, req.params.id, parse(S.decide, req.body)));
+  on('GET', '/ratings', CREW, ({ q, ctx }) => ses.ratings(q, ctx));
+  on('POST', '/my/sessions/:id', ME, ({ q, ctx, req }) => ses.answer(q, ctx, req.params.id, parse(ses.answerBody, req.body)));
+  on('POST', '/members/:id/pt', CREW, async ({ q, ctx, req }) => {
+    const b = parse(cal.body.pt, req.body); if (ctx.me.role === 'trainer') { if (b.trainerId !== ctx.me.id || !await q.one('select 1 from member where id = $1 and coach_id = $2', [req.params.id, ctx.me.id])) throw new Reject(403, 'forbidden', 'Coach hanya bisa memesankan sesi dengan dirinya untuk member yang didampingi.'); } else { ctx.mine(b.branchId); }
+    return cal.bookPt(q, ctx, b, req.params.id);
+  });
+  on('GET', '/my/calendar', ME, ({ q, ctx, req }) => cal.myCalendar(q, ctx, q1(req, cal.body.range)));
+  on('POST', '/my/bookings', ME, ({ q, ctx, req }) => cal.bookClass(q, ctx, parse(z.strictObject({ eventId: id }), req.body).eventId, ctx.member.id));
+  on('POST', '/my/waitlist', ME, ({ q, ctx, req }) => cal.joinWait(q, ctx, parse(z.strictObject({ eventId: id }), req.body).eventId));
+  on('DELETE', '/my/waitlist/:id', ME, ({ q, ctx, req }) => cal.leaveWait(q, ctx, req.params.id));
+  on('POST', '/my/pt', ME, ({ q, ctx, req }) => cal.bookPt(q, ctx, parse(cal.body.pt, req.body), ctx.member.id));
+  on('POST', '/my/bookings/:id/cancel', ME, ({ q, ctx, req }) => cal.cancelMine(q, ctx, req.params.id));
+  on('POST', '/my/bookings/:id/move', ME, ({ q, ctx, req }) => cal.moveMine(q, ctx, req.params.id, parse(cal.body.move, req.body)));
+
+  // --- absensi karyawan
+  const CREW_IN = ['admin', 'trainer'], owner = ['owner'];
+  on('GET', '/payroll', owner, ({ q, ctx, req }) => pay.recap(q, ctx, parse(pay.month, req.query.month)));
+  on('PUT', '/payroll/:id/scheme', owner, ({ q, ctx, req }) => pay.setScheme(q, ctx, req.params.id, parse(pay.schemeBody, req.body)));
+  on('POST', '/payroll/adjust', owner, ({ q, ctx, req }) => pay.addAdjust(q, ctx, parse(pay.adjustBody, req.body)));
+  on('DELETE', '/payroll/adjust/:id', owner, ({ q, ctx, req }) => pay.dropAdjust(q, ctx, req.params.id));
+  on('POST', '/payroll/approve', owner, ({ q, ctx, req }) => pay.approve(q, ctx, parse(pay.approveBody, req.body)));
+  // Diminta password setiap kali dibuka. Passwordnya di isi permintaan, jadi tidak ikut tercatat di alamat.
+  on('POST', '/my/payslips', CREW_IN, async ({ q, ctx, req }) => await auth.confirmPassword(q, ctx, parse(z.strictObject({ password: S.login.shape.password }), req.body).password) ?? pay.mySlips(q, ctx));
+  on('GET', '/my/attendance', CREW_IN, ({ q, ctx }) => att.mine(q, ctx));
+  on('POST', '/my/attendance/in', CREW_IN, ({ q, ctx, req }) => att.checkIn(q, ctx, photoKeys, parse(att.punchBody, req.body)));
+  on('POST', '/my/attendance/out', CREW_IN, ({ q, ctx, req }) => att.checkOut(q, ctx, photoKeys, parse(att.punchBody, req.body)));
+  on('GET', '/attendance', owner, ({ q, req }) => att.list(q, q1(req, att.listQuery)));
+  on('GET', '/attendance/pending', owner, ({ q }) => att.pending(q));
+  on('POST', '/attendance/:id/decide', owner, ({ q, ctx, req }) => att.decide(q, ctx, req.params.id, parse(S.decide, req.body)));
+  on('GET', '/attendance/:id/photo/:phase', CREW, ({ q, ctx, req }) => att.photo(q, ctx, photoKeys, req.params.id, parse(z.enum(['in', 'out']), req.params.phase)));
+  on('GET', '/branches/points', owner, ({ q }) => att.points(q));
+  on('PUT', '/branches/:id/point', owner, ({ q, ctx, req }) => att.setPoint(q, ctx, req.params.id, parse(att.pointBody, req.body)));
+
+  // --- cuti karyawan, diputuskan pemilik
+  on('GET', '/my/leaves', CREW_IN, ({ q, ctx }) => leave.mine(q, ctx));
+  on('POST', '/my/leaves/check', CREW_IN, ({ q, ctx, req }) => leave.preview(q, ctx, parse(leave.rangeBody, req.body)));
+  on('POST', '/my/leaves', CREW_IN, ({ q, ctx, req }) => leave.request(q, ctx, parse(leave.leaveBody, req.body)));
+  on('GET', '/leaves', owner, ({ q }) => leave.list(q));
+  on('GET', '/leaves/pending', owner, ({ q, ctx }) => leave.pending(q, ctx));
+  on('POST', '/leaves/:id/decide', owner, ({ q, ctx, req }) => leave.decide(q, ctx, req.params.id, parse(z.strictObject({ approve: z.boolean(), note: text(300).optional(), plan: leave.planBody.optional() }).refine(d => d.approve || d.note, 'Isi alasan penolakan.'), req.body)));
+  on('POST', '/leaves/:id/cancel', CREW, ({ q, ctx, req }) => leave.cancel(q, ctx, req.params.id));
+
   // --- makanan
   on('GET', '/foods', ANY, ({ req }) => req.query.v === foods.version ? { version: foods.version } : foods);
   on('POST', '/my/food-scan', ME, async ({ q, ctx, req }) => {
@@ -207,7 +290,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
 
   // --- aplikasi member
-  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id), photoEpoch: await photo.photoEpoch(q, ctx.member.id) }));
+  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id), photoEpoch: await photo.photoEpoch(q, ctx.member.id), schedule: await cal.upcoming(q, ctx), toConfirm: await ses.toConfirm(q, ctx.member.id), freezeRules: Object.fromEntries(Object.keys(frz.FREEZE_RULES).map(k => [k, ctx.gym.rules[k]])) }));
   on('POST', '/my/notices/read', ME, ({ q, ctx, req }) => markRead(q, ctx, parse(z.strictObject({ upTo: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }), req.body).upTo));
   on('GET', '/my/freezes', ME, ({ q, ctx }) => frz.freezes(q, ctx.member.id, true));
   on('POST', '/my/freezes', ME, ({ q, ctx, req }) => frz.requestFreeze(q, ctx, ctx.member.id, parse(frz.freezeBody, req.body)));

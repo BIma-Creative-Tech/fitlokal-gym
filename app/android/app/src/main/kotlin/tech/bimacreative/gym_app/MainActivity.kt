@@ -1,6 +1,8 @@
 package tech.bimacreative.gym_app
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
@@ -43,6 +45,18 @@ class MainActivity : FlutterActivity() {
             val kirim = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, call.arguments as String)
             startActivity(Intent.createChooser(kirim, null))
             result.success(null)
+        }
+        // Hanya alamat https, misalnya wa.me untuk menghubungi member.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gym/tautan").setMethodCallHandler { call, result ->
+            if (call.method != "buka") return@setMethodCallHandler result.notImplemented()
+            val alamat = Uri.parse(call.arguments as String)
+            if (alamat.scheme != "https") return@setMethodCallHandler result.success(false)
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, alamat))
+                result.success(true)
+            } catch (e: ActivityNotFoundException) {
+                result.success(false)
+            }
         }
         // Layar foto badan tidak bisa di-screenshot dan tidak tampak di daftar aplikasi terakhir.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gym/layar").setMethodCallHandler { call, result ->

@@ -9,7 +9,7 @@ const PATTERNS = ['squat', 'legpress', 'lunge', 'hinge', 'thrust', 'calf', 'benc
 const text = (n, min = 1) => z.string().trim().min(min).max(n).refine(storable, 'Ada karakter yang tidak didukung.'), num = (a, b) => z.number().min(a).max(b), int = (a, b) => z.number().int().min(a).max(b), cm = num(10, 250).optional();
 const exercise = text(40), name = text(40), rest = int(0, 900).optional(), days = z.array(int(0, 6)).max(7).default([]);
 const set = z.strictObject({ type: z.enum(['N', 'P', 'D', 'G']).default('N'), kg: num(0, 600).default(0), reps: int(0, 3600), rir: int(0, 10).optional() });
-const KINDS = {
+export const KINDS = {
   workout: z.strictObject({
     name, startedAt: z.iso.datetime(), endedAt: z.iso.datetime(), outside: z.boolean().default(false), light: z.boolean().default(false),
     items: z.array(z.strictObject({ exercise, unit: z.enum(['repetisi', 'detik', 'menit']), note: text(120).optional(), superset: z.boolean().default(false), sets: z.array(set).min(1).max(40) })).min(1).max(40),
@@ -25,7 +25,7 @@ const KINDS = {
     nutrition: z.strictObject({ kcal: int(800, 8000), protein: int(0, 500), carbs: int(0, 2000), fat: int(0, 400), manual: z.boolean().default(false) }).optional(),
     welcomed: z.boolean().optional(), targetKg: num(20, 350).optional(), healthUpTo: z.iso.datetime().optional(), // batas berat badan dari Health Connect yang sudah diproses
     quiz: z.strictObject({ on: z.iso.date(), goal: z.enum(['kurus', 'otot', 'sehat', 'pulih']), obstacle: z.enum(['waktu', 'bingung', 'bosan', 'makan']), cardio: z.enum(['ya', 'sedikit', 'tidak']), time: z.enum(['pagi', 'siang', 'malam', 'bebas']), days: int(2, 5), minutes: int(30, 90), priority: z.enum(MUSCLES).optional() }).optional(),
-    remind: z.strictObject({ workout: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), due: z.boolean(), rest: z.boolean() }).optional(),
+    remind: z.strictObject({ workout: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), due: z.boolean(), booking: z.boolean().optional(), rest: z.boolean() }).optional(),
     plan: z.strictObject({ startedOn: z.iso.date(), weeks: int(2, 16), progressive: z.boolean(), deload: z.boolean() }).optional(),
   }),
 };

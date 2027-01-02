@@ -13,9 +13,11 @@ dependencies:
     sdk: flutter
   flutter_local_notifications: ^23.2.0
   flutter_secure_storage: ^11.2.0
+  geolocator: ^14.0.1
   http: ^1.7.0
   image_picker: ^1.2.4
   material_ui: ^1.1.0
+  mobile_scanner: 7.5.1
   path_provider: ^2.1.7
   qr: ^4.0.1
   timezone: ^0.11.2

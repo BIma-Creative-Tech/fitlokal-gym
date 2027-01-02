@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../nutrition/logic.dart';
@@ -9,6 +9,7 @@ import '../training/logic.dart';
 import '../training/models.dart';
 import 'alerts.dart';
 import 'api.dart';
+import 'health.dart';
 import 'photos.dart';
 import 'store.dart';
 import 'util.dart';
@@ -41,7 +42,9 @@ class AppState extends ChangeNotifier {
     Alerts? alerts,
     PhotoBox? photos,
     void Function(bool hide)? hideScreen,
-  }) : pickPhoto = pickPhoto ?? ((_) async => null),
+    HealthLink? health,
+  }) : health = health ?? NoHealthLink(),
+       pickPhoto = pickPhoto ?? ((_) async => null),
        shareText = shareText ?? ((_) async {}),
        alerts = alerts ?? Alerts(),
        photos = photos ?? MemoryPhotoBox(),
@@ -63,6 +66,14 @@ class AppState extends ChangeNotifier {
 
   /// Menutup layar dari screenshot dan daftar aplikasi terakhir.
   final void Function(bool hide) hideScreen;
+
+  final HealthLink health;
+
+  /// Keadaan Health Connect di ponsel ini: 'ada', 'perbarui', atau 'tidak'. Lihat [HealthLink.status].
+  String healthStatus = 'tidak';
+  Set<String> healthGranted = {};
+  HealthData? healthData;
+  static const _healthFile = 'kesehatan.json';
 
   /// Kode gym dari build. Kosong berarti member mengisinya saat login.
   final String gym;
@@ -380,6 +391,7 @@ class AppState extends ChangeNotifier {
       if (n != session.value) return;
       _to(Phase.ready);
       unawaited(syncNow());
+      unawaited(_loadHealth());
     } on ApiError catch (e) {
       if (n != session.value) return;
       notice = e.message;
@@ -456,6 +468,7 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       await store?.sync();
       if (consent('photo')) await photoStore?.push(my['photoEpoch']);
+      await pullHealth();
     } on ApiError catch (e) {
       if (n == session.value) await _problem(e);
     }
@@ -512,8 +525,14 @@ class AppState extends ChangeNotifier {
     me = {};
     my = {};
     consents = {};
+    // Data Health Connect milik pemakai ponsel ini, jadi izinnya dicabut sebelum orang lain login.
+    final hadHealth = healthGranted.isNotEmpty;
+    healthGranted = {};
+    healthData = null;
     session.value++;
     await disk.delete(_accountFile);
+    await disk.delete(_healthFile);
+    if (hadHealth) unawaited(health.revoke().catchError((_) {}));
     await vault.write(null);
   }
 
@@ -596,6 +615,98 @@ class AppState extends ChangeNotifier {
     );
     await put('routine', r.id, r.toJson());
     return r;
+  }
+
+  // ---- Health Connect
+  Future<void> _loadHealth() async {
+    final n = session.value;
+    try {
+      final st = await health.status(), g = st == 'ada' ? await health.granted() : <String>{};
+      final cached = g.isEmpty ? null : await disk.read(_healthFile);
+      if (n != session.value) return;
+      healthStatus = st;
+      healthGranted = g;
+      if (cached != null) healthData = HealthData.fromJson(jsonDecode(cached));
+      notifyListeners();
+      await pullHealth();
+    } catch (_) {
+      // Health Connect bermasalah tidak boleh menghalangi aplikasi.
+    }
+  }
+
+  Future<void> connectHealth() async {
+    if (healthStatus == 'perbarui') {
+      await health.install().catchError((_) {});
+      return;
+    }
+    final Set<String> g;
+    try {
+      g = await health.request();
+    } on PlatformException {
+      throw ApiError(
+        'health',
+        'Health Connect tidak bisa dibuka. Coba lagi, atau buka Health Connect dari pengaturan ponsel.',
+      );
+    }
+    healthGranted = g;
+    notifyListeners();
+    if (g.isEmpty) throw ApiError('no_health', 'Belum ada data yang diizinkan di Health Connect.');
+    await pullHealth();
+  }
+
+  Future<void> disconnectHealth() async {
+    try {
+      await health.revoke();
+    } on PlatformException {
+      throw ApiError('health', 'Izin belum bisa dicabut. Cabut dari pengaturan Health Connect di ponsel.');
+    }
+    healthGranted = {};
+    healthData = null;
+    await disk.delete(_healthFile);
+    notifyListeners();
+  }
+
+  /// Membaca 30 hari terakhir. Langkah, detak jantung, dan aktivitas hanya disimpan di ponsel ini.
+  /// Berat badan masuk ke catatan ukuran badan bila izin kondisi badan sudah diberikan.
+  Future<void> pullHealth() async {
+    if (healthStatus != 'ada' || store == null) return;
+    final n = session.value;
+    try {
+      final g = await health.granted();
+      if (n != session.value) return;
+      healthGranted = g;
+      if (g.isEmpty) {
+        healthData = null;
+        await disk.delete(_healthFile);
+        return notifyListeners();
+      }
+      final t = now(), raw = await health.read(DateTime(t.year, t.month, t.day - 29), t);
+      if (n != session.value) return;
+      final d = HealthData.fromJson({...raw, 'at': t.toUtc().toIso8601String()});
+      healthData = d;
+      await disk.write(_healthFile, jsonEncode(d.toJson()));
+      if (consent('health')) await _importWeights(d.weights);
+      notifyListeners();
+    } catch (_) {
+      // Dicoba lagi saat aplikasi dibuka kembali.
+    }
+  }
+
+  /// Satu berat per hari, yang terakhir di hari itu. Hari yang sudah punya catatan berat tidak diubah.
+  Future<void> _importWeights(List<HealthWeight> l) async {
+    final last = <String, HealthWeight>{};
+    for (final w in l..sort((a, b) => a.at.compareTo(b.at))) {
+      if (w.kg >= 20 && w.kg <= 350) last[isoDay(w.at)] = w;
+    }
+    final known = {
+      for (final m in measures)
+        if (m.values['weight'] != null) isoDay(m.on),
+    };
+    for (final e in last.entries) {
+      final id = idFrom('health-connect:${e.value.id}');
+      if (known.contains(e.key) || _open.get('measure', id) != null) continue;
+      await put('measure', id, {'on': e.key, 'weight': (e.value.kg * 10).round() / 10});
+    }
   }
 
   Future<void> setPrefs(Map<String, dynamic> change) async {

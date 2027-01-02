@@ -46,3 +46,14 @@ double? parseCount(String s) => parseNum(RegExp(r'^\s*\d{1,3}(\.\d{3})+\s*$').ha
 double? parseNum(String s) => double.tryParse(s.trim().replaceAll(',', '.'));
 String durasi(int seconds) =>
     '${seconds >= 3600 ? '${seconds ~/ 3600}:' : ''}${(seconds ~/ 60 % 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
+
+/// UUID yang selalu sama untuk teks yang sama, supaya data dari luar tidak tercatat dua kali.
+String idFrom(String text) {
+  var a = 0x4bf29ce484222325, b = 0x2545f4914f6cdd1d;
+  for (final c in text.codeUnits) {
+    a = (a ^ c) * 0x100000001b3;
+    b = (b ^ c) * 0x100000001b3 + 0x9e37;
+  }
+  final h = a.toUnsigned(64).toRadixString(16).padLeft(16, '0') + b.toUnsigned(64).toRadixString(16).padLeft(16, '0');
+  return '${h.substring(0, 8)}-${h.substring(8, 12)}-4${h.substring(13, 16)}-8${h.substring(17, 20)}-${h.substring(20)}';
+}

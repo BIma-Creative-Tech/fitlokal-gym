@@ -9,6 +9,7 @@ import '../training/logic.dart';
 import '../training/models.dart';
 import 'compare.dart';
 import 'exercise.dart';
+import 'health.dart';
 import 'logger.dart';
 import 'photos.dart';
 
@@ -132,6 +133,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
           ],
         ),
         const PhotoPanel(),
+        const HealthSummary(),
       ];
     }
     final l = s.measures, w = l.where((m) => m.values['weight'] != null).toList(), h = s.prefs.heightCm;
@@ -147,6 +149,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
         label: const Text('Catat berat dan ukuran'),
       ),
       const PhotoPanel(),
+      const HealthSummary(),
       Panel(
         title: 'Berat badan',
         children: [

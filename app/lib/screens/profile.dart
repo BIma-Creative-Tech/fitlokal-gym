@@ -9,6 +9,7 @@ import 'notices.dart';
 import 'quiz.dart';
 import 'register.dart';
 import 'rewards.dart';
+import 'health.dart';
 
 const consentTexts = {
   'health': ('Kondisi badan dan makan', 'Energi, tidur, nyeri, berat, ukuran badan, dan catatan makan'),
@@ -133,6 +134,7 @@ class ProfileScreen extends StatelessWidget {
               ),
             ],
           ),
+          const HealthPanel(),
           Panel(
             title: 'Izin data pribadi',
             children: [

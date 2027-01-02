@@ -21,7 +21,7 @@ Sudah ada dan lolos test:
 - Pencatatan set dengan jenis set, RIR, superset, pemanasan, piringan, timer istirahat, catatan, dan ganti gerakan. Tetap berjalan tanpa internet.
 - Saran beban, latihan cepat, rencana 4 sampai 8 minggu dengan minggu ringan, rutinitas, 35 gerakan, dan gerakan sendiri.
 - Pemulihan otot, perkiraan 1RM, volume, set per otot, rekor, laporan, berat dan ukuran badan, dan salin CSV.
-- Alat per cabang, diatur admin dan pemilik dari aplikasi. Belum ada layarnya di web admin.
+- Alat per cabang, diatur admin dan pemilik dari aplikasi atau dari menu Alat di web admin.
 - Nutrisi: target harian dari rumus Mifflin-St Jeor atau diisi sendiri, catatan per waktu makan, daftar makanan, makanan sendiri, air minum, dan grafik 14 hari. Tetap berjalan tanpa internet.
 - Scan makanan: foto diperkecil dan lokasinya dihapus di ponsel, dinilai layanan AI, lalu diperiksa member sebelum disimpan. Foto tidak disimpan di server. Jatah per member dan per gym diatur pemilik di Aturan.
 - Streak mingguan, poin dari kunjungan, bonus streak, dan ajakan teman. Reward ajakan keluar setelah pembayaran pertama teman lunas, dan ditarik bila pembayaran itu dikembalikan. Besar poin, syarat streak, dan masa berlaku diatur pemilik.

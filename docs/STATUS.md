@@ -75,7 +75,7 @@ Sudah ada dan lolos test:
 - Coach hanya melihat rata-rata nilainya sendiri, dan angkanya berubah per lima penilaian supaya nilai tiap member tidak bisa ditebak. Nama dan catatan member hanya terlihat oleh admin dan pemilik.
 - Setelah sesi dijawab, coach tidak bisa mengubah kehadirannya. Bila admin yang mengubahnya, jawaban lama dihapus dan member ditanya lagi. Sesi yang dibantah hanya bisa diselesaikan lewat keputusan admin.
 - Gaji per bulan: gaji pokok, uang hadir per hari dari absensi, komisi per sesi PT yang sudah dikonfirmasi, komisi sesi gratis (50% dan bisa diubah), serta bonus dan potongan dengan alasan. Skemanya diatur pemilik per karyawan.
-- Pemilik menyetujui gaji per karyawan. Setelah itu angkanya terkunci, dan sesi atau absensi yang baru disahkan masuk ke bulan berikutnya. Bulan sebelum gaji mulai dipakai tidak ikut terbawa.
+- Pemilik menyetujui gaji per karyawan. Setelah itu angkanya terkunci, dan sesi atau absensi yang baru disahkan masuk ke bulan berikutnya. Bulan sebelum gaji mulai dipakai tidak ikut terbawa. Perubahan skema berlaku mulai bulan yang dipilih. Karyawan nonaktif hanya mendapat susulannya, tanpa gaji pokok.
 - Karyawan membuka slip dan riwayat gajinya dengan password. Slip terkunci lagi saat pindah menu atau aplikasi ditinggalkan. Admin tidak bisa melihat gaji karyawan lain.
 - Lama sesi, batas batal, jumlah tukar hari, masa pemesanan, dan kuota kelas diatur pemilik.
 

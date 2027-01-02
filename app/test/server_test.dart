@@ -419,12 +419,23 @@ void main() {
 
     // Gaji: skema, potongan, persetujuan, lalu slip dengan password.
     final month = isoDay(now()).substring(0, 7);
-    await own.ask('PUT', '/payroll/${coach['id']}/scheme', {'base': 2000000, 'daily': 50000, 'perSession': 100000});
+    await own.ask('PUT', '/payroll/${coach['id']}/scheme', {
+      'month': month,
+      'base': 2000000,
+      'daily': 50000,
+      'perSession': 100000,
+    });
     Future<Map> gaji() async =>
         ((await own.ask('GET', '/payroll?month=$month'))['people'] as List).firstWhere((x) => x['id'] == coach['id']);
     final awal = await gaji();
     expect([awal['days'], awal['approved'], awal['total']], [1, false, 2050000]);
-    final potong = {'accountId': coach['id'], 'month': month, 'amount': -50000, 'reason': 'Uji potongan'};
+    final potong = {
+      'accountId': coach['id'],
+      'month': month,
+      'amount': -50000,
+      'reason': 'Uji potongan',
+      'key': uuid(),
+    };
     await own.ask('POST', '/payroll/adjust', potong);
     await own.ask('POST', '/payroll/approve', {'accountId': coach['id'], 'month': month, 'total': 2000000});
     expect((await gaji())['approved'], true);

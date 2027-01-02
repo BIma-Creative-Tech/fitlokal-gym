@@ -146,34 +146,51 @@ class _PersonPage extends StatelessWidget {
     await reload();
   }
 
-  Future<void> _scheme(BuildContext context, Map x, Future<void> Function() reload) =>
-      _form(context, reload, 'Skema gaji ${x['name']}', [
-        Field.count('base', 'Gaji pokok per bulan', value: x['base'], required: true, help: 'Isi 0 untuk freelance'),
-        Field.count('daily', 'Uang hadir per hari', value: x['daily'], required: true),
-        if (x['role'] == 'trainer')
-          Field.count('perSession', 'Komisi per sesi PT', value: x['per_session'], required: true),
-      ], (s, v) => s.ask('PUT', '/payroll/$id/scheme', {'perSession': 0, ...v}));
-
-  Future<void> _adjust(BuildContext context, Future<void> Function() reload) => _form(
+  Future<void> _scheme(BuildContext context, Map x, Future<void> Function() reload) => _form(
     context,
     reload,
-    'Bonus atau potongan',
-    const [
-      Field.pick('kind', 'Jenis', {'plus': 'Bonus', 'minus': 'Potongan'}, value: 'plus'),
-      Field.count('amount', 'Jumlah', required: true),
-      Field.text('reason', 'Alasan', required: true, min: 3, caps: TextCapitalization.sentences),
+    'Skema gaji ${x['name']}',
+    [
+      Field.count(
+        'base',
+        'Gaji pokok per bulan',
+        value: x['scheme_base'] ?? x['base'],
+        required: true,
+        help: 'Isi 0 untuk freelance',
+      ),
+      Field.count('daily', 'Uang hadir per hari', value: x['daily'], required: true),
+      if (x['role'] == 'trainer')
+        Field.count('perSession', 'Komisi per sesi PT', value: x['per_session'], required: true),
     ],
-    (s, v) {
-      final n = v['amount'] as int;
-      if (n <= 0) throw FormError('Jumlah harus lebih dari nol.');
-      return s.ask('POST', '/payroll/adjust', {
-        'accountId': id,
-        'month': month,
-        'amount': v['kind'] == 'minus' ? -n : n,
-        'reason': v['reason'],
-      });
-    },
+    (s, v) => s.ask('PUT', '/payroll/$id/scheme', {'month': month, 'perSession': 0, ...v}),
+    top: [Muted('Berlaku mulai ${bulan(month)} dan seterusnya. Bulan sebelumnya tidak berubah.')],
   );
+
+  Future<void> _adjust(BuildContext context, Future<void> Function() reload) {
+    // Kunci tetap sama selama lembarnya terbuka, jadi menekan Simpan lagi setelah koneksi putus tidak mencatat dua kali.
+    final key = uuid();
+    return _form(
+      context,
+      reload,
+      'Bonus atau potongan',
+      const [
+        Field.pick('kind', 'Jenis', {'plus': 'Bonus', 'minus': 'Potongan'}, value: 'plus'),
+        Field.count('amount', 'Jumlah', required: true),
+        Field.text('reason', 'Alasan', required: true, min: 3, caps: TextCapitalization.sentences),
+      ],
+      (s, v) {
+        final n = v['amount'] as int;
+        if (n <= 0) throw FormError('Jumlah harus lebih dari nol.');
+        return s.ask('POST', '/payroll/adjust', {
+          'accountId': id,
+          'month': month,
+          'amount': v['kind'] == 'minus' ? -n : n,
+          'reason': v['reason'],
+          'key': key,
+        });
+      },
+    );
+  }
 
   Future<void> _approve(BuildContext context, Map x, bool running, Future<void> Function() reload) async {
     if (!await confirm(
@@ -234,8 +251,12 @@ class _PersonPage extends StatelessWidget {
           if (open.isNotEmpty)
             Note('${open.join(' dan ')}. Yang disahkan setelah gaji disetujui masuk bulan berikutnya.'),
           if (!done) ...[
+            if (x['active'] == false)
+              const Note(
+                'Karyawan ini sudah nonaktif, jadi gaji pokoknya tidak dihitung. Bila masih ada haknya, tambahkan sebagai bonus.',
+              ),
             if (x['has_scheme'] != true)
-              const Note('Skema gaji belum diisi.')
+              const Note('Skema gaji belum diisi untuk bulan ini.')
             else
               FilledButton(
                 onPressed: () => _approve(context, x, d['running'] == true, reload),
@@ -262,14 +283,25 @@ class _MyPayScreenState extends State<MyPayScreen> {
   final _pass = TextEditingController();
   List? _slips;
   late final AppLifecycleListener _life;
+  late final AppState _s = AppState.read(context);
+
+  /// Naik setiap kali aplikasi ditinggalkan. Jawaban server yang datang terlambat tidak membuka slip lagi.
+  int _n = 0;
   @override
   void initState() {
     super.initState();
-    _life = AppLifecycleListener(onHide: () => setState(() => _slips = null));
+    _s.hideScreen(true);
+    _life = AppLifecycleListener(
+      onHide: () => setState(() {
+        _n++;
+        _slips = null;
+      }),
+    );
   }
 
   @override
   void dispose() {
+    _s.hideScreen(false);
     _life.dispose();
     _pass.dispose();
     super.dispose();
@@ -277,9 +309,10 @@ class _MyPayScreenState extends State<MyPayScreen> {
 
   Future<void> _open() async {
     if (_pass.text.isEmpty) throw FormError('Isi password dulu.');
-    final r = await AppState.read(context).ask('POST', '/my/payslips', {'password': _pass.text});
+    final n = _n, r = await _s.ask('POST', '/my/payslips', {'password': _pass.text});
+    if (!mounted) return;
     _pass.clear();
-    if (mounted) setState(() => _slips = r as List);
+    if (n == _n) setState(() => _slips = r as List);
   }
 
   @override

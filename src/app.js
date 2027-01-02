@@ -126,7 +126,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
     if (!ctx.wa) throw new Reject(503, 'wa_off', 'WhatsApp belum aktif di gym ini.'); await memberFor(q, ctx, req.params.id); return inviteAgain(q, ctx, await bill.lockMember(q, req.params.id));
   });
   on('POST', '/logout', ANY, async ({ q, ctx, rep }) => { await q.query('delete from session where token_hash = $1', [sha(ctx.token)]); rep.header('set-cookie', `${auth.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`); return { ok: true }; }, { allowTemp: true });
-  on('POST', '/password', ANY, async ({ q, ctx, req }) => { await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); if (ctx.member) await photo.passwordChanged(q, ctx); return { ok: true }; }, { allowTemp: true });
+  on('POST', '/password', ANY, async ({ q, ctx, req }) => { const no = await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); if (no) return no; if (ctx.member) await photo.passwordChanged(q, ctx); return { ok: true }; }, { allowTemp: true });
   on('GET', '/me', ANY, async ({ q, ctx }) => ({ id: ctx.me.id, name: ctx.me.name, role: ctx.me.role, mustChange: ctx.me.must_change, gym: { name: ctx.gym.name, utcOffset: offsetOf(ctx.now, ctx.gym.timezone), rules: ctx.me.role === 'member' ? undefined : ctx.gym.rules }, today: ctx.today, branches: (await q.rows('select id, name from branch where active order by name')).filter(b => !ctx.me.branches || ctx.me.role === 'member' || ctx.me.branches.includes(b.id)) }), { allowTemp: true });
   app.post('/v1/register', { config: { rateLimit: { keyGenerator: byIp, max: limits.register, timeWindow: '1 minute' } } }, async req => {
     const b = parse(S.register, req.body), gym = await db.findGym(b.gym); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.');
@@ -253,7 +253,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   on('DELETE', '/payroll/adjust/:id', owner, ({ q, ctx, req }) => pay.dropAdjust(q, ctx, req.params.id));
   on('POST', '/payroll/approve', owner, ({ q, ctx, req }) => pay.approve(q, ctx, parse(pay.approveBody, req.body)));
   // Diminta password setiap kali dibuka. Passwordnya di isi permintaan, jadi tidak ikut tercatat di alamat.
-  on('POST', '/my/payslips', CREW_IN, async ({ q, ctx, req }) => await auth.confirmPassword(q, ctx, parse(z.strictObject({ password: S.login.shape.password }), req.body).password, req.ip) ?? pay.mySlips(q, ctx));
+  on('POST', '/my/payslips', CREW_IN, async ({ q, ctx, req }) => await auth.confirmPassword(q, ctx, parse(z.strictObject({ password: S.login.shape.password }), req.body).password) ?? pay.mySlips(q, ctx));
   on('GET', '/my/attendance', CREW_IN, ({ q, ctx }) => att.mine(q, ctx));
   on('POST', '/my/attendance/in', CREW_IN, ({ q, ctx, req }) => att.checkIn(q, ctx, photoKeys, parse(att.punchBody, req.body)));
   on('POST', '/my/attendance/out', CREW_IN, ({ q, ctx, req }) => att.checkOut(q, ctx, photoKeys, parse(att.punchBody, req.body)));

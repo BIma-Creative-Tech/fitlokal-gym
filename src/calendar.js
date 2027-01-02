@@ -212,7 +212,7 @@ export async function bookPt(q, ctx, b, memberId) { const e = await newPt(q, ctx
 
 /** Pemesanan dan jadwalnya, dikunci dari jadwal dulu, lalu member. Freeze, refund, dan upgrade terpaksa sebaliknya. Bila keduanya saling menunggu, `db.gym` mengulang yang kalah. */
 export async function lockBooking(q, i) {
-  const a = await q.one('select event_id, member_id from booking where id = $1', [i]); if (!a) throw new Reject(404, 'not_found', 'Pemesanan tidak ditemukan.'); const e = await lockEvent(q, a.event_id); await lockMember(q, a.member_id); return { e, k: await q.one('select * from booking where id = $1', [i]) };
+  const a = await q.one('select event_id, member_id from booking where id = $1', [i]); if (!a) throw new Reject(404, 'not_found', 'Pemesanan tidak ditemukan.'); const e = await lockEvent(q, a.event_id); await lockMember(q, a.member_id); return { e, k: await q.one('select * from booking where id = $1 for update', [i]) };
 }
 const open = k => { if (k.status !== 'booked') throw new Reject(409, 'closed', 'Pemesanan ini sudah selesai atau dibatalkan.'); };
 const movedAfter = (e, k) => !!e.moved_at && e.moved_at >= k.created_at;

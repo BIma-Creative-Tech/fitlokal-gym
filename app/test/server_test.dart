@@ -401,6 +401,12 @@ void main() {
     expect((await adm.ask('GET', '/calendar?$hari') as List).where((x) => x['leave'] == true).length, 1);
     await tr.ask('POST', '/leaves/${cuti['id']}/cancel');
     expect((await tr.ask('GET', '/my/leaves') as List).first['status'], 'cancelled');
+
+    // Konfirmasi sesi: bentuk jawabannya sama dengan yang dibaca aplikasi.
+    expect(phone.toConfirm, isEmpty);
+    expect(await adm.ask('GET', '/sessions/review'), isA<List>());
+    final nilai = await tr.ask('GET', '/ratings');
+    expect([nilai['days'], nilai['coaches'], nilai['latest']], [90, isEmpty, isEmpty]);
     for (final id in [c['ids'][0]]) {
       await adm.ask('POST', '/events/$id/cancel', {'reason': 'Selesai diuji', 'series': false});
     }

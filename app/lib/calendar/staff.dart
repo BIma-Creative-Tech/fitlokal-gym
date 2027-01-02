@@ -368,7 +368,18 @@ class _Event extends StatelessWidget {
                                 icon: const Icon(Icons.person_remove_outlined),
                               ),
                       ),
-                      if (started && !off)
+                      if (pt && p['status'] == 'attended')
+                        Wrap(
+                          children: [
+                            switch (p['review']) {
+                              'confirmed' => const Pill('Dikonfirmasi member', Mood.good),
+                              'approved' => const Pill('Disahkan admin', Mood.good),
+                              'disputed' => const Pill('Dibantah member', Mood.bad),
+                              _ => const Pill('Menunggu konfirmasi member'),
+                            },
+                          ],
+                        ),
+                      if (started && !off && !(coach && p['review'] != null))
                         Choice<String>(const {'attended': 'Hadir', 'no_show': 'Tidak datang'}, p['status'], (v) async {
                           await guard(context, () async {
                             await s.ask('POST', '/bookings/${p['id']}/mark', {

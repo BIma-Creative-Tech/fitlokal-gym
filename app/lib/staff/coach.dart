@@ -65,8 +65,9 @@ class CoachHome extends StatelessWidget {
       final r = await Future.wait([
         s.ask('GET', '/coach/members'),
         s.ask('GET', '/calendar?${rangeQuery(dayOf(now()), dayOf(now()))}'),
+        s.ask('GET', '/ratings'),
       ]);
-      return {'members': r[0], 'events': r[1]};
+      return {'members': r[0], 'events': r[1], 'rating': (r[2]['coaches'] as List).firstOrNull, 'days': r[2]['days']};
     },
     (context, data, reload) {
       final l = data['members'] as List, events = data['events'] as List;
@@ -84,6 +85,8 @@ class CoachHome extends StatelessWidget {
                 ('${l.where((x) => x['allowed'] == true).length}', 'mengizinkan'),
                 ('${away.length}', 'lama tidak datang'),
               ], onDark: true),
+              if (data['rating'] case final Map x)
+                Text('Nilai dari member ${ang(x['avg'], 1)} dari 5, ${x['n']} penilaian dalam ${data['days']} hari'),
             ],
           ),
           if (AppState.of(context).active != null) const _Running(),

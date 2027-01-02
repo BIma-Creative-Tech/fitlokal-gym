@@ -677,6 +677,9 @@ class AppState extends ChangeNotifier {
   void moneyDone(String what) => _keys.remove(what);
 
   /// Jadwal member yang sudah dipesan, yang terdekat dulu.
+  /// Sesi PT yang menunggu konfirmasi member.
+  List<dynamic> get toConfirm => my['toConfirm'] ?? const [];
+
   List<dynamic> get schedule => [
     for (final e in my['schedule'] ?? const [])
       if (DateTime.parse(e['start']).isAfter(now())) e,

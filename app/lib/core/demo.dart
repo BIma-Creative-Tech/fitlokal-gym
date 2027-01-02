@@ -381,7 +381,7 @@ class DemoApi extends Api {
         if (b['referralCode'] == 'SALAH') throw ApiError('bad_referral', 'Kode ajakan tidak ditemukan.', 422);
         return {'ok': true};
       case 'GET /my':
-        return {..._my, 'schedule': _calendar.upcoming()};
+        return {..._my, 'schedule': _calendar.upcoming(), 'toConfirm': _calendar.toConfirm()};
       case 'POST /my/notices/read':
         _my['notices'] = [
           for (final n in _my['notices']) {...n as Map, 'read': true},

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/confirm.dart';
 import '../calendar/staff.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
@@ -39,6 +40,7 @@ final pages = <String, StaffPage>{
   'staf': StaffPage('Karyawan', Icons.badge_outlined, TeamScreen.new),
   'aturan': StaffPage('Aturan', Icons.tune, RulesScreen.new),
   'kalender': StaffPage('Kalender', Icons.calendar_month_outlined, StaffCalendar.new),
+  'sesi': StaffPage('Sesi PT dan nilai', Icons.star_outline, SessionsScreen.new),
   'ruang': StaffPage('Ruang dan jam kerja', Icons.meeting_room_outlined, SetupScreen.new),
   'absen': StaffPage('Absensi', Icons.how_to_reg_outlined, AttendanceScreen.new, short: 'Absen'),
   'kehadiran': StaffPage('Absensi karyawan', Icons.how_to_reg_outlined, AttendanceReview.new),
@@ -61,14 +63,14 @@ const _groups = {
   },
   'admin': {
     'Meja depan': ['hari', 'scan', 'absen', 'cuti'],
-    'Jadwal': ['kalender', 'ruang'],
+    'Jadwal': ['kalender', 'sesi', 'ruang'],
     'Member': ['member', 'daftar', 'habis'],
     'Penjualan': ['tagihan', 'paket'],
     'Lainnya': ['alat', 'akun'],
   },
   'owner': {
     'Bisnis': ['dashboard', 'tagihan', 'paket'],
-    'Jadwal': ['kalender', 'ruang'],
+    'Jadwal': ['kalender', 'sesi', 'ruang'],
     'Member': ['member', 'daftar', 'habis', 'scan'],
     'Tim': ['setuju', 'kehadiran', 'cutitim', 'staf', 'aturan'],
     'Lainnya': ['alat', 'akun'],

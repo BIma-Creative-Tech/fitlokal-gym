@@ -14,6 +14,7 @@ import 'common.dart';
 const _flags = {
   'outside': 'Di luar radius',
   'weak': 'GPS lemah',
+  'no_gps': 'Tanpa GPS',
   'no_point': 'Titik cabang belum diatur',
   'mocked': 'Lokasi palsu',
 };
@@ -84,15 +85,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       _say('Mencari lokasi...');
       final at = await s.locate!();
       _say('Ambil foto wajah Anda');
-      final img = await s.selfie!();
+      final img = s.lostPhoto ?? await s.selfie!();
+      s.lostPhoto = null;
       if (img == null) return;
       _say('Mengirim...');
       Future<dynamic> send([String? reason]) => s.ask('POST', '/my/attendance/$phase', {
         'branchId': branch,
-        'lat': at.lat,
-        'lon': at.lon,
-        'accuracy': at.accuracy,
-        'mocked': at.mocked,
+        'fix': at == null ? null : {'lat': at.lat, 'lon': at.lon, 'accuracy': at.accuracy, 'mocked': at.mocked},
         'image': base64Encode(img),
         'reason': ?reason,
       });
@@ -222,7 +221,11 @@ Future<void> _detail(BuildContext context, Map x, Future<void> Function() reload
     title: title,
     children: [
       Text('${jam(_at(x['${phase}_at']))} di ${x['${phase}_branch']}', style: context.text.titleSmall),
-      Muted('${_jarak(x['${phase}_distance'])}, ketelitian GPS ${ang(x['${phase}_accuracy'] as num)} meter'),
+      Muted(
+        x['${phase}_accuracy'] == null
+            ? 'Ponselnya tidak mendapat lokasi'
+            : '${_jarak(x['${phase}_distance'])}, ketelitian GPS ${ang(x['${phase}_accuracy'] as num)} meter',
+      ),
       if (x['${phase}_reason'] != null) Text('Alasan: ${x['${phase}_reason']}'),
       if ((x['photos'] as List).contains(phase)) _Shot(x['id'], phase) else const Muted('Foto sudah dihapus.'),
     ],
@@ -287,6 +290,7 @@ class _AttendanceReviewState extends State<AttendanceReview> {
 
   Future<void> _point(BuildContext context, Map b, Future<void> Function() reload) async {
     final s = AppState.read(context), at = await s.locate!();
+    if (at == null) throw ApiError('gps', 'Lokasi tidak ditemukan. Coba lagi di dekat jendela atau pintu masuk.');
     if (!context.mounted) return;
     if (!await confirm(
       context,
@@ -296,7 +300,12 @@ class _AttendanceReviewState extends State<AttendanceReview> {
     )) {
       return;
     }
-    await s.ask('PUT', '/branches/${b['id']}/point', {'lat': at.lat, 'lon': at.lon});
+    await s.ask('PUT', '/branches/${b['id']}/point', {
+      'lat': at.lat,
+      'lon': at.lon,
+      'accuracy': at.accuracy,
+      'mocked': at.mocked,
+    });
     if (context.mounted) toast(context, 'Titik ${b['name']} disimpan');
     await reload();
   }

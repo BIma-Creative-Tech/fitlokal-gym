@@ -3,7 +3,7 @@ alter table branch add column lat double precision check (lat between -90 and 90
 grant update (lat, lon) on branch to gym_app;
 create table attendance (
   gym_id uuid not null, id uuid not null default gen_random_uuid(), account_id uuid not null, work_on date not null,
-  in_branch uuid not null, in_at timestamptz not null, in_lat double precision, in_lon double precision, in_accuracy int not null, in_distance int, in_reason text, in_flags text[] not null default '{}',
+  in_branch uuid not null, in_at timestamptz not null, in_lat double precision, in_lon double precision, in_accuracy int, in_distance int, in_reason text, in_flags text[] not null default '{}',
   out_branch uuid, out_at timestamptz, out_lat double precision, out_lon double precision, out_accuracy int, out_distance int, out_reason text, out_flags text[] not null default '{}',
   -- Lupa absen pulang: ditutup tanpa jam pulang.
   missed boolean not null default false, check (not missed or out_at is null), check (out_at >= in_at),

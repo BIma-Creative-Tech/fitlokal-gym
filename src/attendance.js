@@ -9,9 +9,10 @@ import { mimeOf } from './vision.js';
 export const KEEP_DAYS = 90;
 const LONG_MS = 16 * 36e5; // lewat dari ini dianggap lupa absen pulang
 const WEAK = 100; // ketelitian GPS dalam meter yang masih bisa dipercaya
+const POINT = 50; // titik cabang dipakai semua karyawan, jadi harus lebih teliti
 const lat = z.number().min(-90).max(90), lon = z.number().min(-180).max(180), text = (n, min) => z.string().trim().min(min).max(n).refine(storable, 'Ada karakter yang tidak didukung.');
-export const punchBody = z.strictObject({ branchId: z.uuid(), lat, lon, accuracy: z.number().min(0).max(1e5), mocked: z.boolean().default(false), image: z.base64().min(100).max(950_000, 'Foto terlalu besar.'), reason: text(200, 5).optional() });
-export const pointBody = z.strictObject({ lat, lon });
+export const punchBody = z.strictObject({ branchId: z.uuid(), fix: z.strictObject({ lat, lon, accuracy: z.number().min(0).max(1e5), mocked: z.boolean().default(false) }).nullable(), image: z.base64().min(100).max(950_000, 'Foto terlalu besar.'), reason: text(200, 5).optional() });
+export const pointBody = z.strictObject({ lat, lon, accuracy: z.number().min(0).max(1e5), mocked: z.boolean().default(false) });
 export const listQuery = z.object({ from: z.iso.date(), to: z.iso.date(), branchId: z.uuid().optional(), accountId: z.uuid().optional() }).refine(r => r.to >= r.from && Date.parse(r.to) - Date.parse(r.from) <= 92 * 864e5, 'Rentang tanggal paling lama 92 hari.');
 
 /** Jarak dua titik di permukaan bumi, dalam meter. */
@@ -38,9 +39,9 @@ async function punch(q, ctx, keys, b) {
   if (!keys.length) throw new Reject(503, 'photo_off', 'Penyimpanan foto belum diaktifkan di gym ini, jadi absensi belum bisa dipakai.'); ctx.mine(b.branchId);
   const br = await q.one('select * from branch where id = $1 and active', [b.branchId]); if (!br) throw new Reject(404, 'not_found', 'Cabang tidak ditemukan.');
   const img = Buffer.from(b.image, 'base64'); if (!mimeOf(img)) throw new Reject(400, 'bad_image', 'Foto harus JPEG atau PNG.');
-  const radius = ctx.gym.rules.radius, m = br.lat === null ? null : distance(b, br), flags = [...m !== null && m > radius ? ['outside'] : [], ...b.accuracy > Math.max(WEAK, radius) ? ['weak'] : [], ...m === null ? ['no_point'] : [], ...b.mocked ? ['mocked'] : []];
-  if ((flags.includes('outside') || flags.includes('weak')) && !b.reason) throw new Reject(422, 'need_reason', flags.includes('outside') ? `Anda ${m.toLocaleString('id-ID')} meter dari ${br.name}. Batasnya ${radius} meter.` : 'Lokasi dari ponsel kurang tepat.', { distance: m, radius, flags });
-  return { img, flags, distance: m, accuracy: Math.round(b.accuracy), reason: flags.length ? b.reason ?? null : null };
+  const radius = ctx.gym.rules.radius, f = b.fix, m = !f || br.lat === null ? null : distance(f, br), flags = f ? [...m !== null && m > radius ? ['outside'] : [], ...f.accuracy > Math.max(WEAK, radius) ? ['weak'] : [], ...m === null ? ['no_point'] : [], ...f.mocked ? ['mocked'] : []] : ['no_gps'];
+  if (flags.some(x => ['outside', 'weak', 'no_gps'].includes(x)) && !b.reason) throw new Reject(422, 'need_reason', flags.includes('outside') ? `Anda ${m.toLocaleString('id-ID')} meter dari ${br.name}. Batasnya ${radius} meter.` : f ? 'Lokasi dari ponsel kurang tepat.' : 'Lokasi ponsel tidak ditemukan.', { distance: m, radius, flags });
+  return { img, flags, distance: m, lat: f?.lat ?? null, lon: f?.lon ?? null, accuracy: f ? Math.round(f.accuracy) : null, reason: flags.length ? b.reason ?? null : null };
 }
 const about = (gymId, id, phase) => `absen|${gymId}|${id}|${phase}`, aboutKey = (gymId, id, phase) => `kunci-absen|${gymId}|${id}|${phase}`;
 async function keep(q, ctx, keys, id, phase, img) {
@@ -53,14 +54,15 @@ export async function checkIn(q, ctx, keys, b) {
   await lockMe(q, ctx); const open = await openRow(q, ctx.me.id);
   if (open) { if (!stale(ctx, open)) throw new Reject(409, 'already_in', 'Anda sudah absen masuk.'); await miss(q, open.id); }
   const p = await punch(q, ctx, keys, b), r = await q.one(`insert into attendance (gym_id, account_id, work_on, in_branch, in_at, in_lat, in_lon, in_accuracy, in_distance, in_reason, in_flags, status) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id, status`,
-    [ctx.gym.id, ctx.me.id, ctx.today, b.branchId, ctx.now, b.lat, b.lon, p.accuracy, p.distance, p.reason, p.flags, p.flags.length ? 'review' : 'ok']);
+    [ctx.gym.id, ctx.me.id, ctx.today, b.branchId, ctx.now, p.lat, p.lon, p.accuracy, p.distance, p.reason, p.flags, p.flags.length ? 'review' : 'ok']);
   await keep(q, ctx, keys, r.id, 'in', p.img); return { id: r.id, review: r.status === 'review', missed: !!open };
 }
 export async function checkOut(q, ctx, keys, b) {
-  await lockMe(q, ctx); const open = await openRow(q, ctx.me.id); if (!open || stale(ctx, open)) throw new Reject(409, 'not_in', open ? 'Absen masuk terakhir sudah lebih dari 16 jam dan tercatat lupa absen pulang. Absen masuk lagi bila Anda sedang bekerja.' : 'Anda belum absen masuk.');
+  await lockMe(q, ctx); const open = await openRow(q, ctx.me.id, 'for update'); // `tidy` bisa menutupnya di saat yang sama
+  if (!open || stale(ctx, open)) throw new Reject(409, 'not_in', open ? 'Absen masuk terakhir sudah lebih dari 16 jam dan tercatat lupa absen pulang. Absen masuk lagi bila Anda sedang bekerja.' : 'Anda belum absen masuk.');
   const p = await punch(q, ctx, keys, b), review = open.status === 'review' || p.flags.length > 0;
   await q.query(`update attendance set out_branch = $2, out_at = $3, out_lat = $4, out_lon = $5, out_accuracy = $6, out_distance = $7, out_reason = $8, out_flags = $9, status = case when $10 then 'review' else status end where id = $1`,
-    [open.id, b.branchId, ctx.now, b.lat, b.lon, p.accuracy, p.distance, p.reason, p.flags, review]);
+    [open.id, b.branchId, ctx.now, p.lat, p.lon, p.accuracy, p.distance, p.reason, p.flags, review]);
   await keep(q, ctx, keys, open.id, 'out', p.img); return { id: open.id, review };
 }
 
@@ -91,6 +93,7 @@ export async function rewrapAttendance(q, keys) {
   return n;
 }
 export async function setPoint(q, ctx, id, b) {
+  if (b.mocked) throw new Reject(422, 'mocked', 'Ponsel memakai lokasi palsu. Matikan dulu, lalu coba lagi.'); if (b.accuracy > POINT) throw new Reject(422, 'weak', `Ketelitian GPS ${Math.round(b.accuracy).toLocaleString('id-ID')} meter, paling jauh ${POINT} meter. Coba lagi di dekat jendela atau pintu masuk.`);
   const r = await q.one('update branch set lat = $2, lon = $3 where id = $1 returning id, name, lat, lon', [id, b.lat, b.lon]); if (!r) throw new Reject(404, 'not_found', 'Cabang tidak ditemukan.'); await audit(q, ctx, 'branch.point', 'branch', id, b); return r;
 }
 export const points = q => q.rows('select id, name, lat, lon from branch where active order by name');

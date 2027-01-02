@@ -81,6 +81,23 @@ class _StaffShellState extends State<StaffShell> {
   late final List<String> _bar = _bottom[_role]!;
   late String _page = _bar.first;
   final _closed = <String>{};
+  @override
+  void initState() {
+    super.initState();
+    final s = AppState.read(context);
+    if (!s.photoLost) return;
+    s.photoLost = false;
+    // Karyawan hanya memakai kamera foto untuk absen.
+    if (_role == 'owner') return;
+    _page = 'absen';
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => toast(
+        context,
+        'Ponsel menutup aplikasi saat kamera terbuka, jadi absennya belum terkirim. ${s.lostPhoto == null ? 'Silakan ulangi.' : 'Fotonya masih ada, tekan tombol absen untuk meneruskan.'}',
+      ),
+    );
+  }
+
   void go(String p) {
     _key.currentState?.closeDrawer();
     setState(() => _page = p);

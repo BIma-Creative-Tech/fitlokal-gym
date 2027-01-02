@@ -315,14 +315,11 @@ void main() {
 
     // Absensi: di luar radius meminta alasan, lalu diperiksa pemilik.
     final home = tr.branches.first['id'], jpeg = base64Encode([0xff, 0xd8, 0xff, 0xe0, ...List.filled(200, 7)]);
-    await own.ask('PUT', '/branches/$home/point', {'lat': -6.2, 'lon': 106.8});
+    await own.ask('PUT', '/branches/$home/point', {'lat': -6.2, 'lon': 106.8, 'accuracy': 9, 'mocked': false});
     expect((await own.ask('GET', '/branches/points') as List).firstWhere((x) => x['id'] == home)['lat'], -6.2);
     Map<String, dynamic> absen(double lat, [String? reason]) => {
       'branchId': home,
-      'lat': lat,
-      'lon': 106.8,
-      'accuracy': 12.5,
-      'mocked': false,
+      'fix': {'lat': lat, 'lon': 106.8, 'accuracy': 12.5, 'mocked': false},
       'image': jpeg,
       'reason': ?reason,
     };

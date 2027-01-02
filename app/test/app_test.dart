@@ -139,7 +139,7 @@ Future<AppState> open(
   FakeAlerts? alerts,
   Future<Uint8List?> Function(bool)? pick,
   Widget Function(ValueChanged<String>)? scanner,
-  Future<Fix> Function()? locate,
+  Future<Fix?> Function()? locate,
 }) async {
   t.view.physicalSize = Size(width * 2, 844 * 2);
   t.view.devicePixelRatio = 2;

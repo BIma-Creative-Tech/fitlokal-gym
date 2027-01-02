@@ -185,7 +185,8 @@ class _QrCameraState extends State<QrCamera> {
 }
 
 /// Lokasi sekarang dari GPS. Hanya dibaca saat tombol absen ditekan, tidak pernah di latar belakang.
-Future<Fix> readLocation() async {
+/// Null bila GPS tidak mendapat posisi. Absennya tetap bisa dikirim dengan alasan.
+Future<Fix?> readLocation() async {
   if (!await Geolocator.isLocationServiceEnabled()) {
     throw ApiError('gps', 'Nyalakan lokasi di ponsel dulu, lalu coba lagi.');
   }
@@ -196,13 +197,30 @@ Future<Fix> readLocation() async {
     throw ApiError('gps', 'Izinkan lokasi lewat Pengaturan ponsel, Aplikasi, Izin.');
   }
   try {
+    // Dengan lokasi perkiraan, ketelitiannya ribuan meter dan setiap absen harus dicek pemilik.
+    if (await Geolocator.getLocationAccuracy() == LocationAccuracyStatus.reduced) {
+      await Geolocator.requestPermission();
+      if (await Geolocator.getLocationAccuracy() == LocationAccuracyStatus.reduced) {
+        throw ApiError(
+          'gps',
+          'Absen butuh lokasi akurat. Nyalakan "Gunakan lokasi akurat" di izin lokasi aplikasi ini.',
+        );
+      }
+    }
     final x = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)),
     );
     return (lat: x.latitude, lon: x.longitude, accuracy: x.accuracy, mocked: x.isMocked);
   } on TimeoutException {
-    throw ApiError('gps', 'Lokasi belum ditemukan. Coba lagi di dekat jendela atau di luar ruangan.');
+    return null;
   } on LocationServiceDisabledException {
     throw ApiError('gps', 'Nyalakan lokasi di ponsel dulu, lalu coba lagi.');
+  } on PermissionRequestInProgressException {
+    throw ApiError('gps', 'Jawab dulu permintaan izin lokasi di layar, lalu coba lagi.');
+  } on ApiError {
+    rethrow;
+  } on Exception catch (e) {
+    debugPrint('Lokasi gagal: $e');
+    return null;
   }
 }

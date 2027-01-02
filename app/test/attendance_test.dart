@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/util.dart';
@@ -36,10 +38,7 @@ void main() {
     await tekan(t, find.widgetWithText(FilledButton, 'Absen masuk'));
     expect(api.sent['POST /my/attendance/in'], {
       'branchId': 'cabang-a',
-      'lat': -6.2,
-      'lon': 106.8,
-      'accuracy': 12.0,
-      'mocked': false,
+      'fix': {'lat': -6.2, 'lon': 106.8, 'accuracy': 12.0, 'mocked': false},
       'image': '/9j/2Q==',
     });
     expect(find.text('Masuk pukul 10.00'), findsOneWidget);
@@ -92,6 +91,29 @@ void main() {
     expect(find.text('Masuk pukul 10.00'), findsOneWidget); // jawabannya hilang, tetapi sudah tercatat
   });
 
+  testWidgets('tanpa GPS absen tetap terkirim', (t) async {
+    final api = RecordApi();
+    await masuk(t, 'Coach', api: api, locate: () async => null);
+    await tab(t, 'Absen');
+    await tekan(t, find.widgetWithText(FilledButton, 'Absen masuk'));
+    expect((api.sent['POST /my/attendance/in'] as Map)['fix'], null);
+  });
+
+  testWidgets('aplikasi ditutup Android saat kamera terbuka: foto yang selamat dipakai sekali', (t) async {
+    final api = RecordApi();
+    final s = await masuk(t, 'Coach', api: api);
+    await s.logout();
+    await t.pumpAndSettle();
+    s
+      ..photoLost = true
+      ..lostPhoto = Uint8List.fromList([1, 2, 3]);
+    await tekan(t, find.widgetWithText(ActionChip, 'Coach'));
+    expect(find.textContaining('Fotonya masih ada'), findsOneWidget);
+    await tekan(t, find.widgetWithText(FilledButton, 'Absen masuk'));
+    expect((api.sent['POST /my/attendance/in'] as Map)['image'], 'AQID');
+    expect(s.lostPhoto, null);
+  });
+
   testWidgets('pemilik memeriksa dari Persetujuan dan mengatur titik cabang', (t) async {
     final api = RecordApi();
     await masuk(t, 'Pemilik', api: api);
@@ -114,7 +136,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     await t.tap(find.text('Simpan titik'));
     await t.pumpAndSettle();
-    expect(api.sent['PUT /branches/cabang-b/point'], {'lat': -6.2, 'lon': 106.8});
+    expect(api.sent['PUT /branches/cabang-b/point'], {'lat': -6.2, 'lon': 106.8, 'accuracy': 12.0, 'mocked': false});
     expect(find.text('Simpan lokasi saya sekarang'), findsNothing);
   });
 

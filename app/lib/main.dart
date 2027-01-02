@@ -95,7 +95,16 @@ Future<void> main() async {
   );
   state.onRestDone = () => HapticFeedback.vibrate();
   if (Platform.isAndroid) {
-    state.photoLost = !(await ImagePicker().retrieveLostData()).isEmpty;
+    final lost = await ImagePicker().retrieveLostData(), f = lost.file;
+    state.photoLost = !lost.isEmpty;
+    try {
+      // Foto lama tidak boleh dipakai untuk absen sekarang.
+      if (f != null && DateTime.now().difference(await f.lastModified()).inMinutes < 5) {
+        state.lostPhoto = await f.readAsBytes();
+      }
+    } on FileSystemException catch (_) {
+      // Sudah dihapus Android, jadi diambil ulang.
+    }
     await clearPicked(cache);
   }
   runApp(GymApp(state, demo: _demo));

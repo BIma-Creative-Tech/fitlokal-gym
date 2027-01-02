@@ -83,7 +83,7 @@ class AppState extends ChangeNotifier {
 
   /// Foto dengan kamera depan dan lokasi ponsel, untuk absensi karyawan.
   final Future<Uint8List?> Function()? selfie;
-  final Future<Fix> Function()? locate;
+  final Future<Fix?> Function()? locate;
 
   final Alerts alerts;
   final PhotoBox photos;
@@ -285,6 +285,9 @@ class AppState extends ChangeNotifier {
 
   /// Foto terakhir hilang karena Android menutup aplikasi saat kamera terbuka.
   bool photoLost = false;
+
+  /// Foto itu bila masih terbaca, supaya absen bisa diteruskan tanpa membuka kamera lagi. Dipakai satu kali.
+  Uint8List? lostPhoto;
 
   /// Dipanggil saat aplikasi ditutup ke belakang dan saat dibuka lagi.
   void background(bool hidden) => unawaited(alerts.rest(hidden && prefs.remind.rest ? restUntil : null));

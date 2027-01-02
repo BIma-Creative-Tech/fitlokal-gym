@@ -35,7 +35,7 @@ Future<AppState> masuk(
   Api? api,
   MemoryDisk? disk,
   Widget Function(ValueChanged<String>)? scanner,
-  Future<Fix> Function()? locate,
+  Future<Fix?> Function()? locate,
 }) async {
   final s = await open(
     t,

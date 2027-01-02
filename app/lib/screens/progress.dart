@@ -7,6 +7,7 @@ import '../core/util.dart';
 import '../core/widgets.dart';
 import '../training/logic.dart';
 import '../training/models.dart';
+import 'compare.dart';
 import 'exercise.dart';
 import 'logger.dart';
 import 'photos.dart';
@@ -300,6 +301,11 @@ class _ProgressScreenState extends State<ProgressScreen> {
         OutlinedButton(
           onPressed: () => setState(() => _shown += 20),
           child: Text('Tampilkan lagi, sisa ${l.length - _shown}'),
+        ),
+      if (l.length > 1)
+        OutlinedButton(
+          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const CompareScreen())),
+          child: const Text('Bandingkan latihan'),
         ),
       if (l.isNotEmpty)
         OutlinedButton(

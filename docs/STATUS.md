@@ -32,6 +32,7 @@ Sudah ada dan lolos test:
 - Foto perkembangan dengan perbandingan, untuk usia 18 tahun ke atas dan setelah member mengizinkan. Foto dienkripsi di API sebelum masuk database, ikut pindah saat ganti ponsel, dan hanya bisa dibuka pemiliknya. Bila staf membuat ulang password member, foto terkunci sampai PIN foto dimasukkan. PIN yang lupa dipulihkan dengan kode WhatsApp. Mencabut izin menghapus semuanya. Di ponsel, layarnya tidak bisa di-screenshot.
 - Freeze: member mengajukan dari aplikasi dan admin cabangnya menyetujui, atau staf langsung mencatatnya. Selama freeze, member tidak bisa masuk. Masa aktif yang berjalan diperpanjang, perpanjangan yang sudah dibayar di muka ikut bergeser, dan kuota kelas ikut berlaku lebih lama. Freeze bisa dihentikan lebih awal dan sisa harinya dikembalikan. Upgrade dan pengembalian uang menunggu freeze selesai. Lama freeze, jatah per tahun, dan batas pengajuan ke depan diatur pemilik di Aturan. Belum ada layarnya di aplikasi dan web admin.
 - Kirim rutinitas: member membuat kode 10 karakter untuk satu rutinitas yang sudah tersinkron, lalu membagikannya. Teman di gym yang sama memasukkan kode itu, melihat isinya, dan menambahkannya ke folder Dari kode. Isinya dibaca dari rutinitas yang tersimpan di server, jadi perubahan pengirim ikut terbaca. Gerakan sendiri yang dipakai ikut terkirim tanpa beban awal, catatan beban dan riwayat latihan tidak. Kode berhenti berlaku bila pengirim menghentikannya atau menghapus rutinitasnya. Paling banyak 50 kode per member. Belum bisa dipindai sebagai QR.
+- Bandingkan latihan: dua latihan dipilih dari Riwayat, atau dari rangkuman latihan langsung dengan latihan sebelumnya yang bernama sama. Tampil durasi, volume, jumlah set, berat badan bila ada catatan 14 hari sebelumnya, dan perubahan set terbaik di gerakan yang sama. Berjalan di ponsel tanpa internet.
 
 Belum ada push notification: kejadian dari server baru terlihat saat aplikasi dibuka. Untuk mengirimnya saat aplikasi tertutup, perlu proyek Firebase.
 
@@ -39,7 +40,7 @@ Belum diuji: kirim WhatsApp dengan nomor asli dan dengan akun Meta asli.
 
 Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasilnya perlu dibandingkan dengan makanan yang ditimbang.
 
-Belum: push notification, QR untuk kode rutinitas, kode rutinitas dari coach, bandingkan latihan, Health Connect, menu coach, admin, dan pemilik di aplikasi.
+Belum: push notification, QR untuk kode rutinitas, kode rutinitas dari coach, Health Connect, menu coach, admin, dan pemilik di aplikasi.
 
 Teks pemberitahuan privasi di aplikasi masih rancangan dan perlu diperiksa penasihat hukum sebelum dipakai.
 

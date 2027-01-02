@@ -9,6 +9,7 @@ import '../core/widgets.dart';
 import '../training/figures.dart';
 import '../training/logic.dart';
 import '../training/models.dart';
+import 'compare.dart';
 import 'exercise.dart';
 
 void openLogger(BuildContext context) =>
@@ -588,6 +589,16 @@ class WorkoutScreen extends StatelessWidget {
               children: [
                 HBars([for (final e in top) (e.key, e.value, '${ang(e.value, e.value % 1 == 0 ? 0 : 1)} set')]),
               ],
+            ),
+          if (WorkoutDiff.previous(c.workouts, w) case final p?)
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => CompareScreen(newId: w.id, oldId: p.id),
+                ),
+              ),
+              child: const Text('Bandingkan dengan latihan sebelumnya'),
             ),
           BusyButton('Simpan sebagai rutinitas', () async {
             final r = Routine(

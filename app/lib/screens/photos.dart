@@ -184,21 +184,19 @@ class _PhotoScreenState extends State<PhotoScreen> {
       return [
         PinForm(
           'Foto Anda terkunci',
-          'Password Anda dibuat ulang oleh gym. Masukkan PIN foto untuk membukanya. Setelah itu, ganti password di Profil supaya hanya Anda yang tahu.',
+          'Password atau nomor WhatsApp Anda baru saja diganti. Masukkan PIN foto untuk membukanya. Bila password dibuat oleh gym, ganti juga di Profil supaya hanya Anda yang tahu.',
           'Buka foto',
           _p.unlock,
           key: const ValueKey('buka'),
         ),
-        const Muted(
-          'Lupa PIN? Gym tidak bisa membuka atau menggantinya. Anda tetap bisa menghapus semua foto dengan mencabut izin foto di Profil.',
-        ),
+        PinRecovery(_p),
       ];
     }
     if (_p.hasPin == false || _newPin) {
       return [
         PinForm(
           _newPin ? 'Ganti PIN foto' : 'Buat PIN foto',
-          'PIN ini diminta bila gym membuat ulang password Anda, supaya orang lain tidak bisa membuka foto Anda. Simpan baik-baik, karena gym tidak bisa melihat atau menggantinya.',
+          'PIN ini diminta bila gym membuat ulang password Anda, supaya orang lain tidak bisa membuka foto Anda. Simpan baik-baik, karena gym tidak bisa melihat atau menggantinya.${_p.recovery == null ? ' PIN yang lupa belum bisa dipulihkan, karena nomor WhatsApp Anda belum dibuktikan. Untuk mengaktifkannya, keluar lalu masuk lagi lewat "Login pertama atau lupa password".' : ' Bila lupa, kode pemulihan dikirim ke WhatsApp ${_p.recovery}. Bila itu bukan nomor Anda, hubungi gym dulu.'}',
           'Simpan PIN',
           (pin) async {
             await _p.setPin(pin);
@@ -318,8 +316,70 @@ class _PhotoScreenState extends State<PhotoScreen> {
   }
 }
 
+/// Lupa PIN: kode WhatsApp ke nomor yang tercatat saat PIN dibuat, lalu PIN baru.
+class PinRecovery extends StatefulWidget {
+  const PinRecovery(this.store, {super.key});
+  final PhotoStore store;
+  @override
+  State<PinRecovery> createState() => _PinRecoveryState();
+}
+
+class _PinRecoveryState extends State<PinRecovery> {
+  final _code = TextEditingController();
+  String? _sent;
+
+  Future<void> _ask() async {
+    String to;
+    try {
+      to = await widget.store.askCode();
+    } on ApiError catch (e) {
+      if (!e.offline) rethrow;
+      to = _sent ?? 'nomor pemulihan Anda';
+      if (mounted) toast(context, 'Koneksi terputus. Bila kodenya tetap masuk, Anda bisa memakainya.');
+    }
+    if (mounted) setState(() => _sent = to);
+  }
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sent = _sent;
+    if (sent == null) {
+      return BusyButton('Lupa PIN, kirim kode ke WhatsApp', _ask, outlined: true);
+    }
+    final form = PinForm(
+      'Buat PIN baru',
+      'Kode dikirim ke $sent, nomor yang dibuktikan saat PIN dibuat. Bila nomor itu sudah tidak Anda pakai, foto hanya bisa dihapus dengan mencabut izin foto di Profil.',
+      'Simpan PIN baru',
+      (pin) async {
+        if (_code.text.length != 6) throw ApiError('bad_code', 'Kode harus 6 angka.');
+        await widget.store.recover(_code.text, pin);
+      },
+      twice: true,
+      before: TextField(
+        controller: _code,
+        keyboardType: TextInputType.number,
+        maxLength: 6,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        decoration: const InputDecoration(labelText: 'Kode dari WhatsApp'),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [form, BusyButton('Kirim ulang kode', _ask, outlined: true)],
+    );
+  }
+}
+
 class PinForm extends StatefulWidget {
-  const PinForm(this.title, this.text, this.button, this.send, {this.twice = false, super.key});
+  const PinForm(this.title, this.text, this.button, this.send, {this.twice = false, this.before, super.key});
+  final Widget? before;
 
   /// PIN baru diketik dua kali, karena salah ketik baru ketahuan saat fotonya sudah terkunci.
   final bool twice;
@@ -343,6 +403,7 @@ class _PinFormState extends State<PinForm> {
     title: widget.title,
     children: [
       Text(widget.text),
+      ?widget.before,
       for (final (c, label) in [(_pin, 'PIN 6 angka'), if (widget.twice) (_again, 'Ulangi PIN')])
         TextField(
           controller: c,

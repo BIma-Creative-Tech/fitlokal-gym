@@ -1,3 +1,4 @@
+import { queueInvite } from './wa.js';
 import { Reject, daysBetween } from './util.js';
 import { cancelReferral, rewardReferral } from './rewards.js';
 import { dateText, rupiah, tell } from './notices.js';
@@ -59,7 +60,8 @@ async function settle(q, ctx, inv) {
     }
     const p = await q.one("insert into membership_period (gym_id, member_id, invoice_id, during, value) select $1,$2,$3, daterange(s, (s + make_interval(months => $5::int))::date), $6 from (select case when $4::date is null then $7::date else $4::date + 1 end as s) x returning (upper(during) - 1) as ends",
       [ctx.gym.id, inv.member_id, inv.id, inv.kind === 'upgrade' ? null : st.until, s.months * inv.qty, inv.gross, ctx.today]);
-    exp = p.ends; await q.query("update member set status = 'joined' where id = $1", [inv.member_id]);
+    exp = p.ends; const m = await q.one('select * from member where id = $1', [inv.member_id]);
+    if (m.status === 'registered') { await q.query("update member set status = 'joined' where id = $1", [m.id]); if (ctx.wa && !m.account_id) await queueInvite(q, ctx, m); }
   } else exp = (await q.one('select $1::date + $2::int - 1 as d', [ctx.today, s.validDays])).d;
   for (const [k, n] of [['pt', s.pt * inv.qty], ['class', s.class * inv.qty], ['free', first ? s.free : 0]]) if (n) await q.query('insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, expires_on, at) values ($1,$2,$3,$4,$5,$6,$7,$8)', [ctx.gym.id, inv.member_id, inv.id, k, n, 'purchase', exp, ctx.now]);
   const r = await q.one("update invoice set status = 'paid', paid_at = $2 where id = $1 returning *", [inv.id, ctx.now]);

@@ -490,6 +490,40 @@ void main() {
     expect(find.text('Daftar member baru'), findsOneWidget);
   });
 
+  testWidgets('login pertama atau lupa password: kode WhatsApp, lalu password sendiri', (t) async {
+    final api = RecordApi(), s = await open(t, api: api);
+    await t.tap(find.text('Login pertama atau lupa password'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Kirim kode'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Isi nomor WhatsApp'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Nomor WhatsApp'), '081211110001');
+    await t.tap(find.text('Kirim kode'));
+    await t.pump(const Duration(seconds: 1));
+    expect((api.sent['POST /login/code'] as Map)['phone'], '081211110001');
+    expect(find.textContaining('Kirim ulang dalam'), findsOneWidget);
+    Future<void> save(String code, String pass) async {
+      await t.enterText(find.widgetWithText(TextField, 'Kode dari WhatsApp'), code);
+      await t.enterText(find.widgetWithText(TextField, 'Password baru'), pass);
+      await show(t, find.text('Simpan dan masuk'));
+      await t.tap(find.text('Simpan dan masuk'));
+      await t.pumpAndSettle(const Duration(seconds: 1));
+    }
+
+    await save('123456', 'pendek');
+    expect(api.sent.containsKey('POST /login/code/confirm'), isFalse);
+    await save('000000', 'password-baru-uji');
+    expect(find.textContaining('Kode salah'), findsOneWidget);
+    expect(s.phase, Phase.login);
+    await t.pump(const Duration(seconds: 60));
+    await show(t, find.text('Kirim ulang kode'));
+    await save('123456', 'password-baru-uji');
+    expect((api.sent['POST /login/code/confirm'] as Map)['tickets'], [(api.sent['POST /login/code'] as Map)['ticket']]);
+    expect(s.phase, Phase.ready);
+    expect(find.textContaining('rani.puspita'), findsOneWidget);
+    expect(find.text('Buat password'), findsNothing);
+  });
+
   testWidgets('login pertama: izin, 10 pertanyaan, lalu rencana dan target terpakai', (t) async {
     final api = RecordApi();
     await api.call('PATCH', '/my/consents', {'health': false});
@@ -749,6 +783,16 @@ void main() {
     testWidgets('semua layar tampil tanpa meluber: $name', (t) async {
       final s = await open(t, scale: scale, mode: mode, width: width);
       await shot(t, '$name-login');
+      await t.tap(find.text('Login pertama atau lupa password'));
+      await t.pumpAndSettle();
+      await t.enterText(find.widgetWithText(TextField, 'Nomor WhatsApp'), '081211110001');
+      await t.tap(find.text('Kirim kode'));
+      await t.pump(const Duration(seconds: 1));
+      await shot(t, '$name-kode');
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Daftar member baru'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Daftar member baru'));
       await t.pumpAndSettle();
       await shot(t, '$name-daftar');

@@ -10,6 +10,8 @@ import { scan } from './visits.js';
 import * as train from './training.js';
 import { markRead, notices } from './notices.js';
 import * as photo from './photos.js';
+import * as otp from './otp.js';
+import { inviteAgain, lastMessage } from './wa.js';
 import * as reward from './rewards.js';
 import { calibrate, loadFoods } from './foods.js';
 import { giveBackScan, mimeOf, takeScan } from './vision.js';
@@ -35,16 +37,16 @@ const S = {
   decide: z.strictObject({ approve: z.boolean(), note: text(300).optional() }).refine(d => d.approve || d.note, 'Isi alasan penolakan.'),
   scan: z.strictObject({ branchId: id, token: text(120).optional(), memberId: id.optional() }).refine(s => !s.token !== !s.memberId, 'Kirim kode QR atau member.'),
   cond: z.strictObject({ phase: z.enum(['in', 'out']), energy: z.number().int().min(1).max(5).optional(), sleepHours: z.number().min(0).max(24).optional(), pain: text(100).optional(), weightKg: z.number().min(20).max(350).optional() }),
-  rules: z.strictObject({ cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6), photoMax: z.number().int().min(0).max(500), pointVisit: pts, streakDays: z.number().int().min(1).max(7), streakWeeks: z.number().int().min(1).max(52), pointStreak: pts, pointReferral: pts, pointDays: z.number().int().min(30).max(1095) }).partial(),
+  rules: z.strictObject({ cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6), photoMax: z.number().int().min(0).max(500), otpPerDay: z.number().int().min(0).max(1e5), pointVisit: pts, streakDays: z.number().int().min(1).max(7), streakWeeks: z.number().int().min(1).max(52), pointStreak: pts, pointReferral: pts, pointDays: z.number().int().min(30).max(1095) }).partial(),
   photo: z.strictObject({ image: z.base64().min(100).max(950_000, 'Foto terlalu besar.') }),
   consents,
 };
 const parse = (s, v) => { const r = s.safeParse(v ?? {}); if (!r.success) { const i = r.error.issues[0]; throw new Reject(400, 'invalid', /^(Invalid|Too|Unrecognized)/.test(i.message) ? `Isian ${i.path.join('.') || 'data'} tidak valid.` : i.message, { field: i.path.join('.') }); } return r.data; };
 /** Aturan yang ditambahkan setelah gym dibuat. Nilai di database menang. */
-const RULES = { scanPerDay: 10, scanPerMonth: 3000, photoMax: 60, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365 };
+const RULES = { scanPerDay: 10, scanPerMonth: 3000, photoMax: 60, otpPerDay: 300, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365 };
 const WEB = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
-export async function buildApp({ db, qrSecret, now = () => new Date(), vision = null, photoKeys = [], foods = loadFoods(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300, token: 1500 } }) {
+export async function buildApp({ db, qrSecret, now = () => new Date(), vision = null, photoKeys = [], senders = new Map(), foods = loadFoods(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300, token: 1500 } }) {
   if (!qrSecret || qrSecret.length < 32) throw new Error('QR_SECRET minimal 32 karakter');
   const app = Fastify({ logger: logger && { ...(logger === true ? {} : logger), serializers: { req: r => ({ method: r.method, path: r.url.split('?')[0], ip: r.ip }) } }, trustProxy, bodyLimit: 1e6 });
   // Banyak ponsel memakai satu IP di WiFi gym. Permintaan dengan token punya batas sendiri per IP yang lebih longgar.
@@ -61,7 +63,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   for (const [u, [f, t]] of Object.entries(WEB)) { const body = readFileSync(new URL('../public/' + f, import.meta.url)); app.get(u, (req, rep) => rep.type(t).header('cache-control', 'no-cache').send(body)); }
   app.get('/health', async () => { await db.gyms(); return { ok: true }; });
 
-  const ctxOf = async (q, gymId, actorId) => { const gym = await q.one('select * from gym where id = $1', [gymId]), t = now(); gym.rules = { ...RULES, ...gym.rules }; return { gym, actorId, now: t, today: localDate(t, gym.timezone) }; };
+  const ctxOf = async (q, gymId, actorId) => { const gym = await q.one('select * from gym where id = $1', [gymId]), t = now(); gym.rules = { ...RULES, ...gym.rules }; return { gym, actorId, wa: senders.has(gym.slug), now: t, today: localDate(t, gym.timezone) }; };
   /** Endpoint dengan login. `roles` wajib diisi supaya tidak ada endpoint yang terbuka tanpa sengaja. */
   const on = (method, url, roles, fn, { allowTemp = false } = {}) => app.route({ method, url: '/v1' + url, handler: async (req, rep) => {
     const token = auth.readToken(req), gymId = token?.split('.')[0]; if (!id.safeParse(gymId).success) throw new Reject(401, 'no_session', 'Silakan login lagi.');
@@ -86,6 +88,32 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
     const b = parse(S.login, req.body), { maxAge, ...r } = await auth.login(db, await db.findGym(b.gym), b.username, b.password, now(), req.ip);
     if (req.headers['x-requested-with'] !== 'gym') return r;
     rep.header('set-cookie', `${auth.COOKIE}=${r.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${cookieSecure ? '; Secure' : ''}`); const { token, ...web } = r; return web;
+  });
+  /** Dikirim setelah transaksi selesai. Kode tidak pernah masuk log atau antrean. `waitMs` adalah waktu tunggu paling lama di antrean pengirim. */
+  const sendCode = async (gym, { id, phone, code }, waitMs) => {
+    try { await senders.get(gym.slug).otp(phone, { id, code, gym: gym.name, minutes: otp.otpMinutes, waitMs }); }
+    catch (e) { app.log.error('kode gagal dikirim: ' + e.message); if (e.unsent) await db.gym(gym.id, q => otp.dropCode(q, id, now())); throw new Reject(502, 'wa_failed', 'Kode gagal dikirim. Coba lagi sebentar.'); }
+  };
+  const ipLimit = { config: { rateLimit: { keyGenerator: byIp, max: limits.login, timeWindow: '1 minute' } } }, code6 = z.string().regex(/^[0-9]{6}$/, 'Kode harus 6 angka.');
+  const waGym = async slug => { const gym = await db.findGym(slug); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.'); if (!senders.has(gym.slug)) throw new Reject(503, 'wa_off', 'Kode lewat WhatsApp belum aktif di gym ini. Minta login ke admin.'); return gym; };
+  app.post('/v1/login/code', ipLimit, async req => {
+    const { gym: slug, ...b } = parse(z.strictObject({ gym: text(40), phone: text(20, 8), ticket: id }), req.body), gym = await waGym(slug);
+    const send = await db.gym(gym.id, async q => otp.requestLogin(q, await ctxOf(q, gym.id, null), qrSecret, { ...b, ip: req.ip }));
+    if (send?.limit === 'gym') req.log.error('batas kode harian tercapai di gym ' + gym.slug);
+    if (send?.code) sendCode(gym, send, 120_000).catch(e => { if (!(e instanceof Reject)) req.log.error(e); }); // tidak ditunggu, supaya lamanya jawaban tidak membocorkan nomor yang terdaftar
+    return { minutes: otp.otpMinutes };
+  });
+  app.post('/v1/login/code/confirm', ipLimit, async req => {
+    const { gym: slug, ...b } = parse(z.strictObject({ gym: text(40), tickets: z.array(id).min(1).max(5), code: code6, next: S.password.shape.next }), req.body), gym = await waGym(slug);
+    const r = await db.gym(gym.id, async q => otp.confirmLogin(q, await ctxOf(q, gym.id, null), qrSecret, b)); if (!r) throw otp.badCode(); const { maxAge, ...out } = r; return out;
+  });
+  on('POST', '/my/photo-code', ME, async ({ q, ctx, req }) => {
+    if (!ctx.wa) throw new Reject(503, 'wa_off', 'Kode lewat WhatsApp belum aktif di gym ini.'); const { send, ...r } = await otp.requestPhoto(q, ctx, photoKeys, qrSecret, { ...parse(z.strictObject({ ticket: id }), req.body), ip: req.ip });
+    return async () => { await sendCode(ctx.gym, send, 15_000); return r; };
+  });
+  on('POST', '/my/photo-code/confirm', ME, ({ q, ctx, req }) => otp.confirmPhoto(q, ctx, photoKeys, qrSecret, parse(z.strictObject({ tickets: z.array(id).min(1).max(5), code: code6, pin: photo.pinBody.shape.pin }), req.body)));
+  on('POST', '/members/:id/invite', STAFF, async ({ q, ctx, req }) => {
+    if (!ctx.wa) throw new Reject(503, 'wa_off', 'WhatsApp belum aktif di gym ini.'); await memberFor(q, ctx, req.params.id); return inviteAgain(q, ctx, await bill.lockMember(q, req.params.id));
   });
   on('POST', '/logout', ANY, async ({ q, ctx, rep }) => { await q.query('delete from session where token_hash = $1', [sha(ctx.token)]); rep.header('set-cookie', `${auth.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`); return { ok: true }; }, { allowTemp: true });
   on('POST', '/password', ANY, async ({ q, ctx, req }) => { await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); if (ctx.member) await photo.passwordChanged(q, ctx); return { ok: true }; }, { allowTemp: true });
@@ -115,7 +143,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
     for (const d of ok) await mem.createMember(q, ctx, { ...d, consents: { privacy: false } }); return { imported: ok.length, valid: ok.length, errors };
   });
   const view = async (q, ctx, m) => ({ member: m, membership: await bill.activeUntil(q, m.id, ctx.today), quota: await bill.quotas(q, m.id, ctx.today), invoices: await invoices(q, m.id), visits: await q.rows(`select v.id, v.in_at, v.out_at, v.estimated, v.manual, b.name as branch${ctx.member ? ', v.condition' : ''} from visit v join branch b on b.id = v.branch_id where member_id = $1 order by in_at desc limit 30`, [m.id]) });
-  on('GET', '/members/:id', STAFF, async ({ q, ctx, req }) => { const m = await memberFor(q, ctx, req.params.id); return { ...await view(q, ctx, m), rewards: await reward.forStaff(q, ctx, m) }; });
+  on('GET', '/members/:id', STAFF, async ({ q, ctx, req }) => { const m = await memberFor(q, ctx, req.params.id); return { ...await view(q, ctx, m), rewards: await reward.forStaff(q, ctx, m), wa: { on: ctx.wa, last: await lastMessage(q, m.id) } }; });
   on('POST', '/members/:id/referral', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return reward.setReferral(q, ctx, req.params.id, parse(z.strictObject({ code: text(20) }), req.body).code); });
   on('PATCH', '/members/:id', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return mem.updateMember(q, ctx, req.params.id, parse(S.memberEdit, req.body)); });
   on('GET', '/staff', ['owner'], ({ q }) => q.rows("select a.id, a.username, a.name, a.role, a.active, array(select b.name from account_branch x join branch b on b.id = x.branch_id where x.account_id = a.id order by b.name) as branches from account a where a.role in ('admin','trainer') order by a.name"));

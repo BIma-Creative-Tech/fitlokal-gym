@@ -110,6 +110,9 @@ class PhotoStore extends ChangeNotifier {
   /// Terkunci setelah gym membuat ulang password, sampai PIN foto dimasukkan. hasPin null berarti belum diketahui.
   bool locked = false;
   bool? hasPin;
+
+  /// Nomor yang akan dicatat untuk memulihkan PIN, sudah disamarkan.
+  String? recovery;
   String get _file => 'foto-$member.json';
 
   Future<void> _load() async {
@@ -208,6 +211,23 @@ class PhotoStore extends ChangeNotifier {
     await sync();
   }
 
+  /// Lupa PIN. Kode dikirim ke nomor yang dibuktikan saat PIN dibuat. Mengembalikan nomor itu, sudah disamarkan.
+  final _tickets = <String>[];
+  Future<String> askCode() async {
+    final t = uuid();
+    _tickets.insert(0, t); // dicatat dulu, karena kodenya bisa tetap tiba walaupun jawabannya hilang
+    if (_tickets.length > 5) _tickets.removeLast();
+    return (await api.call('POST', '/my/photo-code', {'ticket': t}))['to'];
+  }
+
+  Future<void> recover(String code, String pin) async {
+    await api.call('POST', '/my/photo-code/confirm', {'tickets': _tickets, 'code': code, 'pin': pin});
+    _tickets.clear();
+    locked = false;
+    _tell();
+    await sync();
+  }
+
   Future<void> unlock(String pin) async {
     await api.call('POST', '/my/photo-unlock', {'pin': pin});
     locked = false;
@@ -262,6 +282,7 @@ class PhotoStore extends ChangeNotifier {
     problem = null;
     locked = false;
     hasPin = r['pin'];
+    recovery = r['recovery'];
     if (hasPin != true) return;
     final remote = {
       for (final p in r['photos']) p['id'] as String: Shot(member, p['id'], DateTime.parse(p['on']), p['pose']),

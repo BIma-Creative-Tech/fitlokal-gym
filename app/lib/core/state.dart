@@ -311,6 +311,52 @@ class AppState extends ChangeNotifier {
       'username': username.trim().toLowerCase(),
       'password': password,
     });
+    await _signIn(r);
+  }
+
+  static const _ticketFile = 'kode.json';
+
+  /// Tiket kode per nomor, yang terbaru di depan. Dibuat dan disimpan di ponsel sebelum dikirim, jadi jawaban yang
+  /// hilang, kiriman ulang yang ditolak server, atau aplikasi yang ditutup Android saat member membuka WhatsApp
+  /// tidak membuat kode yang sudah diterima menjadi tidak berlaku.
+  Future<Map<String, List<String>>> _tickets() async {
+    try {
+      final j = jsonDecode(await disk.read(_ticketFile) ?? '{}') as Map;
+      return {for (final e in j.entries) '${e.key}': (e.value as List).cast<String>()};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  String _ticketKey(String gym, String phone) =>
+      '${gym.trim().toLowerCase()}|${phone.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp('^0'), '62')}';
+
+  /// Kode dikirim ke WhatsApp. Jawabannya sama untuk nomor yang tidak terdaftar.
+  Future<void> requestCode(String gym, String phone) async {
+    final all = await _tickets(), k = _ticketKey(gym, phone), t = uuid();
+    await disk.write(
+      _ticketFile,
+      jsonEncode({
+        k: [t, ...?all[k]?.take(4)],
+      }),
+    );
+    await api.call('POST', '/login/code', {'gym': gym.trim().toLowerCase(), 'phone': phone.trim(), 'ticket': t});
+  }
+
+  /// Membuat password baru dengan kode, lalu langsung masuk. Mengembalikan username.
+  Future<String> loginWithCode(String gym, String phone, String code, String password) async {
+    final r = await api.call('POST', '/login/code/confirm', {
+      'gym': gym.trim().toLowerCase(),
+      'tickets': (await _tickets())[_ticketKey(gym, phone)] ?? const [],
+      'code': code,
+      'next': password,
+    });
+    await disk.delete(_ticketFile);
+    await _signIn(r);
+    return r['username'];
+  }
+
+  Future<void> _signIn(Map r) async {
     await disk.delete(_accountFile);
     api.token = r['token'];
     await vault.write(api.token);

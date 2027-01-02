@@ -332,6 +332,15 @@ class DemoApi extends Api {
     switch ('$method $path') {
       case 'POST /login':
         return {'token': 'demo', 'role': 'member'};
+      case 'POST /login/code':
+        return {'minutes': 10};
+      case 'POST /login/code/confirm':
+        if (b['code'] != '123456') throw ApiError('bad_code', 'Kode salah. Di versi contoh, kodenya 123456.', 422);
+        return {'token': 'demo', 'role': 'member', 'username': 'rani.puspita'};
+      case 'POST /my/photo-code':
+        return {'to': '+6281••••001'};
+      case 'POST /my/photo-code/confirm':
+        return {'ok': true};
       case 'GET /me':
         return {
           'name': 'Rani Puspita',
@@ -356,6 +365,7 @@ class DemoApi extends Api {
         return {
           'epoch': 0,
           'pin': _pin,
+          'recovery': '+6281••••001',
           'limit': 60,
           'photos': [
             for (final e in _photos.entries) {'id': e.key, 'on': e.value['on'], 'pose': e.value['pose']},

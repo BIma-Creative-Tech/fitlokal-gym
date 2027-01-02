@@ -5,6 +5,7 @@ import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
 import '../main.dart' show appName;
+import 'code.dart';
 import 'register.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -53,7 +54,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 spacing: 14,
                 children: [
                   Text(appName, style: context.text.displaySmall),
-                  Text('Masuk dengan username dari gym.', style: context.text.bodyLarge),
+                  Text('Masuk dengan nomor WhatsApp atau username.', style: context.text.bodyLarge),
                   if (s.notice != null && _error == null) Note(s.notice!),
                   if (s.gym.isEmpty && !widget.demo)
                     TextField(
@@ -68,7 +69,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       autocorrect: false,
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.username],
-                      decoration: const InputDecoration(labelText: 'Username'),
+                      decoration: const InputDecoration(labelText: 'Nomor WhatsApp atau username'),
                     ),
                     TextField(
                       controller: _pass,
@@ -87,6 +88,15 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                   if (_error != null) Note(_error!, mood: Mood.bad),
                   BusyButton(widget.demo ? 'Coba dengan data contoh' : 'Masuk', _go),
+                  TextButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => CodeScreen(demo: widget.demo, gym: _gym.text, phone: _user.text),
+                      ),
+                    ),
+                    child: const Text('Login pertama atau lupa password'),
+                  ),
                   OutlinedButton(
                     onPressed: () => Navigator.push(
                       context,
@@ -94,10 +104,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     child: const Text('Daftar member baru'),
                   ),
-                  if (widget.demo)
-                    const Muted('Ini versi contoh tanpa server. Catatan hilang saat aplikasi ditutup.')
-                  else
-                    const Muted('Lupa password? Hubungi admin di gym.'),
+                  if (widget.demo) const Muted('Ini versi contoh tanpa server. Catatan hilang saat aplikasi ditutup.'),
                 ],
               ),
             ),

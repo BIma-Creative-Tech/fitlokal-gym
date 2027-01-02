@@ -19,7 +19,8 @@ class PhotoApi extends Api {
   Future<dynamic> call(String method, String path, [Object? body]) async {
     if (offline) throw ApiError('offline', 'Tidak ada koneksi internet.');
     await before?.call(method);
-    if (path == '/my/photo-unlock') {
+    if (path == '/my/photo-code') return {'to': '+6281••••001'};
+    if (path == '/my/photo-unlock' || path == '/my/photo-code/confirm') {
       locked = false;
       return {'ok': true};
     }
@@ -180,6 +181,14 @@ void main() {
     await a.sync();
     expect([a.locked, a.problem, await a.pending()], [true, null, 1]);
     await a.unlock('482915');
+    expect([a.locked, await a.pending(), api.all.length], [false, 0, 1]);
+  });
+  test('lupa PIN: kode, PIN baru, lalu foto tersinkron', () async {
+    final api = PhotoApi()..locked = true, a = phone(api);
+    await a.add(on, 'depan', b);
+    await a.sync();
+    expect(await a.askCode(), '+6281••••001');
+    await a.recover('123456', '482915');
     expect([a.locked, await a.pending(), api.all.length], [false, 0, 1]);
   });
   test('menghapus semua foto di tengah unduhan tidak meninggalkan file', () async {

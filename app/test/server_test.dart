@@ -207,6 +207,20 @@ void main() {
     expect(a.prefs.target, isNull);
     expect(a.prefs.heightCm, isNull);
     expect(a.prefs.goal, 'kuat');
+    // Lupa password: kode WhatsApp dicetak backend contoh ke log-nya.
+    final log = Platform.environment['SERVER_LOG'];
+    if (log != null) {
+      final c = phoneOf();
+      await c.requestCode('contoh', phone);
+      await c.requestCode('contoh', phone); // ditolak diam-diam, kode pertama tetap berlaku
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final line = File(log).readAsLinesSync().lastWhere((x) => x.startsWith('KODE')), code = line.split(' ').last;
+      await expectLater(c.loginWithCode('contoh', phone, 'abcdef', 'x' * 12), throwsA(isA<ApiError>()));
+      expect(await c.loginWithCode('contoh', phone, code, 'password-baru-uji'), l['username']);
+      expect(c.phase, Phase.ready);
+      await a.refresh();
+      expect(a.phase, Phase.login, reason: 'ponsel lain keluar setelah password baru dibuat');
+    }
     a.dispose();
     b.dispose();
   }, skip: url == null ? 'SERVER belum diisi' : false);

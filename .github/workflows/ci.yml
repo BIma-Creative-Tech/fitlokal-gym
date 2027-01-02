@@ -23,3 +23,6 @@ jobs:
       - run: node --test --test-concurrency=1 test/*.test.js
         env: { TEST_DATABASE_URL: "postgres://postgres:uji@127.0.0.1:5432/gym_test" }
       - run: docker build -t fitlokal-gym:ci .
+      - name: Service pengirim WhatsApp
+        working-directory: wa
+        run: npm ci --ignore-scripts && npm audit --omit=dev --audit-level=high && npm test && docker build -t fitlokal-gym-wa:ci .

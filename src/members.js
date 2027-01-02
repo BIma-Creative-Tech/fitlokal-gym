@@ -2,6 +2,7 @@ import { Reject, ageOn, hashPassword, phone, tempPassword } from './util.js';
 import { audit, lockMember, nextNumber } from './billing.js';
 import { wipeHealth } from './training.js';
 import { lockPhotos, wipePhotos } from './photos.js';
+import { tell } from './notices.js';
 import { addReferral, findReferrer } from './rewards.js';
 export const CONSENTS = ['health', 'trainer', 'photo', 'scan_ai', 'promo'];
 export const hasConsent = async (q, id, kind) => !!(await q.one('select granted from consent where member_id = $1 and kind = $2 order by id desc limit 1', [id, kind]))?.granted;
@@ -27,17 +28,22 @@ export async function createMember(q, ctx, d) {
   await audit(q, ctx, 'member.create', 'member', m.id, { code }); if (ref) await addReferral(q, ctx, m.id, ref); return m;
 }
 
-/** Membuat atau mengganti login member. Password sementara hanya dikembalikan sekali dan tidak disimpan. */
+/** Menyimpan password member dan mengeluarkan semua sesinya. `tempUntil` diisi untuk password sementara dari staf. */
+export async function setLogin(q, ctx, m, pw, tempUntil) {
+  const h = await hashPassword(pw); let id = m.account_id;
+  if (id) { await q.query('update account set password_hash = $2, must_change = $3, temp_expires_at = $4 where id = $1', [id, h, !!tempUntil, tempUntil]); await q.query('delete from login_fail where account_id = $1', [id]); await q.query('delete from session where account_id = $1', [id]); }
+  else {
+    const base = m.name.toLowerCase().normalize('NFKD').replace(/[^a-z ]/g, '').trim().split(/ +/).slice(0, 2).join('.') || 'member'; let username = base;
+    for (let n = 2; await q.one('select 1 from account where username = $1', [username]); n++) username = base + n;
+    id = (await q.one("insert into account (gym_id, role, username, name, password_hash, must_change, temp_expires_at) values ($1,'member',$2,$3,$4,$5,$6) returning id", [ctx.gym.id, username, m.name, h, !!tempUntil, tempUntil])).id;
+    await q.query('update member set account_id = $2 where id = $1', [m.id, id]);
+  }
+  return q.one('select * from account where id = $1', [id]);
+}
+/** Cadangan bila WhatsApp tidak bisa dipakai. Password sementara hanya dikembalikan sekali dan tidak disimpan. */
 export async function issueLogin(q, ctx, id) {
   const m = await lockMember(q, id); if (m.status !== 'joined') throw new Reject(409, 'not_joined', 'Login dibuat setelah pembayaran pertama lunas.');
-  const pw = tempPassword(), h = await hashPassword(pw), exp = new Date(+ctx.now + 7 * 864e5); let id_ = m.account_id, username;
-  if (id_) { username = (await q.one('update account set password_hash = $2, must_change = true, temp_expires_at = $3 where id = $1 returning username', [id_, h, exp])).username; await q.query('delete from login_fail where account_id = $1', [id_]); await q.query('delete from session where account_id = $1', [id_]); await lockPhotos(q, m.id); }
-  else {
-    const base = m.name.toLowerCase().normalize('NFKD').replace(/[^a-z ]/g, '').trim().split(/ +/).slice(0, 2).join('.') || 'member'; username = base;
-    for (let n = 2; await q.one('select 1 from account where username = $1', [username]); n++) username = base + n;
-    id_ = (await q.one("insert into account (gym_id, role, username, name, password_hash, temp_expires_at) values ($1,'member',$2,$3,$4,$5) returning id", [ctx.gym.id, username, m.name, h, exp])).id;
-    await q.query('update member set account_id = $2 where id = $1', [m.id, id_]);
-  }
+  const pw = tempPassword(), exp = new Date(+ctx.now + 7 * 864e5), { username } = await setLogin(q, ctx, m, pw, exp); await lockPhotos(q, m.id);
   await audit(q, ctx, 'member.login_issued', 'member', m.id, { username }); return { username, temporaryPassword: pw, expiresAt: exp };
 }
 
@@ -48,6 +54,7 @@ export async function updateMember(q, ctx, id, { privacyAccepted, ...d }) {
   if (d.born === null && m.born) throw new Reject(422, 'born_needed', 'Tanggal lahir tidak bisa dikosongkan. Ganti dengan tanggal yang benar.');
   if (d.born || d.guardianName === null) checkAge(ctx, { born: m.born, guardianName: m.guardian_name, ...d });
   if (k.length) await q.query(`update member set ${k.map((x, i) => `${EDIT[x]} = $${i + 2}`).join(', ')} where id = $1`, [id, ...k.map(x => d[x])]);
+  if (d.phone && d.phone !== m.phone) await tell(q, ctx, id, 'account', 'Nomor WhatsApp diganti', `Gym mengganti nomor Anda menjadi ${d.phone}. Hubungi gym bila ini bukan permintaan Anda.`);
   if (privacyAccepted) await setConsents(q, ctx, id, { privacy: true });
   await audit(q, ctx, 'member.update', 'member', id, { fields: [...k, ...(privacyAccepted ? ['privacy'] : [])] }); return q.one('select * from member where id = $1', [id]);
 }

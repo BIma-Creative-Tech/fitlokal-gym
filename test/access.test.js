@@ -50,3 +50,8 @@ test('pemilik mengelola staf, admin melengkapi data member', async t => {
   const m = await w.anggota(); eq((await w.call(w.adm, 'PATCH', '/members/' + m.id, { born: '1998-05-01', privacyAccepted: true })).b.born, '1998-05-01'); eq((await w.call(w.adm, 'PATCH', '/members/' + m.id, { phone: '1' })).s, 400);
 });
 test('log tidak memuat isi pencarian', async t => { const w = await dunia(t), out = [], { buildApp } = await import('../src/app.js'); const app = await buildApp({ db: w.db, qrSecret: 'x'.repeat(40), logger: { stream: { write: s => out.push(s) } } }); await app.inject({ url: '/v1/members?q=08123456789' }); await app.close(); assert.ok(out.length); assert.doesNotMatch(out.join(''), /08123456789/); });
+test('daftar alat di web admin sama dengan di backend', async () => {
+  const { readFile } = await import('node:fs/promises'), { EQUIPMENT } = await import('../src/training.js');
+  const web = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).match(/const ALAT = (\[[^\]]*\])/);
+  assert.ok(web, 'ALAT tidak ditemukan di public/app.js'); assert.deepEqual(JSON.parse(web[1].replaceAll("'", '"')), EQUIPMENT);
+});

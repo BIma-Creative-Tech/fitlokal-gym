@@ -9,6 +9,7 @@ import * as mem from './members.js';
 import { scan } from './visits.js';
 import * as train from './training.js';
 import { markRead, notices } from './notices.js';
+import * as photo from './photos.js';
 import * as reward from './rewards.js';
 import { calibrate, loadFoods } from './foods.js';
 import { giveBackScan, mimeOf, takeScan } from './vision.js';
@@ -34,16 +35,16 @@ const S = {
   decide: z.strictObject({ approve: z.boolean(), note: text(300).optional() }).refine(d => d.approve || d.note, 'Isi alasan penolakan.'),
   scan: z.strictObject({ branchId: id, token: text(120).optional(), memberId: id.optional() }).refine(s => !s.token !== !s.memberId, 'Kirim kode QR atau member.'),
   cond: z.strictObject({ phase: z.enum(['in', 'out']), energy: z.number().int().min(1).max(5).optional(), sleepHours: z.number().min(0).max(24).optional(), pain: text(100).optional(), weightKg: z.number().min(20).max(350).optional() }),
-  rules: z.strictObject({ cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6), pointVisit: pts, streakDays: z.number().int().min(1).max(7), streakWeeks: z.number().int().min(1).max(52), pointStreak: pts, pointReferral: pts, pointDays: z.number().int().min(30).max(1095) }).partial(),
+  rules: z.strictObject({ cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6), photoMax: z.number().int().min(0).max(500), pointVisit: pts, streakDays: z.number().int().min(1).max(7), streakWeeks: z.number().int().min(1).max(52), pointStreak: pts, pointReferral: pts, pointDays: z.number().int().min(30).max(1095) }).partial(),
   photo: z.strictObject({ image: z.base64().min(100).max(950_000, 'Foto terlalu besar.') }),
   consents,
 };
 const parse = (s, v) => { const r = s.safeParse(v ?? {}); if (!r.success) { const i = r.error.issues[0]; throw new Reject(400, 'invalid', /^(Invalid|Too|Unrecognized)/.test(i.message) ? `Isian ${i.path.join('.') || 'data'} tidak valid.` : i.message, { field: i.path.join('.') }); } return r.data; };
 /** Aturan yang ditambahkan setelah gym dibuat. Nilai di database menang. */
-const RULES = { scanPerDay: 10, scanPerMonth: 3000, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365 };
+const RULES = { scanPerDay: 10, scanPerMonth: 3000, photoMax: 60, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365 };
 const WEB = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
-export async function buildApp({ db, qrSecret, now = () => new Date(), vision = null, foods = loadFoods(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300, token: 1500 } }) {
+export async function buildApp({ db, qrSecret, now = () => new Date(), vision = null, photoKeys = [], foods = loadFoods(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300, token: 1500 } }) {
   if (!qrSecret || qrSecret.length < 32) throw new Error('QR_SECRET minimal 32 karakter');
   const app = Fastify({ logger: logger && { ...(logger === true ? {} : logger), serializers: { req: r => ({ method: r.method, path: r.url.split('?')[0], ip: r.ip }) } }, trustProxy, bodyLimit: 1e6 });
   // Banyak ponsel memakai satu IP di WiFi gym. Permintaan dengan token punya batas sendiri per IP yang lebih longgar.
@@ -87,7 +88,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
     rep.header('set-cookie', `${auth.COOKIE}=${r.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${cookieSecure ? '; Secure' : ''}`); const { token, ...web } = r; return web;
   });
   on('POST', '/logout', ANY, async ({ q, ctx, rep }) => { await q.query('delete from session where token_hash = $1', [sha(ctx.token)]); rep.header('set-cookie', `${auth.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`); return { ok: true }; }, { allowTemp: true });
-  on('POST', '/password', ANY, async ({ q, ctx, req }) => { await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); return { ok: true }; }, { allowTemp: true });
+  on('POST', '/password', ANY, async ({ q, ctx, req }) => { await auth.changePassword(q, ctx, ctx.token, parse(S.password, req.body)); if (ctx.member) await photo.passwordChanged(q, ctx); return { ok: true }; }, { allowTemp: true });
   on('GET', '/me', ANY, async ({ q, ctx }) => ({ name: ctx.me.name, role: ctx.me.role, mustChange: ctx.me.must_change, gym: { name: ctx.gym.name, rules: ctx.me.role === 'member' ? undefined : ctx.gym.rules }, today: ctx.today, branches: (await q.rows('select id, name from branch where active order by name')).filter(b => !ctx.me.branches || ctx.me.role === 'member' || ctx.me.branches.includes(b.id)) }), { allowTemp: true });
   app.post('/v1/register', { config: { rateLimit: { keyGenerator: byIp, max: limits.register, timeWindow: '1 minute' } } }, async req => {
     const b = parse(S.register, req.body), gym = await db.findGym(b.gym); if (!gym) throw new Reject(404, 'not_found', 'Gym tidak ditemukan.');
@@ -169,12 +170,20 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
 
   // --- aplikasi member
-  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id) }));
+  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id), photoEpoch: await photo.photoEpoch(q, ctx.member.id) }));
   on('POST', '/my/notices/read', ME, ({ q, ctx, req }) => markRead(q, ctx, parse(z.strictObject({ upTo: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }), req.body).upTo));
   on('GET', '/my/qr', ME, ({ ctx }) => qrToken(qrSecret, ctx.gym.id, ctx.member.id, +ctx.now));
   on('POST', '/my/invoices', ME, ({ q, ctx, req }) => bill.createInvoice(q, ctx, { memberId: ctx.member.id, ...parse(S.invoice, req.body) }));
+  // Foto perkembangan: hanya pemiliknya, selalu terenkripsi di database, dan tidak boleh disimpan di cache perantara.
+  on('GET', '/my/photos', ME, ({ q, ctx }) => photo.listPhotos(q, ctx, photoKeys));
+  const photoId = req => parse(z.uuid(), req.params.id).toLowerCase(); // huruf besar atau kecil menunjuk foto yang sama
+  on('GET', '/my/photos/:id', ME, ({ q, ctx, req, rep }) => { rep.header('cache-control', 'no-store'); return photo.readPhoto(q, ctx, photoKeys, photoId(req)); });
+  on('PUT', '/my/photos/:id', ME, ({ q, ctx, req }) => photo.savePhoto(q, ctx, photoKeys, photoId(req), parse(photo.photoBody, req.body)));
+  on('DELETE', '/my/photos/:id', ME, ({ q, ctx, req }) => photo.deletePhoto(q, ctx, photoId(req)));
+  on('POST', '/my/photo-pin', ME, ({ q, ctx, req }) => photo.setPin(q, ctx, photoKeys, parse(photo.pinBody, req.body)));
+  on('POST', '/my/photo-unlock', ME, ({ q, ctx, req }) => photo.unlock(q, ctx, photoKeys, parse(photo.pinBody, req.body)));
   on('GET', '/my/consents', ME, async ({ q, ctx }) => Object.fromEntries((await q.rows('select distinct on (kind) kind, granted from consent where member_id = $1 order by kind, id desc', [ctx.member.id])).map(x => [x.kind, x.granted])));
-  on('PATCH', '/my/consents', ME, async ({ q, ctx, req }) => { await mem.setConsents(q, ctx, ctx.member.id, parse(S.consents, req.body)); return { ok: true, healthEpoch: await train.healthEpoch(q, ctx.member.id) }; });
+  on('PATCH', '/my/consents', ME, async ({ q, ctx, req }) => { await bill.lockMember(q, ctx.member.id); await mem.setConsents(q, ctx, ctx.member.id, parse(S.consents, req.body)); return { ok: true, healthEpoch: await train.healthEpoch(q, ctx.member.id) }; });
   on('PUT', '/my/visits/:id/condition', ME, async ({ q, ctx, req }) => { const { phase, ...c } = parse(S.cond, req.body); if (!await mem.hasConsent(q, ctx.member.id, 'health')) throw new Reject(403, 'no_consent', 'Izinkan pencatatan data kesehatan dulu di menu Privasi.'); const v = await q.one("update visit set condition = coalesce(condition, '{}') || jsonb_build_object($3::text, $4::jsonb) where id = $1 and member_id = $2 and in_on = $5::date returning id, condition", [req.params.id, ctx.member.id, phase, c, ctx.today]); if (!v) throw new Reject(404, 'not_found', 'Kunjungan hari ini tidak ditemukan.'); return v; });
   return app;
 }

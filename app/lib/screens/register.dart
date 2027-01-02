@@ -19,6 +19,10 @@ class PrivacyNotice extends StatelessWidget {
     Line('Dipakai untuk', 'Menjalankan membership, mencatat progres, dan mengirim tagihan serta jadwal'),
     Line('Yang bisa melihat', 'Petugas gym sesuai tugasnya, dan trainer bila Anda mengizinkan'),
     Line('Kondisi badan', 'Hanya disimpan setelah Anda mengizinkannya secara terpisah'),
+    Line(
+      'Foto perkembangan',
+      'Hanya setelah Anda mengizinkan. Disimpan terenkripsi, tanpa menu untuk staf gym. Bila gym membuat ulang password Anda, foto terkunci sampai Anda memasukkan PIN foto. PIN tersimpan teracak dan tetap ada walaupun izin foto dicabut',
+    ),
     Line('Hak Anda', 'Melihat, memperbaiki, mencabut izin, dan meminta data dihapus lewat admin gym'),
   ]);
 }

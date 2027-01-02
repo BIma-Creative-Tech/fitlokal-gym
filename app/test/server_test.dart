@@ -3,6 +3,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app/core/api.dart';
@@ -122,6 +123,14 @@ void main() {
     await a.refresh();
     expect(a.unread, 0);
     await a.setPrefs({'remind': remindFromQuiz('malam', a.prefs.remind)});
+    // Foto: terenkripsi di server, lalu muncul di ponsel kedua.
+    await adm.call('PATCH', '/members/${m['id']}', {'born': '1995-03-02'});
+    await a.setConsent('photo', true);
+    await a.photoStore!.setPin('482915');
+    final shot = Uint8List.fromList([0xff, 0xd8, 0xff, 0xe0, ...List.filled(5000, 9)]);
+    await a.photoStore!.add(dayOf(now()), 'depan', shot);
+    await a.photoStore!.sync();
+    expect([a.photoStore!.problem, (await a.photoStore!.unsent()).length], [null, 0]);
     await a.toggle('favorites', 'Plank');
     await a.put('exercise', uuid(), {
       'name': 'Gerakan saya',
@@ -165,6 +174,12 @@ void main() {
     expect(b.workouts.single.items.first.sets.length, 4);
     expect(b.routines.length, 3);
     expect(b.prefs.plan!.weeks, 6);
+    await b.photoStore!.sync();
+    expect(await b.photos.read((await b.photoStore!.list()).single), shot);
+    await b.setConsent('photo', false);
+    expect(await b.photoStore!.list(), isEmpty);
+    await a.refresh();
+    expect(await a.photoStore!.list(), isEmpty);
     expect([b.prefs.remind.workout, b.prefs.remind.due], ['18:00', true]);
     expect([b.prefs.welcomed, b.prefs.targetKg], [true, 62.5]);
     expect(b.prefs.quizOn, isNotNull);

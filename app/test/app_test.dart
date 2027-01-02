@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app/core/alerts.dart';
 import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/demo.dart';
+import 'package:gym_app/core/photos.dart';
 import 'package:gym_app/core/state.dart';
 import 'package:gym_app/core/store.dart';
 import 'package:gym_app/core/util.dart';
@@ -634,13 +635,27 @@ void main() {
   });
 
   testWidgets('foto perkembangan: simpan, bandingkan, hapus, dan hanya untuk 18 tahun ke atas', (t) async {
-    final s = await start(t), b = (await t.runAsync(() => photo(Colors.blueGrey, Colors.white)))!, m = s.member['id'];
-    await s.photos.add(m, now().subtract(const Duration(days: 60)), 'depan', b);
-    await s.photos.add('member-lain', now(), 'depan', b);
+    final s = await start(t),
+        b = (await t.runAsync(() => photo(Colors.blueGrey, Colors.white)))!,
+        m = s.member['id'] as String;
+    await s.photos.add(Shot(m, uuid(), now().subtract(const Duration(days: 60)), 'depan'), b);
+    await s.photos.add(Shot('member-lain', uuid(), now(), 'depan'), b);
     await tab(t, 'Progres');
     await t.tap(find.text('Badan'));
     await t.pumpAndSettle();
     await t.tap(find.text('Foto perkembangan'));
+    await t.pumpAndSettle();
+    expect(find.text('Ambil foto'), findsNothing, reason: 'izinnya diminta dulu');
+    await t.tap(find.text('Izinkan dan mulai'));
+    await t.pumpAndSettle();
+    expect(find.text('Ambil foto'), findsNothing, reason: 'PIN dibuat dulu');
+    await t.enterText(find.byType(TextField).first, '482915');
+    await t.enterText(find.byType(TextField).last, '482916');
+    await t.tap(find.text('Simpan PIN'));
+    await t.pumpAndSettle();
+    expect(find.text('Kedua PIN tidak sama.'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, '482915');
+    await t.tap(find.text('Simpan PIN'));
     await t.pumpAndSettle();
     expect(find.byType(Image), findsOneWidget);
     expect(find.text('Bandingkan'), findsNothing);
@@ -834,9 +849,18 @@ void main() {
       await tab(t, 'Progres');
       await t.tap(find.text('Badan'));
       await t.pumpAndSettle();
+      await t.runAsync(() => s.setConsent('photo', true));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Foto perkembangan'));
+      await t.pumpAndSettle();
+      await shot(t, '$name-foto-pin');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      unawaited(s.photoStore!.setPin('482915'));
+      await t.pumpAndSettle();
       for (final (d, c) in [(90, Colors.blueGrey), (45, Colors.teal), (0, Colors.indigo)]) {
         final b = (await t.runAsync(() => photo(c, Colors.white)))!;
-        await s.photos.add(s.member['id'], now().subtract(Duration(days: d)), 'depan', b);
+        await s.photos.add(Shot(s.member['id'], uuid(), now().subtract(Duration(days: d)), 'depan'), b);
       }
       await t.tap(find.text('Foto perkembangan'));
       await t.pumpAndSettle();

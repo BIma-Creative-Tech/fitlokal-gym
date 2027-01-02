@@ -35,8 +35,18 @@ Future<AppState> masuk(
   Api? api,
   MemoryDisk? disk,
   Widget Function(ValueChanged<String>)? scanner,
+  Future<Fix?> Function()? locate,
 }) async {
-  final s = await open(t, scale: scale, mode: mode, width: width, api: api, disk: disk, scanner: scanner);
+  final s = await open(
+    t,
+    scale: scale,
+    mode: mode,
+    width: width,
+    api: api,
+    disk: disk,
+    scanner: scanner,
+    locate: locate,
+  );
   await t.ensureVisible(find.widgetWithText(ActionChip, role));
   await t.pumpAndSettle();
   await t.tap(find.widgetWithText(ActionChip, role));
@@ -55,7 +65,15 @@ Future<void> tekan(WidgetTester t, Finder f) async {
 Future<void> menu(WidgetTester t, String page) async {
   await tab(t, 'Menu');
   await t.pumpAndSettle();
-  await tekan(t, find.descendant(of: find.byType(Drawer), matching: find.text(page)));
+  final drawer = find.byType(Drawer), f = find.descendant(of: drawer, matching: find.text(page));
+  if (f.evaluate().isEmpty) {
+    await t.scrollUntilVisible(
+      f,
+      200,
+      scrollable: find.descendant(of: drawer, matching: find.byType(Scrollable)).first,
+    );
+  }
+  await tekan(t, f);
 }
 
 Future<void> mundur(WidgetTester t) async {
@@ -202,7 +220,7 @@ void main() {
     await tekan(t, find.text('Setujui').hitTestable());
     await tekan(t, find.textContaining('Setujui Rp'));
     expect(api.sent['POST /refunds/r1/decide'], {'approve': true});
-    expect(find.text('Tidak ada yang menunggu persetujuan Anda.'), findsOneWidget);
+    expect(find.text('Pengembalian uang'), findsNothing);
     await menu(t, 'Aturan');
     await tekan(t, find.text('Jadwal dan absensi'));
     await t.enterText(find.widgetWithText(TextField, 'Radius absensi (meter)'), '150');

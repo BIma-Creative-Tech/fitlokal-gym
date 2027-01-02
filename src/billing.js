@@ -15,8 +15,8 @@ export const activeUntil = async (q, memberId, today) => {
   const r = await q.rows(PERIODS + ' and upper(during) > $2::date order by lower(during)', [memberId, today]), now = r.find(p => p.start <= today), freeze = await freezeAhead(q, memberId, today);
   return { active: !!now && !freeze?.now, frozen: !!freeze?.now, until: r.length ? r.at(-1).ends : null, periods: r, freeze };
 };
-/** Sisa kuota per kelompok yang habis bersama. Kuota membership mengikuti masa aktifnya, termasuk bila bergeser karena freeze. Kuota yang kembali dari pembatalan (`lot`) punya masa berlaku sendiri. */
-export const lots = (q, memberId) => q.rows("select kind, invoice_id, lot, sum(delta)::int as n, case when lot is null then coalesce((select upper(during) - 1 from membership_period p where p.invoice_id = e.invoice_id and p.status = 'active'), max(expires_on)) else max(expires_on) end as exp from quota_entry e where member_id = $1 group by kind, invoice_id, lot", [memberId]);
+/** Sisa kuota per kelompok yang habis bersama. Kuota membership mengikuti masa aktifnya, termasuk bila bergeser karena freeze. Sesi gratis tidak ikut diganti saat upgrade, jadi tetap mengikuti masa aktif asalnya. Kuota yang kembali dari pembatalan (`lot`) punya masa berlaku sendiri. */
+export const lots = (q, memberId) => q.rows("select kind, invoice_id, lot, sum(delta)::int as n, case when lot is null then coalesce((select upper(during) - 1 from membership_period p where p.invoice_id = e.invoice_id and (p.status = 'active' or p.status = 'replaced' and e.kind = 'free')), max(expires_on)) else max(expires_on) end as exp from quota_entry e where member_id = $1 group by kind, invoice_id, lot", [memberId]);
 export const quotas = async (q, memberId, today) => {
   const r = { pt: 0, class: 0, free: 0 }; for (const l of await lots(q, memberId)) if (l.n > 0 && (l.exp === null || l.exp >= today)) r[l.kind] += l.n; return r;
 };

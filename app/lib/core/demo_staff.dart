@@ -195,9 +195,124 @@ class DemoStaff {
     };
   }
 
+  // ---- absensi
+  Map<String, dynamic> _punch(
+    String id,
+    String name,
+    int day,
+    (int, int) at, {
+    (int, int)? out = (16, 5),
+    int m = 24,
+    String? reason,
+    List<String> flags = const [],
+    String status = 'ok',
+  }) {
+    String t((int, int) x) =>
+        DateTime(_today.year, _today.month, _today.day + day, x.$1, x.$2).toUtc().toIso8601String();
+    return {
+      'id': uuid(),
+      'account_id': id,
+      'name': name,
+      'role': id.startsWith('c') ? 'trainer' : 'admin',
+      'work_on': _on(day),
+      'in_at': t(at),
+      'in_distance': m,
+      'in_accuracy': 14,
+      'in_reason': reason,
+      'in_flags': flags,
+      'in_branch': 'Cabang A',
+      'out_at': out == null ? null : t(out),
+      'out_distance': out == null ? null : 18,
+      'out_accuracy': out == null ? null : 12,
+      'out_reason': null,
+      'out_flags': <String>[],
+      'out_branch': out == null ? null : 'Cabang A',
+      'missed': out == null,
+      'status': status,
+      'note': null,
+      'photos': ['in', if (out != null) 'out'],
+    };
+  }
+
+  late final _punches = [
+    for (final (id, name) in const [('c1', 'Coach Arga'), ('s1', 'Dewi Lestari')]) ...[
+      _punch(id, name, -1, (7, 54)),
+      _punch(id, name, -2, (8, 3)),
+    ],
+    _punch(
+      'c1',
+      'Coach Arga',
+      -3,
+      (8, 20),
+      m: 1840,
+      reason: 'Mendampingi member lomba lari',
+      flags: ['outside'],
+      status: 'review',
+    ),
+    _punch('s1', 'Dewi Lestari', -4, (7, 58), out: null, status: 'review'),
+  ];
+  Map<String, dynamic>? _open;
+  final _points = {
+    for (final b in _branches)
+      b['id']!: {
+        'id': b['id'],
+        'name': b['name'],
+        'lat': b['id'] == 'cabang-a' ? -6.2 : null,
+        'lon': b['id'] == 'cabang-a' ? 106.8 : null,
+      },
+  };
+
+  Object? _attendance(String method, List<String> p, Map b) {
+    final me = role == 'trainer' ? 'c1' : 's1';
+    switch ((method, p)) {
+      case ('GET', ['my', 'attendance']):
+        return {
+          'open': _open == null ? null : {'id': _open!['id'], 'at': _open!['in_at'], 'branchId': 'cabang-a'},
+          'radius': _rules['radius'],
+          'keepDays': 90,
+          'branches': [
+            {..._branches.first, 'located': true},
+          ],
+          'history': _punches.where((x) => x['account_id'] == me).toList()
+            ..sort((a, b) => '${b['in_at']}'.compareTo(a['in_at'])),
+        };
+      case ('POST', ['my', 'attendance', final phase]):
+        final t = now();
+        if (phase == 'in') {
+          _open = _punch(me, me == 'c1' ? 'Coach Arga' : 'Dewi Lestari', 0, (t.hour, t.minute), out: null)
+            ..['missed'] = false;
+          _punches.add(_open!);
+        } else {
+          _open!
+            ..['out_at'] = t.toUtc().toIso8601String()
+            ..['out_distance'] = 20
+            ..['out_branch'] = 'Cabang A';
+          _open = null;
+        }
+        return {'id': 'x', 'review': false};
+      case ('GET', ['attendance', 'pending']) when _own:
+        return _punches.where((x) => x['status'] == 'review').toList();
+      case ('GET', ['attendance']) when _own:
+        return [..._punches]..sort((a, b) => '${b['in_at']}'.compareTo(a['in_at']));
+      case ('POST', ['attendance', final id, 'decide']) when _own:
+        _punches.firstWhere((x) => x['id'] == id)
+          ..['status'] = b['approve'] == true ? 'approved' : 'rejected'
+          ..['note'] = b['note'];
+        return {'ok': true};
+      case ('GET', ['attendance', _, 'photo', _]):
+        throw ApiError('not_found', 'Foto tidak disediakan di versi contoh.', 404);
+      case ('GET', ['branches', 'points']) when _own:
+        return _points.values.toList();
+      case ('PUT', ['branches', final id, 'point']) when _own:
+        return _points[id]!..addAll({'lat': b['lat'], 'lon': b['lon']});
+    }
+    return null;
+  }
+
   Object? answer(String method, String path, Map b) {
     final u = Uri.parse(path), p = u.pathSegments, q = (u.queryParameters['q'] ?? '').toLowerCase();
     if (method == 'GET' && path == '/packages') return packages;
+    if (_attendance(method, p, b) case final r?) return r;
     if (calendar.answer(method, path, b, role) case final r?) return r;
     final open = _invoices.where((i) => _own || i['branch'] == 'Cabang A');
     switch ((method, p)) {

@@ -64,7 +64,7 @@ test('rotasi membungkus ulang semua member dan melaporkan yang gagal', async t =
 test('script rotasi berjalan di PostgreSQL asli', { skip: !process.env.TEST_DATABASE_URL }, async t => {
   const lama = K(), baru = K(), w = await dunia(t, readKeys(lama)); await w.simpan((await w.member('081211110001')).tok, randomUUID());
   const jalan = k => spawnSync(process.execPath, ['scripts/rotate-photo-key.js'], { env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL, PHOTO_KEY: k }, encoding: 'utf8' });
-  const a = jalan(baru); eq(a.status, 1); assert.match(a.stdout, /1 kunci member, 0 dibungkus ulang, 1 gagal/); const b = jalan(`${baru},${lama}`); eq(b.status, 0, b.stderr); assert.match(b.stdout, /1 dibungkus ulang, 0 gagal/); eq(jalan(baru).status, 0);
+  const a = jalan(baru); eq(a.status, 1); assert.match(a.stdout, /1 kunci foto, 0 dibungkus ulang, 1 gagal/); const b = jalan(`${baru},${lama}`); eq(b.status, 0, b.stderr); assert.match(b.stdout, /1 dibungkus ulang, 0 gagal/); eq(jalan(baru).status, 0);
 });
 test('mencabut izin saat terkunci tidak membuka jalan untuk PIN buatan staf', async t => {
   const w = await dunia(t), a = await w.member('081211110001'); await w.simpan(a.tok, randomUUID()); const l = (await w.call(w.adm, 'POST', `/members/${a.id}/login`)).b, staf = await w.login(l.username, 'contoh', l.temporaryPassword); await w.call(staf, 'POST', '/password', { current: l.temporaryPassword, next: 'dibuat-oleh-staf' });

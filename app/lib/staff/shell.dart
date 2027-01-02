@@ -6,6 +6,7 @@ import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
 import '../screens/account.dart';
+import 'attendance.dart';
 import 'billing.dart';
 import 'coach.dart';
 import 'desk.dart';
@@ -38,18 +39,20 @@ final pages = <String, StaffPage>{
   'aturan': StaffPage('Aturan', Icons.tune, RulesScreen.new),
   'kalender': StaffPage('Kalender', Icons.calendar_month_outlined, StaffCalendar.new),
   'ruang': StaffPage('Ruang dan jam kerja', Icons.meeting_room_outlined, SetupScreen.new),
+  'absen': StaffPage('Absensi', Icons.how_to_reg_outlined, AttendanceScreen.new, short: 'Absen'),
+  'kehadiran': StaffPage('Absensi karyawan', Icons.how_to_reg_outlined, AttendanceReview.new),
   'latih': StaffPage('Hari ini', Icons.home_outlined, CoachHome.new),
   'dampingi': StaffPage('Member saya', Icons.people_outline, CoachMembers.new, short: 'Member'),
   'akun': StaffPage('Akun', Icons.person_outline, AccountScreen.new),
 };
 const _bottom = {
-  'trainer': ['latih', 'kalender', 'dampingi', 'akun'],
+  'trainer': ['latih', 'kalender', 'absen', 'dampingi', 'akun'],
   'admin': ['hari', 'member', 'scan', 'tagihan'],
   'owner': ['dashboard', 'member', 'setuju', 'tagihan'],
 };
 const _groups = {
   'admin': {
-    'Meja depan': ['hari', 'scan'],
+    'Meja depan': ['hari', 'scan', 'absen'],
     'Jadwal': ['kalender', 'ruang'],
     'Member': ['member', 'daftar', 'habis'],
     'Penjualan': ['tagihan', 'paket'],
@@ -59,7 +62,7 @@ const _groups = {
     'Bisnis': ['dashboard', 'tagihan', 'paket'],
     'Jadwal': ['kalender', 'ruang'],
     'Member': ['member', 'daftar', 'habis', 'scan'],
-    'Tim': ['setuju', 'staf', 'aturan'],
+    'Tim': ['setuju', 'kehadiran', 'staf', 'aturan'],
     'Lainnya': ['alat', 'akun'],
   },
 };
@@ -78,6 +81,23 @@ class _StaffShellState extends State<StaffShell> {
   late final List<String> _bar = _bottom[_role]!;
   late String _page = _bar.first;
   final _closed = <String>{};
+  @override
+  void initState() {
+    super.initState();
+    final s = AppState.read(context);
+    if (!s.photoLost) return;
+    s.photoLost = false;
+    // Karyawan hanya memakai kamera foto untuk absen.
+    if (_role == 'owner') return;
+    _page = 'absen';
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => toast(
+        context,
+        'Ponsel menutup aplikasi saat kamera terbuka, jadi absennya belum terkirim. ${s.lostPhoto == null ? 'Silakan ulangi.' : 'Fotonya masih ada, tekan tombol absen untuk meneruskan.'}',
+      ),
+    );
+  }
+
   void go(String p) {
     _key.currentState?.closeDrawer();
     setState(() => _page = p);

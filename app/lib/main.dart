@@ -50,25 +50,36 @@ Future<void> main() async {
   final lib = Library.parse(await rootBundle.loadString('assets/gerakan.json'));
   final dir = (await getApplicationSupportDirectory()).path;
   final cache = await getTemporaryDirectory();
+  Future<Uint8List?> take(ImageSource from, double size, [CameraDevice side = CameraDevice.rear]) async {
+    final f = await ImagePicker().pickImage(
+      source: from,
+      maxWidth: size,
+      maxHeight: size,
+      imageQuality: 80,
+      preferredCameraDevice: side,
+    );
+    try {
+      return await f?.readAsBytes();
+    } finally {
+      await clearPicked(cache);
+    }
+  }
+
   final state = AppState(
     api: _demo ? DemoApi() : HttpApi(_apiUrl),
     disk: _demo ? MemoryDisk() : FileDisk(dir),
     vault: _demo ? MemoryVault() : SecureVault(),
     library: lib,
     gym: _gym,
-    pickPhoto: (camera) async {
-      final f = await ImagePicker().pickImage(
-        source: camera ? ImageSource.camera : ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 80,
-      );
+    pickPhoto: (camera) => take(camera ? ImageSource.camera : ImageSource.gallery, 1024),
+    selfie: () async {
       try {
-        return await f?.readAsBytes();
-      } finally {
-        await clearPicked(cache);
+        return await take(ImageSource.camera, 640, CameraDevice.front);
+      } on PlatformException {
+        throw ApiError('camera', 'Kamera tidak bisa dibuka. Izinkan kamera lewat Pengaturan ponsel, Aplikasi, Izin.');
       }
     },
+    locate: readLocation,
     shareText: (t) => const MethodChannel('gym/bagikan').invokeMethod('teks', t),
     alerts: AndroidAlerts(),
     photos: _demo ? MemoryPhotoBox() : FilePhotoBox(dir),
@@ -84,7 +95,16 @@ Future<void> main() async {
   );
   state.onRestDone = () => HapticFeedback.vibrate();
   if (Platform.isAndroid) {
-    state.photoLost = !(await ImagePicker().retrieveLostData()).isEmpty;
+    final lost = await ImagePicker().retrieveLostData(), f = lost.file;
+    state.photoLost = !lost.isEmpty;
+    try {
+      // Foto lama tidak boleh dipakai untuk absen sekarang.
+      if (f != null && DateTime.now().difference(await f.lastModified()).inMinutes < 5) {
+        state.lostPhoto = await f.readAsBytes();
+      }
+    } on FileSystemException catch (_) {
+      // Sudah dihapus Android, jadi diambil ulang.
+    }
     await clearPicked(cache);
   }
   runApp(GymApp(state, demo: _demo));

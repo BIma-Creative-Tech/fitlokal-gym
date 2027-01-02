@@ -43,8 +43,9 @@ const planned = e => { if (e.status !== 'planned') throw new Reject(409, 'cancel
 const mineEvent = (ctx, e) => { if (ctx.me.role === 'trainer' ? e.trainer_id !== ctx.me.id : ctx.me.branches && !ctx.me.branches.includes(e.branch_id)) throw new Reject(403, 'other_branch', 'Jadwal ini bukan milik Anda.'); return e; };
 
 export async function eventDetail(q, ctx, i) {
-  const e = await q.one(`select ${EVENT} ${JOIN} where e.id = $1`, [i]); if (!e) throw new Reject(404, 'not_found', 'Jadwal tidak ditemukan.'); mineEvent(ctx, e);
-  return { ...e, people: await q.rows(`select k.id, k.member_id, m.name, m.code, k.status, k.quota_kind, k.created_at as at from booking k join member m on m.id = k.member_id where k.event_id = $1 and k.${LIVE} order by m.name`, [i]) };
+  const e = await q.one(`select ${EVENT}, e.moved_at ${JOIN} where e.id = $1`, [i]); if (!e) throw new Reject(404, 'not_found', 'Jadwal tidak ditemukan.'); mineEvent(ctx, e);
+  const { moved_at, ...x } = e, people = await q.rows(`select k.id, k.member_id, m.name, m.code, k.status, k.quota_kind, k.created_at as at from booking k join member m on m.id = k.member_id where k.event_id = $1 and k.${LIVE} order by m.name`, [i]);
+  return { ...x, people: people.map(p => ({ ...p, late: !inTime(ctx, { start: e.start, moved_at }, { created_at: p.at }) })) };
 }
 
 // ---- ruang dan jam kerja
@@ -77,8 +78,8 @@ const INHOURS = tz => `exists (select 1 from work_hour w where w.account_id = e.
 /** Jam kosong trainer untuk satu hari, mengikuti jam kerja dan lama sesi. */
 export const slots = (q, ctx, trainerId, date) => q.rows(`select w.branch_id, b.name as branch, to_char(s, 'HH24:MI') as start from work_hour w join branch b on b.id = w.branch_id and b.active join account a on a.id = w.account_id and a.active,
   generate_series($2::date + w.starts, $2::date + w.ends - make_interval(mins => $3::int), make_interval(mins => $3::int)) s
-  where w.account_id = $1 and w.weekday = extract(isodow from $2::date)::int - 1 and s at time zone $4 > $5
-  and not exists (select 1 from event e where e.trainer_id = $1 and e.status = 'planned' and e.during && tstzrange(s at time zone $4, (s + make_interval(mins => $3::int)) at time zone $4)) order by s`, [trainerId, date, ctx.gym.rules.sessionMinutes, TZ(ctx), ctx.now]);
+  where w.account_id = $1 and w.weekday = extract(isodow from $2::date)::int - 1 and s at time zone $4 > $5 and ($6::uuid[] is null or w.branch_id = any($6))
+  and not exists (select 1 from event e where e.trainer_id = $1 and e.status = 'planned' and e.during && tstzrange(s at time zone $4, (s + make_interval(mins => $3::int)) at time zone $4)) order by s`, [trainerId, date, ctx.gym.rules.sessionMinutes, TZ(ctx), ctx.now, ctx.me.role === 'admin' ? ctx.me.branches : null]);
 
 /** Tidak menghalangi, hanya mengingatkan admin. */
 async function warnings(q, ctx, ids) {
@@ -108,15 +109,21 @@ export async function editEvent(q, ctx, i, b) {
   const old = { date: localDate(e.start, TZ(ctx)), start: clock(ctx, e.start).replace('.', ':'), minutes: Math.round((e.ends - e.start) / 6e4) }, s = await span(q, ctx, { ...old, ...b }), moved = +s.start !== +e.start || +s.ends !== +e.ends; if (moved && s.start <= ctx.now) throw new Reject(422, 'past', 'Pilih waktu yang belum lewat.');
   if (b.trainerId) await trainerOf(q, b.trainerId, [e.branch_id]); if (b.roomId && !await q.one('select 1 from room where id = $1 and branch_id = $2 and active', [b.roomId, e.branch_id])) throw new Reject(404, 'not_found', 'Ruang tidak ditemukan di cabang ini.');
   const people = await active(q, i), trainer = b.trainerId ?? e.trainer_id, swapped = trainer !== e.trainer_id; if (b.capacity && b.capacity < people.length) throw new Reject(409, 'too_small', `Sudah ada ${people.length} peserta.`);
-  await q.query(`update event set during = ${RANGE(2, 3)}, name = $4, trainer_id = $5, room_id = $6, capacity = $7, moved_at = case when $8 then $9::timestamptz else moved_at end where id = $1`, [i, s.start, s.ends, b.name ?? e.name, trainer, b.roomId === undefined ? e.room_id : b.roomId, e.kind === 'class' ? b.capacity ?? e.capacity : 1, moved || swapped, ctx.now]);
-  const coach = swapped ? (await q.one('select name from account where id = $1', [trainer])).name : null, name = b.name ?? e.name; let released = 0;
+  await q.query(`update event set during = ${RANGE(2, 3)}, trainer_id = $4, room_id = $5, capacity = $6, moved_at = case when $7 then $8::timestamptz else moved_at end where id = $1`, [i, s.start, s.ends, trainer, b.roomId === undefined ? e.room_id : b.roomId, e.kind === 'class' ? b.capacity ?? e.capacity : 1, moved || swapped, ctx.now]);
+  const coach = swapped ? (await q.one('select name from account where id = $1', [trainer])).name : null, name = b.name ?? (coach && e.kind === 'pt' ? ptName(coach) : e.name), date = localDate(s.start, TZ(ctx)), newDay = date !== localDate(e.start, TZ(ctx)); let released = 0;
+  if (name !== e.name) await q.query('update event set name = $2 where id = $1', [i, name]);
   for (const k of people) {
     await lockMember(q, k.member_id);
+    const no = newDay ? await cantAttend(q, k, date) : null;
+    if (no) { // sesi PT hanya punya satu peserta, jadi staf diminta memilih tanggal lain
+      if (e.kind === 'pt') throw no;
+      await close(q, ctx, k, 'cancelled', true); released++; await tell(q, ctx, k.member_id, 'schedule', `${name} dipindah`, `Jadwal baru ${when(ctx, s.start)}. ${no.message} Pemesanan Anda dibatalkan${k.quota_kind ? ' dan kuotanya kembali' : ''}.`); continue;
+    }
     if (moved && await q.one(`select 1 from booking where member_id = $1 and id <> $2 and ${LIVE} and during && ${RANGE(3, 4)}`, [k.member_id, k.id, s.start, s.ends])) {
       await close(q, ctx, k, 'cancelled', true); released++; await tell(q, ctx, k.member_id, 'schedule', `${name} dipindah`, `Jadwal baru ${when(ctx, s.start)} bentrok dengan jadwal Anda yang lain, jadi pemesanannya dibatalkan${k.quota_kind ? ' dan kuotanya kembali' : ''}.`); continue;
     }
     if (moved) await q.query(`update booking set during = ${RANGE(2, 3)} where id = $1`, [k.id, s.start, s.ends]);
-    if (moved || swapped) await tell(q, ctx, k.member_id, 'schedule', moved ? `${name} dipindah` : `Coach ${name} diganti`, `${when(ctx, s.start)}${coach ? ` bersama ${coach}` : ''}. Bila tidak cocok, batalkan di Jadwal. Kuota Anda kembali.`);
+    if (moved || swapped) await tell(q, ctx, k.member_id, 'schedule', moved ? `${name} dipindah` : `Coach ${e.kind === 'pt' ? 'PT' : name} diganti`, `${when(ctx, s.start)}${coach ? ` bersama ${coach}` : ''}. Bila tidak cocok, batalkan di Jadwal. Kuota Anda kembali.`);
   }
   if (released && e.kind === 'pt') await q.query("update event set status = 'cancelled', cancel_reason = 'Member punya jadwal lain' where id = $1", [i]);
   await audit(q, ctx, 'event.update', 'event', i, b); return { ok: true, told: moved || swapped ? people.length : 0, released, warnings: await warnings(q, ctx, [i]) };
@@ -131,21 +138,25 @@ export async function cancelEvent(q, ctx, i, { reason, series }) {
 
 // ---- pemesanan
 const expiry = async (q, memberId, k) => (await lots(q, memberId)).find(l => l.kind === k.quota_kind && l.invoice_id === k.invoice_id && l.lot === k.lot)?.exp ?? null;
-/** Menutup pemesanan. Kuota yang kembali berlaku minimal selama `quotaReturnDays`, atau sampai masa berlaku asalnya bila lebih lama. */
-async function close(q, ctx, { id }, status, giveBack) {
+/** Menutup pemesanan. Kuota yang kembali berlaku minimal selama `quotaReturnDays` sejak `since`, atau sampai masa berlaku asalnya bila lebih lama. */
+async function close(q, ctx, { id }, status, giveBack, since = ctx.today) {
   const k = await q.one('select * from booking where id = $1 for update', [id]); if (['cancelled', 'moved'].includes(k.status)) return false; // sudah ditutup proses lain, misalnya freeze, sebelum member dikunci
   const back = giveBack && !!k.quota_kind && !k.returned;
   if (back) {
-    const exp = await expiry(q, k.member_id, k), until = new Date(Date.parse(ctx.today) + ctx.gym.rules.quotaReturnDays * 864e5).toISOString().slice(0, 10), same = exp === null || exp >= until;
+    const exp = await expiry(q, k.member_id, k), until = new Date(Date.parse(since) + ctx.gym.rules.quotaReturnDays * 864e5).toISOString().slice(0, 10), same = exp === null || exp >= until;
     await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, cause_id, expires_on, lot, at) values ($1,$2,$3,$4,1,'return',$5,$6,$7,$8)", [ctx.gym.id, k.member_id, k.invoice_id, k.quota_kind, k.id, same ? null : until, same ? k.lot : k.id, ctx.now]);
   }
   await q.query('update booking set status = $2, returned = returned or $3, closed_at = $4, closed_by = $5 where id = $1', [k.id, status, back, ctx.now, ctx.actorId]); return back;
 }
 /** Membership harus aktif di tanggal jadwalnya, bukan hanya hari ini. */
-async function mayAttend(q, ctx, memberId, date) {
-  if (!await q.one("select 1 from membership_period where member_id = $1 and status = 'active' and during @> $2::date", [memberId, date])) throw new Reject(409, 'inactive', `Membership tidak aktif di ${dateText(date)}. Perpanjang dulu.`);
-  if (await q.one("select 1 from member_freeze where member_id = $1 and status = 'approved' and during @> $2::date", [memberId, date])) throw new Reject(409, 'frozen', `Membership sedang freeze di ${dateText(date)}.`);
+async function whyNot(q, memberId, date) {
+  if (!await q.one("select 1 from membership_period where member_id = $1 and status = 'active' and during @> $2::date", [memberId, date])) return new Reject(409, 'inactive', `Membership tidak aktif di ${dateText(date)}. Perpanjang dulu.`);
+  if (await q.one("select 1 from member_freeze where member_id = $1 and status = 'approved' and during @> $2::date", [memberId, date])) return new Reject(409, 'frozen', `Membership sedang freeze di ${dateText(date)}.`);
+  return null;
 }
+const lapsed = async (q, memberId, k, date) => { const exp = k.quota_kind ? await expiry(q, memberId, k) : null; return exp && exp < date ? new Reject(409, 'no_quota', `Kuota berakhir ${dateText(exp)}. Pilih tanggal yang lebih awal.`) : null; };
+const cantAttend = async (q, k, date) => await whyNot(q, k.member_id, date) ?? await lapsed(q, k.member_id, k, date);
+const ptName = coach => `PT bersama ${coach}`;
 const KINDS = e => e.kind === 'pt' ? ['pt', 'free'] : ['class'];
 /** Memakai kuota yang paling cepat habis dan masih berlaku di tanggal jadwal. */
 async function pick(q, ctx, memberId, e, date) {
@@ -156,10 +167,10 @@ async function pick(q, ctx, memberId, e, date) {
 const inWindow = (ctx, e) => { if (e.start <= ctx.now) throw new Reject(409, 'started', 'Jadwal ini sudah mulai.'); if (ctx.member && localDate(e.start, TZ(ctx)) > new Date(Date.parse(ctx.today) + ctx.gym.rules.bookAheadDays * 864e5).toISOString().slice(0, 10)) throw new Reject(422, 'too_far', `Pemesanan dibuka ${ctx.gym.rules.bookAheadDays} hari sebelum jadwal.`); };
 /** Event sudah dikunci pemanggil, jadi tempat terakhir tidak bisa diambil dua orang. `from` diisi saat tukar hari: kuotanya dibawa, tidak dipotong lagi. */
 async function book(q, ctx, e, memberId, from = null) {
-  planned(e); inWindow(ctx, e); const m = await lockMember(q, memberId), date = localDate(e.start, TZ(ctx)); await mayAttend(q, ctx, m.id, date);
+  planned(e); inWindow(ctx, e); const m = await lockMember(q, memberId), date = localDate(e.start, TZ(ctx)), no = await whyNot(q, m.id, date); if (no) throw no;
   if ((await active(q, e.id)).length >= e.capacity) throw new Reject(409, 'full', 'Kelas ini sudah penuh. Pilih jadwal lain.');
   let l = null;
-  if (from) { const exp = from.quota_kind ? await expiry(q, m.id, from) : null; if (exp && exp < date) throw new Reject(409, 'no_quota', `Kuota berakhir ${dateText(exp)}. Pilih tanggal yang lebih awal.`); l = from.quota_kind ? { kind: from.quota_kind, invoice_id: from.invoice_id, lot: from.lot } : null; } else l = await pick(q, ctx, m.id, e, date);
+  if (from) { const late = await lapsed(q, m.id, from, date); if (late) throw late; l = from.quota_kind ? { kind: from.quota_kind, invoice_id: from.invoice_id, lot: from.lot } : null; } else l = await pick(q, ctx, m.id, e, date);
   const k = await q.one(`insert into booking (gym_id, event_id, member_id, during, quota_kind, invoice_id, lot, moved_from, by_member, created_by, created_at) values ($3,$4,$5,${RANGE(1, 2)},$6,$7,$8,$9,$10,$11,$12) returning *`, [e.start, e.ends, ctx.gym.id, e.id, m.id, l?.kind ?? null, l?.invoice_id ?? null, l?.lot ?? null, from?.id ?? null, !!ctx.member, ctx.actorId, ctx.now]);
   if (l && !from) await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, cause_id, lot, at) values ($1,$2,$3,$4,-1,'booking',$5,$6,$7)", [ctx.gym.id, m.id, l.invoice_id, l.kind, k.id, l.lot, ctx.now]);
   await audit(q, ctx, from ? 'booking.move' : 'booking.create', 'booking', k.id, { eventId: e.id, memberId: m.id, quota: l?.kind ?? null });
@@ -169,12 +180,13 @@ async function book(q, ctx, e, memberId, from = null) {
 export async function bookClass(q, ctx, eventId, memberId) { const e = await lockEvent(q, eventId); if (!ctx.member) mineEvent(ctx, e); if (e.kind !== 'class') throw new Reject(404, 'not_found', 'Kelas tidak ditemukan.'); return { id: (await book(q, ctx, e, memberId)).id }; }
 /** Member hanya bisa memilih jam kosong di jam kerja. Staf boleh di luar itu, dengan peringatan. */
 async function newPt(q, ctx, b) {
-  const t = await trainerOf(q, b.trainerId, [b.branchId]); if (ctx.member && !(await slots(q, ctx, t.id, b.date)).some(x => x.branch_id === b.branchId && x.start === b.start)) throw new Reject(409, 'taken', 'Jam ini sudah terisi atau di luar jam kerja coach. Pilih jam lain.');
-  const s = await span(q, ctx, { ...b, minutes: ctx.gym.rules.sessionMinutes }), e = await q.one(`insert into event (gym_id, kind, name, branch_id, trainer_id, during, created_by, created_at) values ($3,'pt',$4,$5,$6,${RANGE(1, 2)},$7,$8) returning *`, [s.start, s.ends, ctx.gym.id, `PT bersama ${t.name}`, b.branchId, t.id, ctx.actorId, ctx.now]); return { ...e, start: s.start, ends: s.ends };
+  const t = await trainerOf(q, b.trainerId, [b.branchId]); await q.query('select 1 from account where id = $1 for share', [t.id]); // jam kerjanya tidak berubah selama sesi ini disimpan
+  if (ctx.member && !(await slots(q, ctx, t.id, b.date)).some(x => x.branch_id === b.branchId && x.start === b.start)) throw new Reject(409, 'taken', 'Jam ini sudah terisi atau di luar jam kerja coach. Pilih jam lain.');
+  const s = await span(q, ctx, { ...b, minutes: ctx.gym.rules.sessionMinutes }), e = await q.one(`insert into event (gym_id, kind, name, branch_id, trainer_id, during, created_by, created_at) values ($3,'pt',$4,$5,$6,${RANGE(1, 2)},$7,$8) returning *`, [s.start, s.ends, ctx.gym.id, ptName(t.name), b.branchId, t.id, ctx.actorId, ctx.now]); return { ...e, start: s.start, ends: s.ends };
 }
 export async function bookPt(q, ctx, b, memberId) { const e = await newPt(q, ctx, b), k = await book(q, ctx, e, memberId); return { id: k.id, eventId: e.id, warnings: ctx.member ? [] : await warnings(q, ctx, [e.id]) }; }
 
-/** Pemesanan dan jadwalnya, dikunci dengan urutan yang sama di semua tempat: jadwal dulu, lalu member. */
+/** Pemesanan dan jadwalnya, dikunci dari jadwal dulu, lalu member. Freeze, refund, dan upgrade terpaksa sebaliknya. Bila keduanya saling menunggu, `db.gym` mengulang yang kalah. */
 async function lockBooking(q, i) {
   const a = await q.one('select event_id, member_id from booking where id = $1', [i]); if (!a) throw new Reject(404, 'not_found', 'Pemesanan tidak ditemukan.'); const e = await lockEvent(q, a.event_id); await lockMember(q, a.member_id); return { e, k: await q.one('select * from booking where id = $1', [i]) };
 }
@@ -199,10 +211,12 @@ export async function moveMine(q, ctx, i, b) {
   return { id: (await book(q, ctx, to, ctx.member.id, k)).id, left: free ? undefined : ctx.gym.rules.swapPerMonth - used - 1 };
 }
 /** Tukar hari karena gym mengubah jadwal tidak dihitung. */
-const movesUsed = async (q, ctx, memberId) => (await q.one("select count(*)::int as n from booking k join booking o on o.id = k.moved_from join event e on e.id = o.event_id where k.member_id = $1 and k.by_member and (k.created_at at time zone $2)::date >= date_trunc('month', $3::date)::date and not (e.moved_at is not null and e.moved_at >= o.created_at)", [memberId, TZ(ctx), ctx.today])).n;
+const movesUsed = async (q, ctx, memberId) => (await q.one("select count(*)::int as n from booking k join booking o on o.id = k.moved_from join event e on e.id = o.event_id where k.member_id = $1 and k.by_member and (k.created_at at time zone $2)::date >= date_trunc('month', $3::date)::date and not (e.moved_at is not null and e.moved_at >= o.created_at and e.moved_at <= k.created_at)", [memberId, TZ(ctx), ctx.today])).n;
 
 export async function cancelByStaff(q, ctx, i, { giveBack }) {
-  const { e, k } = await lockBooking(q, i); mineEvent(ctx, e); open(k); if (ctx.me.role === 'trainer') throw new Reject(403, 'forbidden', 'Peserta dikeluarkan oleh admin.'); const back = await close(q, ctx, k, 'cancelled', giveBack); await dropPt(q, e, 'Dibatalkan admin');
+  const { e, k } = await lockBooking(q, i); mineEvent(ctx, e); open(k); if (ctx.me.role === 'trainer') throw new Reject(403, 'forbidden', 'Peserta dikeluarkan oleh admin.');
+  if (!giveBack && k.quota_kind && inTime(ctx, e, k)) throw new Reject(409, 'in_time', `Kuota hanya bisa hangus bila kurang dari ${ctx.gym.rules.cancelHours} jam sebelum jadwal.`);
+  const back = await close(q, ctx, k, 'cancelled', giveBack); await dropPt(q, e, 'Dibatalkan admin');
   await audit(q, ctx, 'booking.remove', 'booking', i, { returned: back }); await tell(q, ctx, k.member_id, 'schedule', `${e.name} dibatalkan`, `${when(ctx, e.start)}.${back ? ' Kuota Anda sudah kembali.' : k.quota_kind ? ' Kuotanya tidak kembali.' : ''}`); return { ok: true, returned: back };
 }
 /** Hadir atau tidak datang. Bisa dibetulkan sampai 7 hari. Kuota sudah terpotong sejak memesan. */
@@ -210,10 +224,27 @@ export async function mark(q, ctx, i, { status }) {
   const { e, k } = await lockBooking(q, i); mineEvent(ctx, e); if (['cancelled', 'moved'].includes(k.status)) throw new Reject(409, 'closed', 'Pemesanan ini sudah dibatalkan.'); if (e.start > ctx.now) throw new Reject(409, 'not_started', 'Kehadiran dicatat setelah jadwal mulai.'); if (ctx.now - e.ends > 7 * 864e5) throw new Reject(409, 'too_late', 'Kehadiran hanya bisa diubah sampai 7 hari setelah jadwal.');
   await q.query('update booking set status = $2, closed_at = $3, closed_by = $4 where id = $1', [i, status, status === 'booked' ? null : ctx.now, status === 'booked' ? null : ctx.actorId]); await audit(q, ctx, 'booking.mark', 'booking', i, { from: k.status, to: status }); return { ok: true };
 }
-/** Dipakai freeze dan pengembalian uang: pemesanan di dalam rentang itu dibatalkan dan kuotanya kembali. `uncovered` hanya membatalkan tanggal yang tidak lagi punya membership aktif. Member sudah dikunci. */
-export async function releaseRange(q, ctx, memberId, from, to, why, uncovered = false) {
+/** Dipakai freeze dan pengembalian uang: pemesanan di dalam rentang itu dibatalkan dan kuotanya kembali. `uncovered` hanya membatalkan tanggal yang tidak lagi punya membership aktif, `since` awal masa berlaku kuota yang kembali, dan `gone` tagihan yang kuotanya sebentar lagi diganti. Member sudah dikunci. */
+export async function releaseRange(q, ctx, memberId, from, to, why, { uncovered = false, since, gone = [] } = {}) {
   const l = await q.rows("select k.*, e.kind, e.name, lower(e.during) as start from booking k join event e on e.id = k.event_id where k.member_id = $1 and k.status = 'booked' and lower(k.during) > $5 and lower(k.during) >= ($2::date)::timestamp at time zone $4 and lower(k.during) < ($3::date + 1)::timestamp at time zone $4 and not ($6 and exists (select 1 from membership_period p where p.member_id = k.member_id and p.status = 'active' and p.during @> (lower(k.during) at time zone $4)::date))", [memberId, from, to, TZ(ctx), ctx.now, uncovered]);
-  for (const k of l) { await close(q, ctx, k, 'cancelled', true); await dropPt(q, { id: k.event_id, kind: k.kind }, why); await tell(q, ctx, memberId, 'schedule', `${k.name} dibatalkan`, `${when(ctx, k.start)}. ${why}.${k.quota_kind ? ' Kuota Anda sudah kembali.' : ''}`); } return l.length;
+  for (const k of l) { await close(q, ctx, k, 'cancelled', true, since); await dropPt(q, { id: k.event_id, kind: k.kind }, why); await tell(q, ctx, memberId, 'schedule', `${k.name} dibatalkan`, `${when(ctx, k.start)}. ${why}.${k.quota_kind && !replaced(k, gone) ? ' Kuota Anda sudah kembali.' : ''}`); } return l.length;
+}
+const replaced = (k, old) => old.includes(k.invoice_id) && k.quota_kind !== 'free';
+/**
+ * Saat upgrade, kuota paket lama diganti. Jadwal mendatang yang memakainya dipindah ke kuota paket baru, supaya kuota lama tidak hidup lagi bila jadwal itu dibatalkan.
+ * Dipanggil setelah masa aktif baru dibuat dan sebelum kuota lama dihapus. Hasilnya pemakaian yang harus dipotong dari paket baru.
+ */
+export async function carryBookings(q, ctx, memberId, old, room, invoiceId) {
+  await releaseRange(q, ctx, memberId, ctx.today, '9999-01-01', 'Masa aktif berubah setelah upgrade', { uncovered: true, gone: old }); const moved = [];
+  const l = (await q.rows("select k.*, e.kind, e.name, lower(e.during) as start from booking k join event e on e.id = k.event_id where k.member_id = $1 and k.status = 'booked' and lower(k.during) > $2 order by lower(k.during)", [memberId, ctx.now])).filter(k => replaced(k, old));
+  for (const k of l) {
+    if (room[k.quota_kind] > 0) {
+      room[k.quota_kind]--; moved.push({ id: k.id, kind: k.quota_kind }); await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, cause_id, lot, at) values ($1,$2,$3,$4,1,'return',$5,$6,$7)", [ctx.gym.id, memberId, k.invoice_id, k.quota_kind, k.id, k.lot, ctx.now]);
+      await q.query('update booking set invoice_id = $2, lot = null where id = $1', [k.id, invoiceId]); continue;
+    }
+    await close(q, ctx, k, 'cancelled', true); await dropPt(q, { id: k.event_id, kind: k.kind }, 'Kuota paket baru tidak cukup'); await tell(q, ctx, memberId, 'schedule', `${k.name} dibatalkan`, `${when(ctx, k.start)}. Kuota di paket baru tidak cukup untuk jadwal ini.`);
+  }
+  return moved;
 }
 
 /** Jadwal member berikutnya, untuk Beranda dan pengingat di ponsel. */

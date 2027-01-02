@@ -45,108 +45,112 @@ class MemberCalendar extends StatefulWidget {
 }
 
 class _MemberCalendarState extends State<MemberCalendar> {
-  DateTime _day = dayOf(now());
+  DateTime _day = dayOf(gymNow());
   String? _branch;
   bool _mine = false;
+
+  /// Cabang yang pernah muncul, supaya pilihannya tidak hilang saat minggunya berganti.
+  final _branches = <String, String>{};
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Jadwal')),
-    body: Loaded((s) => s.ask('GET', '/my/calendar?${rangeQuery(mondayOf(now()), addDays(mondayOf(now()), 44))}'), (
-      context,
-      d,
-      reload,
-    ) {
-      final s = AppState.of(context), r = d['rules'] as Map, all = d['events'] as List, q = s.my['quota'] ?? const {};
-      final l = [
-        for (final e in all)
-          if (e['booking'] != null || !_mine && (_branch == null || e['branch_id'] == _branch)) e,
-      ];
-      final today = eventsOn(l, _day), branches = {for (final e in all) e['branch_id'] as String: '${e['branch']}'};
-      Future<void> done(String text) async {
-        toast(context, text);
-        await reload();
-        await s.refreshMy();
-      }
+    body: Loaded(
+      key: ValueKey(isoDay(mondayOf(_day))),
+      (s) => s.ask('GET', '/my/calendar?${rangeQuery(mondayOf(_day), addDays(mondayOf(_day), 6))}'),
+      (context, d, reload) {
+        final s = AppState.of(context), r = d['rules'] as Map, all = d['events'] as List, q = s.my['quota'] ?? const {};
+        final l = [
+          for (final e in all)
+            if (e['booking'] != null || !_mine && (_branch == null || e['branch_id'] == _branch)) e,
+        ];
+        final today = eventsOn(l, _day),
+            branches = _branches..addAll({for (final e in all) e['branch_id'] as String: '${e['branch']}'});
+        Future<void> done(String text) async {
+          toast(context, text);
+          await reload();
+          await s.refreshMy();
+        }
 
-      return PageList(
-        onRefresh: reload,
-        children: [
-          WeekBar(
-            _day,
-            (v) => setState(() => _day = v),
-            marks: daysOf(l),
-            from: mondayOf(now()),
-            to: addDays(mondayOf(now()), 44),
-          ),
-          Panel(
-            children: [
-              StatRow([
-                ('${q['pt'] ?? 0}', 'sesi PT'),
-                if (r['classQuota'] == true) ('${q['class'] ?? 0}', 'kelas') else ('Gratis', 'kelas'),
-                ('${q['free'] ?? 0}', 'sesi gratis'),
-              ]),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  FilterChip(
-                    label: const Text('Jadwal saya'),
-                    selected: _mine,
-                    onSelected: (v) => setState(() => _mine = v),
-                  ),
-                  if (!_mine && branches.length > 1)
-                    for (final b in branches.entries)
-                      FilterChip(
-                        label: Text(b.value),
-                        selected: _branch == b.key,
-                        onSelected: (v) => setState(() => _branch = v ? b.key : null),
-                      ),
-                ],
-              ),
-            ],
-          ),
-          Text(hariTgl(_day), style: context.text.titleLarge),
-          if (today.isEmpty) Muted(_mine ? 'Anda tidak punya jadwal di hari ini.' : 'Tidak ada kelas di hari ini.'),
-          for (final e in today)
-            EventCard(
-              e,
-              pills: [_status(e), if (e['kind'] == 'class' && e['booking'] == null) seats(e)],
-              onTap: () async {
-                final t = await sheet<String>(context, (_) => _Detail(e, r, all));
-                if (t != null && context.mounted) await done(t);
-              },
+        return PageList(
+          onRefresh: reload,
+          children: [
+            WeekBar(
+              _day,
+              (v) => setState(() => _day = v),
+              marks: daysOf(l),
+              from: mondayOf(gymNow()),
+              to: addDays(dayOf(gymNow()), 180),
             ),
-          FilledButton.icon(
-            onPressed: () async {
-              final ok = await Navigator.push<Object>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => PtScreen(
-                    'Pesan sesi PT',
-                    (v) => s.ask('POST', '/my/pt', v),
-                    days: r['aheadDays'],
-                    note: (q['pt'] ?? 0) + (q['free'] ?? 0) == 0
-                        ? 'Kuota sesi PT Anda habis. Beli paket PT di menu Profil atau di meja depan.'
-                        : null,
-                  ),
+            Panel(
+              children: [
+                StatRow([
+                  ('${q['pt'] ?? 0}', 'sesi PT'),
+                  if (r['classQuota'] == true) ('${q['class'] ?? 0}', 'kelas') else ('Gratis', 'kelas'),
+                  ('${q['free'] ?? 0}', 'sesi gratis'),
+                ]),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    FilterChip(
+                      label: const Text('Jadwal saya'),
+                      selected: _mine,
+                      onSelected: (v) => setState(() => _mine = v),
+                    ),
+                    if (!_mine && branches.length > 1)
+                      for (final b in branches.entries)
+                        FilterChip(
+                          label: Text(b.value),
+                          selected: _branch == b.key,
+                          onSelected: (v) => setState(() => _branch = v ? b.key : null),
+                        ),
+                  ],
                 ),
-              );
-              if (ok != null && context.mounted) await done('Sesi PT dipesan');
-            },
-            icon: const Icon(Icons.add),
-            label: const Text('Pesan sesi PT'),
-          ),
-          Muted(
-            'Batal atau tukar hari paling lambat ${r['cancelHours']} jam sebelum jadwal. Lewat dari itu, kuotanya hangus.',
-          ),
-        ],
-      );
-    }),
+              ],
+            ),
+            Text(hariTgl(_day), style: context.text.titleLarge),
+            if (today.isEmpty) Muted(_mine ? 'Anda tidak punya jadwal di hari ini.' : 'Tidak ada kelas di hari ini.'),
+            for (final e in today)
+              EventCard(
+                e,
+                pills: [_status(e), if (e['kind'] == 'class' && e['booking'] == null) seats(e)],
+                onTap: () async {
+                  final t = await sheet<String>(context, (_) => _Detail(e, r));
+                  if (t != null && context.mounted) await done(t);
+                },
+              ),
+            FilledButton.icon(
+              onPressed: () async {
+                final ok = await Navigator.push<Object>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PtScreen(
+                      'Pesan sesi PT',
+                      (v) => s.ask('POST', '/my/pt', v),
+                      days: r['aheadDays'],
+                      note: (q['pt'] ?? 0) + (q['free'] ?? 0) == 0
+                          ? 'Kuota sesi PT Anda habis. Beli paket PT di menu Profil atau di meja depan.'
+                          : null,
+                    ),
+                  ),
+                );
+                if (ok != null && context.mounted) await done('Sesi PT dipesan');
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('Pesan sesi PT'),
+            ),
+            Muted(
+              'Batal atau tukar hari paling lambat ${r['cancelHours']} jam sebelum jadwal. Lewat dari itu, kuotanya hangus.',
+            ),
+          ],
+        );
+      },
+    ),
   );
 
   Widget _status(Map e) => switch (e['booking']?['status']) {
-    null => startOf(e).isBefore(now()) ? const Pill('Sudah mulai') : const Pill('Bisa dipesan'),
+    null => startOf(e).isBefore(gymNow()) ? const Pill('Sudah mulai') : const Pill('Bisa dipesan'),
     'attended' => const Pill('Hadir', Mood.good),
     'no_show' => const Pill('Tidak datang', Mood.bad),
     _ => const Pill('Sudah dipesan', Mood.good),
@@ -154,15 +158,14 @@ class _MemberCalendarState extends State<MemberCalendar> {
 }
 
 class _Detail extends StatelessWidget {
-  const _Detail(this.e, this.rules, this.all);
+  const _Detail(this.e, this.rules);
   final Map e, rules;
-  final List all;
 
   @override
   Widget build(BuildContext context) {
-    final s = AppState.read(context), b = e['booking'] as Map?, future = startOf(e).isAfter(now());
+    final s = AppState.read(context), b = e['booking'] as Map?, future = startOf(e).isAfter(gymNow());
     final pt = e['kind'] == 'pt', full = e['taken'] >= e['capacity'];
-    final tooFar = daysBetween(now(), startOf(e)) > rules['aheadDays'];
+    final tooFar = daysBetween(gymNow(), startOf(e)) > rules['aheadDays'];
     final quota = b?['quota'] == null ? null : quotaNames[b!['quota']];
     void close(String t) => Navigator.pop(context, t);
     Future<void> cancel() async {
@@ -193,7 +196,7 @@ class _Detail extends StatelessWidget {
                 builder: (_) => PtScreen('Tukar hari', send, days: rules['aheadDays'], yes: 'Pindah ke'),
               ),
             )
-          : await sheet<Object>(context, (_) => _MoveClass(e, all, rules, send));
+          : await sheet<Object>(context, (_) => _MoveClass(e, rules, send));
       if (r != null && context.mounted) close('Jadwal dipindah');
     }
 
@@ -247,41 +250,51 @@ class _Detail extends StatelessWidget {
 }
 
 class _MoveClass extends StatelessWidget {
-  const _MoveClass(this.e, this.all, this.rules, this.send);
+  const _MoveClass(this.e, this.rules, this.send);
   final Map e, rules;
-  final List all;
   final Future<Object?> Function(Map<String, dynamic> v) send;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => SheetBody('Tukar ke kelas lain', [
+    Loaded.box((s) {
+      final a = dayOf(gymNow()), days = rules['aheadDays'] as int;
+      return s.ask('GET', '/my/calendar?${rangeQuery(a, addDays(a, days > 45 ? 45 : days))}');
+    }, (context, d, _) => _list(context, d['events'])),
+  ]);
+
+  Widget _list(BuildContext context, List all) {
     final l =
         [
           for (final x in all)
             if (x['kind'] == 'class' &&
                 x['booking'] == null &&
-                startOf(x).isAfter(now()) &&
+                startOf(x).isAfter(gymNow()) &&
                 x['taken'] < x['capacity'] &&
-                daysBetween(now(), startOf(x)) <= rules['aheadDays'])
+                daysBetween(gymNow(), startOf(x)) <= rules['aheadDays'])
               x as Map,
         ]..sort(
           (a, b) => (a['name'] == e['name']) == (b['name'] == e['name'])
               ? startOf(a).compareTo(startOf(b))
               : (a['name'] == e['name'] ? -1 : 1),
         );
-    return SheetBody('Tukar ke kelas lain', [
-      if (l.isEmpty) const Muted('Belum ada kelas lain yang bisa dipilih.'),
-      for (final x in l.take(20))
-        EventCard(
-          x,
-          pills: [Pill(hariTgl(startOf(x))), seats(x)],
-          onTap: () async {
-            if (!await confirm(context, 'Pindah ke ${x['name']}?', '${waktu(x)}, ${x['branch']}.', yes: 'Pindah')) {
-              return;
-            }
-            if (!context.mounted) return;
-            final nav = Navigator.of(context);
-            await guard(context, () async => nav.pop(await send({'eventId': x['id']})));
-          },
-        ),
-    ]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        if (l.isEmpty) const Muted('Belum ada kelas lain yang bisa dipilih.'),
+        for (final x in l.take(20))
+          EventCard(
+            x,
+            pills: [Pill(hariTgl(startOf(x))), seats(x)],
+            onTap: () async {
+              if (!await confirm(context, 'Pindah ke ${x['name']}?', '${waktu(x)}, ${x['branch']}.', yes: 'Pindah')) {
+                return;
+              }
+              if (!context.mounted) return;
+              final nav = Navigator.of(context);
+              await guard(context, () async => nav.pop(await send({'eventId': x['id']})));
+            },
+          ),
+      ],
+    );
   }
 }

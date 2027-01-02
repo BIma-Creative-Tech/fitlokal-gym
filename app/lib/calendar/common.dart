@@ -6,8 +6,8 @@ import '../core/util.dart';
 import '../core/widgets.dart';
 import '../staff/common.dart';
 
-DateTime startOf(Map e) => DateTime.parse(e['start']).toLocal();
-DateTime endOf(Map e) => DateTime.parse(e['ends']).toLocal();
+DateTime startOf(Map e) => gymTime(DateTime.parse(e['start']));
+DateTime endOf(Map e) => gymTime(DateTime.parse(e['ends']));
 DateTime addDays(DateTime d, int n) => DateTime(d.year, d.month, d.day + n);
 DateTime mondayOf(DateTime d) => addDays(dayOf(d), 1 - d.weekday);
 const _panjang = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
@@ -33,7 +33,7 @@ class WeekBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = mondayOf(day), last = addDays(m, 6), color = Theme.of(context).colorScheme, today = dayOf(now());
+    final m = mondayOf(day), last = addDays(m, 6), color = Theme.of(context).colorScheme, today = dayOf(gymNow());
     return Panel(
       children: [
         Row(
@@ -188,13 +188,25 @@ Widget seats(Map e) {
 
 /// Memilih coach, hari, dan jam kosong. Mengembalikan isian untuk server lewat `onPick`, lalu tertutup sendiri bila berhasil.
 class PtScreen extends StatefulWidget {
-  const PtScreen(this.title, this.onPick, {super.key, this.trainerId, this.days = 30, this.note, this.yes = 'Pesan'});
+  const PtScreen(
+    this.title,
+    this.onPick, {
+    super.key,
+    this.trainerId,
+    this.days = 30,
+    this.note,
+    this.yes = 'Pesan',
+    this.anyTime = false,
+  });
   final String title, yes;
   final String? note;
 
   /// Diisi bila coach-nya tidak bisa dipilih.
   final String? trainerId;
   final int days;
+
+  /// Staf boleh memilih jam di luar jam kerja coach.
+  final bool anyTime;
   final Future<Object?> Function(Map<String, dynamic> v) onPick;
   @override
   State<PtScreen> createState() => _PtScreenState();
@@ -202,8 +214,32 @@ class PtScreen extends StatefulWidget {
 
 class _PtScreenState extends State<PtScreen> {
   late String? _coach = widget.trainerId;
-  DateTime _day = dayOf(now());
+  DateTime _day = dayOf(gymNow());
   Map? _slot;
+
+  Future<void> _other(BuildContext context, Map c) async {
+    final l = AppState.read(context).branches, nav = Navigator.of(context);
+    final r = await sheet<Object>(
+      context,
+      (_) => FormSheet(
+        'Jam lain, ${hariTgl(_day)}',
+        [
+          const Field.time('start', 'Jam mulai', required: true),
+          if (l.length > 1)
+            Field.pick('branchId', 'Cabang', {for (final b in l) b['id']: '${b['name']}'}, value: l.first['id']),
+        ],
+        (v) => widget.onPick({
+          'trainerId': c['id'],
+          'branchId': v['branchId'] ?? l.first['id'],
+          'date': isoDay(_day),
+          'start': v['start'],
+        }),
+        yes: widget.yes,
+        top: const [Muted('Boleh di luar jam kerja coach. Anda akan diingatkan setelah tersimpan.')],
+      ),
+    );
+    if (mounted && r != null) nav.pop(r);
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -211,9 +247,12 @@ class _PtScreenState extends State<PtScreen> {
     body: Loaded((s) => s.ask('GET', '/trainers'), (context, d, reload) {
       final l = [
         for (final x in d as List)
-          if (widget.trainerId == null ? (x['hours'] as List).isNotEmpty : x['id'] == widget.trainerId) x,
+          if (widget.trainerId == null
+              ? widget.anyTime || (x['hours'] as List).isNotEmpty
+              : x['id'] == widget.trainerId)
+            x,
       ];
-      if (l.isEmpty || (l.first['hours'] as List).isEmpty && l.length == 1) {
+      if (l.isEmpty || !widget.anyTime && (l.first['hours'] as List).isEmpty && l.length == 1) {
         return const PageList(children: [Note('Jam kerja coach belum diatur. Hubungi admin.')]);
       }
       final c = l.firstWhere((x) => x['id'] == _coach, orElse: () => l.first), free = (c['hours'] as List);
@@ -240,11 +279,11 @@ class _PtScreenState extends State<PtScreen> {
               _day = v;
               _slot = null;
             }),
-            from: dayOf(now()),
-            to: addDays(dayOf(now()), widget.days),
+            from: dayOf(gymNow()),
+            to: addDays(dayOf(gymNow()), widget.days),
             marks: {
               for (var i = 0; i <= widget.days; i++)
-                if (free.any((h) => h['weekday'] == addDays(now(), i).weekday - 1)) isoDay(addDays(now(), i)),
+                if (free.any((h) => h['weekday'] == addDays(gymNow(), i).weekday - 1)) isoDay(addDays(gymNow(), i)),
             },
           ),
           Panel(
@@ -300,6 +339,7 @@ class _PtScreenState extends State<PtScreen> {
                     if (mounted && r != null) nav.pop(r);
                   },
           ),
+          if (widget.anyTime) OutlinedButton(onPressed: () => _other(context, c), child: const Text('Pilih jam lain')),
         ],
       );
     }),

@@ -109,7 +109,7 @@ List<Reminder> planReminders({
       l.add(
         Reminder(
           t.subtract(const Duration(hours: 2)),
-          '${e['name']} pukul ${jam(t)}',
+          '${e['name']} pukul ${jam(gymTime(t))}',
           [e['branch'], if (e['room'] != null) e['room']].join(', '),
         ),
       );

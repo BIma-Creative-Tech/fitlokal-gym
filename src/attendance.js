@@ -72,7 +72,7 @@ export const list = (q, { from, to, branchId, accountId }) => q.rows(`select ${C
 export const pending = q => q.rows(`select ${COLS} ${FROM} where t.status = 'review' and (t.out_at is not null or t.missed) order by t.in_at limit 200`);
 export async function decide(q, ctx, id, { approve, note }) {
   const r = await q.one('select * from attendance where id = $1 for update', [id]); if (!r) throw new Reject(404, 'not_found', 'Absensi tidak ditemukan.');
-  if (r.status === 'ok') throw new Reject(409, 'not_pending', 'Absensi ini tidak perlu diperiksa.'); if (!r.out_at && !r.missed) throw new Reject(409, 'still_open', 'Karyawan belum absen pulang.');
+  if (r.status === 'ok') throw new Reject(409, 'not_pending', 'Absensi ini tidak perlu diperiksa.'); if (!r.out_at && !r.missed) throw new Reject(409, 'still_open', 'Karyawan belum absen pulang.'); if (r.payslip_id) throw new Reject(409, 'paid', 'Absensi ini sudah masuk slip gaji. Koreksinya dicatat sebagai bonus atau potongan di gaji berikutnya.');
   await q.query('update attendance set status = $2, decided_by = $3, decided_at = $4, note = $5 where id = $1', [id, approve ? 'approved' : 'rejected', ctx.actorId, ctx.now, note ?? null]);
   await audit(q, ctx, approve ? 'attendance.approve' : 'attendance.reject', 'attendance', id, { from: r.status, note: note ?? null }); return { ok: true };
 }

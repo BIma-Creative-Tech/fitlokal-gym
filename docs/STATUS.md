@@ -72,15 +72,18 @@ Sudah ada dan lolos test:
 - Sesi PT yang dicatat hadir dikonfirmasi member, dengan nilai 1 sampai 5 dan catatan bila mau. Yang dibantah, atau tidak dijawab dalam 24 jam, diputuskan admin. Bila sesinya tidak terjadi, kuotanya kembali.
 - Coach hanya melihat rata-rata nilainya sendiri selama 90 hari terakhir. Nama dan catatan member hanya terlihat oleh admin dan pemilik.
 - Setelah sesi dijawab, coach tidak bisa mengubah kehadirannya. Bila admin yang mengubahnya, jawaban lama dihapus dan member ditanya lagi.
+- Gaji per bulan: gaji pokok, uang hadir per hari dari absensi, komisi per sesi PT yang sudah dikonfirmasi, komisi sesi gratis (50% dan bisa diubah), serta bonus dan potongan dengan alasan. Skemanya diatur pemilik per karyawan.
+- Pemilik menyetujui gaji per karyawan. Setelah itu angkanya terkunci, dan sesi atau absensi yang baru disahkan masuk ke bulan berikutnya. Bulan sebelum gaji mulai dipakai tidak ikut terbawa.
+- Karyawan membuka slip dan riwayat gajinya dengan password. Slip terkunci lagi saat pindah menu atau aplikasi ditinggalkan. Admin tidak bisa melihat gaji karyawan lain.
 - Lama sesi, batas batal, jumlah tukar hari, masa pemesanan, dan kuota kelas diatur pemilik.
 
 Coach belum punya kotak pemberitahuan. Jadwal yang baru dipesan atau dibatalkan member terlihat saat coach membuka kalender.
 
 Belum diuji: GPS dan kamera depan di ponsel asli.
 
-Belum: gaji, daftar tunggu kelas penuh, dan kalender di web admin.
+Belum: komisi kelas dan komisi penjualan paket, pengiriman gaji ke payroll, daftar tunggu kelas penuh, dan kalender di web admin.
 
 ## Berikutnya
 - M2: sisa di atas.
-- M3: gaji.
+- M3: daftar tunggu kelas penuh.
 - M4: dashboard pemilik yang lebih lengkap, toko, voucher, penawaran, tukar poin, badge, challenge antar cabang.

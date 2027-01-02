@@ -13,19 +13,28 @@ export async function openSession(q, gymId, a, now, phone = null) {
   return { token, expiresAt: exp, role: a.role, name: a.name, mustChange: a.must_change, maxAge: TTL[a.role] / 1000 };
 }
 
+/** Memeriksa password dan menghitung yang salah per akun dan asal. Akun dikunci pemanggil. Hasil: 'ok', 'bad', atau 'locked'. */
+async function tryPassword(q, gymId, a, password, now, o) {
+  const f = await q.one('select * from login_fail where account_id = $1 and origin = $2', [a.id, o]); if (f?.locked_until > now) return 'locked';
+  if (await checkPassword(password, a.password_hash)) { await q.query('delete from login_fail where account_id = $1 and origin = $2', [a.id, o]); return 'ok'; }
+  const n = (f?.failed ?? 0) + 1, lock = n >= MAX_FAIL;
+  await q.query('insert into login_fail (gym_id, account_id, origin, failed, locked_until) values ($1,$2,$3,$4,$5) on conflict (gym_id, account_id, origin) do update set failed = excluded.failed, locked_until = excluded.locked_until', [gymId, a.id, o, lock ? 0 : n, lock ? new Date(+now + LOCK_MS) : null]); return 'bad';
+}
+/** Untuk bagian yang diminta password lagi walaupun sudah login. Hasilnya dikembalikan, supaya hitungan gagal tidak ikut dibatalkan bersama transaksinya. */
+export async function confirmPassword(q, ctx, password, origin) {
+  const a = await q.one('select * from account where id = $1 for update', [ctx.actorId]), r = await tryPassword(q, ctx.gym.id, a, password, ctx.now, sha(String(origin)));
+  return r === 'ok' ? null : () => { throw r === 'locked' ? new Reject(429, 'locked', 'Sudah 5 kali salah. Coba lagi 15 menit lagi.') : new Reject(422, 'bad_password', 'Password salah.'); };
+}
+
 export async function login(db, gym, username, password, now, origin) {
   const o = sha(String(origin));
   // Hasil dikembalikan dulu supaya hitungan gagal tetap tersimpan, baru ditolak di luar transaksi.
   const r = gym && await db.gym(gym.id, async q => {
     // Nomor WhatsApp juga diterima. Username yang sama persis selalu didahulukan.
     const u = username.trim().toLowerCase(), a = await q.one('select * from account where username = $1 or id = (select account_id from member where phone = $2) order by username = $1 desc limit 1 for update', [u, /^\+?[0-9][0-9 -]{7,}$/.test(u) ? phone(u) : null]); if (!a || !a.active) return null;
-    const f = await q.one('select * from login_fail where account_id = $1 and origin = $2', [a.id, o]); if (f?.locked_until > now) return null;
-    if (!await checkPassword(password, a.password_hash)) {
-      const n = (f?.failed ?? 0) + 1, lock = n >= MAX_FAIL;
-      await q.query('insert into login_fail (gym_id, account_id, origin, failed, locked_until) values ($1,$2,$3,$4,$5) on conflict (gym_id, account_id, origin) do update set failed = excluded.failed, locked_until = excluded.locked_until', [gym.id, a.id, o, lock ? 0 : n, lock ? new Date(+now + LOCK_MS) : null]); return { bad: true };
-    }
+    const p = await tryPassword(q, gym.id, a, password, now, o); if (p === 'locked') return null; if (p === 'bad') return { bad: true };
     if (a.must_change && a.temp_expires_at && a.temp_expires_at < now) return { expired: true };
-    await q.query('delete from login_fail where account_id = $1 and origin = $2', [a.id, o]); await q.query('delete from session where account_id = $1 and expires_at < $2', [a.id, now]);
+    await q.query('delete from session where account_id = $1 and expires_at < $2', [a.id, now]);
     return openSession(q, gym.id, a, now);
   });
   if (!r) await checkPassword(password, DUMMY); // akun tidak ada dan akun terkunci dijawab sama

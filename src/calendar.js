@@ -245,7 +245,7 @@ export async function cancelByStaff(q, ctx, i, { giveBack }) {
 /** Hadir atau tidak datang. Bisa dibetulkan sampai 7 hari. Kuota sudah terpotong sejak memesan. */
 export async function mark(q, ctx, i, { status }) {
   const { e, k } = await lockBooking(q, i); mineEvent(ctx, e); if (['cancelled', 'moved'].includes(k.status)) throw new Reject(409, 'closed', 'Pemesanan ini sudah dibatalkan.'); if (e.start > ctx.now) throw new Reject(409, 'not_started', 'Kehadiran dicatat setelah jadwal mulai.'); if (ctx.now - e.ends > 7 * 864e5) throw new Reject(409, 'too_late', 'Kehadiran hanya bisa diubah sampai 7 hari setelah jadwal.');
-  if (status === k.status) return { ok: true };
+  if (status === k.status) return { ok: true }; if (k.payslip_id) throw new Reject(409, 'paid', 'Sesi ini sudah masuk slip gaji. Koreksinya dicatat sebagai bonus atau potongan di gaji berikutnya.');
   if (k.review && ctx.me.role === 'trainer') throw new Reject(409, 'answered', 'Sesi ini sudah dijawab member atau diputuskan. Hubungi admin untuk mengubahnya.');
   if (status === 'attended' && e.kind === 'pt') await tell(q, ctx, k.member_id, 'schedule', 'Konfirmasi sesi PT', `${e.name}, ${when(ctx, e.start)}. Buka Beranda untuk mengonfirmasi dan memberi nilai.`);
   await q.query('update booking set status = $2, closed_at = $3, closed_by = $4, review = null, reviewed_at = null, reviewed_by = null, review_note = null, rating = null, rating_note = null where id = $1', [i, status, status === 'booked' ? null : ctx.now, status === 'booked' ? null : ctx.actorId]); await audit(q, ctx, 'booking.mark', 'booking', i, { from: k.status, to: status }); return { ok: true };

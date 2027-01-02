@@ -15,6 +15,7 @@ import 'leave.dart';
 import 'manage.dart';
 import 'members.dart';
 import 'owner.dart';
+import 'payroll.dart';
 
 class StaffPage {
   const StaffPage(this.title, this.icon, this.build, {this.short});
@@ -48,6 +49,8 @@ final pages = <String, StaffPage>{
   'cutitim': StaffPage('Cuti karyawan', Icons.event_available_outlined, TeamLeaves.new),
   'latih': StaffPage('Hari ini', Icons.home_outlined, CoachHome.new),
   'dampingi': StaffPage('Member saya', Icons.people_outline, CoachMembers.new, short: 'Member'),
+  'gaji': StaffPage('Gaji karyawan', Icons.payments_outlined, PayrollScreen.new),
+  'gajiku': StaffPage('Gaji saya', Icons.payments_outlined, MyPayScreen.new),
   'akun': StaffPage('Akun', Icons.person_outline, AccountScreen.new),
 };
 const _bottom = {
@@ -57,12 +60,12 @@ const _bottom = {
 };
 const _groups = {
   'trainer': {
-    'Pekerjaan': ['latih', 'kalender', 'absen', 'cuti'],
+    'Pekerjaan': ['latih', 'kalender', 'absen', 'cuti', 'gajiku'],
     'Member': ['dampingi'],
     'Lainnya': ['akun'],
   },
   'admin': {
-    'Meja depan': ['hari', 'scan', 'absen', 'cuti'],
+    'Meja depan': ['hari', 'scan', 'absen', 'cuti', 'gajiku'],
     'Jadwal': ['kalender', 'sesi', 'ruang'],
     'Member': ['member', 'daftar', 'habis'],
     'Penjualan': ['tagihan', 'paket'],
@@ -72,7 +75,7 @@ const _groups = {
     'Bisnis': ['dashboard', 'tagihan', 'paket'],
     'Jadwal': ['kalender', 'sesi', 'ruang'],
     'Member': ['member', 'daftar', 'habis', 'scan'],
-    'Tim': ['setuju', 'kehadiran', 'cutitim', 'staf', 'aturan'],
+    'Tim': ['setuju', 'kehadiran', 'cutitim', 'gaji', 'staf', 'aturan'],
     'Lainnya': ['alat', 'akun'],
   },
 };

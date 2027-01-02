@@ -247,7 +247,6 @@ class RulesScreen extends StatelessWidget {
             action: const Icon(Icons.edit_outlined, size: 20),
             children: [
               Lines([for (final e in g.value.entries) _Rule(e.value, '${r[e.key] ?? '-'}')]),
-              if (g.key == 'Jadwal dan absensi') const Muted('Komisi sesi gratis dipakai setelah fitur gaji tersedia.'),
             ],
           ),
         Panel(

@@ -13,6 +13,7 @@ import { expiring, report } from './report.js';
 import * as cal from './calendar.js';
 import * as att from './attendance.js';
 import * as ses from './sessions.js';
+import * as pay from './payroll.js';
 import * as leave from './leave.js';
 import { markRead, notices } from './notices.js';
 import * as photo from './photos.js';
@@ -243,6 +244,13 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
 
   // --- absensi karyawan
   const CREW_IN = ['admin', 'trainer'], owner = ['owner'];
+  on('GET', '/payroll', owner, ({ q, ctx, req }) => pay.recap(q, ctx, parse(pay.month, req.query.month)));
+  on('PUT', '/payroll/:id/scheme', owner, ({ q, ctx, req }) => pay.setScheme(q, ctx, req.params.id, parse(pay.schemeBody, req.body)));
+  on('POST', '/payroll/adjust', owner, ({ q, ctx, req }) => pay.addAdjust(q, ctx, parse(pay.adjustBody, req.body)));
+  on('DELETE', '/payroll/adjust/:id', owner, ({ q, ctx, req }) => pay.dropAdjust(q, ctx, req.params.id));
+  on('POST', '/payroll/approve', owner, ({ q, ctx, req }) => pay.approve(q, ctx, parse(pay.approveBody, req.body)));
+  // Diminta password setiap kali dibuka. Passwordnya di isi permintaan, jadi tidak ikut tercatat di alamat.
+  on('POST', '/my/payslips', CREW_IN, async ({ q, ctx, req }) => await auth.confirmPassword(q, ctx, parse(z.strictObject({ password: S.login.shape.password }), req.body).password, req.ip) ?? pay.mySlips(q, ctx));
   on('GET', '/my/attendance', CREW_IN, ({ q, ctx }) => att.mine(q, ctx));
   on('POST', '/my/attendance/in', CREW_IN, ({ q, ctx, req }) => att.checkIn(q, ctx, photoKeys, parse(att.punchBody, req.body)));
   on('POST', '/my/attendance/out', CREW_IN, ({ q, ctx, req }) => att.checkOut(q, ctx, photoKeys, parse(att.punchBody, req.body)));

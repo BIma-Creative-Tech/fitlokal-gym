@@ -11,6 +11,7 @@ import 'core/store.dart';
 import 'core/theme.dart';
 import 'screens/account.dart';
 import 'screens/shell.dart';
+import 'screens/welcome.dart';
 import 'training/models.dart';
 
 const _demo = bool.fromEnvironment('DEMO');
@@ -85,7 +86,7 @@ class GymApp extends StatelessWidget {
             Phase.login => LoginScreen(demo: demo),
             Phase.changePassword => const Scaffold(body: SafeArea(child: PasswordForm(first: true))),
             Phase.otherRole => const OtherRoleScreen(),
-            Phase.ready => const Shell(),
+            Phase.ready => AppState.of(c).prefs.welcomed ? const Shell() : const WelcomeScreen(),
           },
         ),
       ),

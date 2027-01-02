@@ -11,13 +11,29 @@ import 'package:gym_app/core/store.dart';
 import 'package:gym_app/core/util.dart';
 import 'package:gym_app/nutrition/logic.dart';
 import 'package:gym_app/training/models.dart';
+import 'package:gym_app/training/quiz.dart';
 
 /// Aplikasi dengan backend asli. Jalankan `npm run dev` dulu, lalu isi SERVER=http://127.0.0.1:3900.
 void main() {
   final url = Platform.environment['SERVER'];
   test('login pertama, ganti password, tagihan, dan sinkronisasi dua ponsel', () async {
     HttpOverrides.global = null;
-    final adm = HttpApi(url!), lib = Library.parse(File('assets/gerakan.json').readAsStringSync());
+    final guest = HttpApi(url!), g = await guest.call('GET', '/gyms/contoh/branches');
+    final reg = '0813${DateTime.now().millisecondsSinceEpoch % 100000000}'.padRight(12, '0');
+    Future<dynamic> register(Map<String, dynamic> x) => guest.call('POST', '/register', {
+      'gym': 'contoh',
+      'name': 'Calon Member',
+      'phone': reg,
+      'email': 'calon@contoh.id',
+      'sex': 'L',
+      'branchId': g['branches'][0]['id'],
+      'privacyAccepted': true,
+      'consents': {'promo': false},
+      ...x,
+    });
+    await expectLater(register({'born': '2012-05-05'}), throwsA(isA<ApiError>()));
+    await register({'born': '2012-05-05', 'guardianName': 'Ibu Sari'});
+    final adm = HttpApi(url), lib = Library.parse(File('assets/gerakan.json').readAsStringSync());
     adm.token = (await adm.call('POST', '/login', {
       'gym': 'contoh',
       'username': 'dewi.admin',
@@ -84,6 +100,22 @@ void main() {
       'restCompound': 90,
       'plan': Plan(start: DateTime(2027, 1, 4), weeks: 6).toJson(),
     });
+    final quiz = QuizAnswers();
+    await a.setPrefs({
+      'welcomed': true,
+      'targetKg': 62.5,
+      'quiz': {
+        'on': isoDay(now()),
+        'goal': 'pulih',
+        'obstacle': quiz.obstacle,
+        'cardio': quiz.cardio,
+        'time': quiz.time,
+        'days': quiz.days,
+        'minutes': quiz.minutes,
+        'priority': 'Perut',
+      },
+    });
+    expect((QuizAnswers()..goal = 'pulih').programIn(a.packages)!['name'], 'Pemula 4 Minggu');
     await a.toggle('favorites', 'Plank');
     await a.put('exercise', uuid(), {
       'name': 'Gerakan saya',
@@ -127,6 +159,8 @@ void main() {
     expect(b.workouts.single.items.first.sets.length, 4);
     expect(b.routines.length, 3);
     expect(b.prefs.plan!.weeks, 6);
+    expect([b.prefs.welcomed, b.prefs.targetKg], [true, 62.5]);
+    expect(b.prefs.quizOn, isNotNull);
     expect(b.entriesOn(day).single.total.kcal, rice.per.kcal * 1.5);
     expect(b.waterOn(day), 4);
     expect(b.prefs.target!.macro.protein, 110);

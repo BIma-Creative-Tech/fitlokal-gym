@@ -396,11 +396,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> setConsent(String k, bool v) async {
     final n = session.value;
-    await api.call('PATCH', '/my/consents', {k: v});
+    final r = await api.call('PATCH', '/my/consents', {k: v});
     if (n != session.value) return;
     _consentRev++;
     consents = {...consents, k: v};
     if (k == 'health' && !v) await store?.dropHealth(); // termasuk yang belum sempat terkirim
+    await store?.consentChanged(r['healthEpoch']);
     notifyListeners();
     await refresh();
   }
@@ -431,6 +432,17 @@ class AppState extends ChangeNotifier {
     if (c.isEmpty) return;
     await _open.patch('prefs', Prefs.id, c);
     _soon();
+  }
+
+  /// Mengganti rencana lama. Rutinitas buatan member sendiri tidak berubah.
+  Future<void> usePlan(List<Routine> l, Plan plan, Map<String, dynamic> change) async {
+    for (final r in routines.where((r) => r.folder == Coach.planFolder)) {
+      await remove('routine', r.id);
+    }
+    for (final r in l) {
+      await put('routine', r.id, r.toJson());
+    }
+    await setPrefs({...change, 'plan': plan.toJson()});
   }
 
   Future<void> toggle(String key, String name) {

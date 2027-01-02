@@ -52,7 +52,33 @@ Future<void> fonts() async {
   }
 }
 
+/// Mencatat isi permintaan terakhir per alamat.
+class RecordApi extends GateApi {
+  final sent = <String, Object?>{};
+  @override
+  Future<dynamic> call(String method, String path, [Object? body]) {
+    sent['$method $path'] = body;
+    return super.call(method, path, body);
+  }
+}
+
 Future<AppState> start(
+  WidgetTester t, {
+  double scale = 1,
+  ThemeMode mode = ThemeMode.light,
+  double width = 390,
+  Api? api,
+  MemoryDisk? disk,
+  List<String>? shared,
+}) async {
+  final s = await open(t, scale: scale, mode: mode, width: width, api: api, disk: disk, shared: shared);
+  await t.tap(find.text('Coba dengan data contoh'));
+  await t.pumpAndSettle();
+  return s;
+}
+
+/// Aplikasi di layar login.
+Future<AppState> open(
   WidgetTester t, {
   double scale = 1,
   ThemeMode mode = ThemeMode.light,
@@ -77,8 +103,6 @@ Future<AppState> start(
   );
   await t.pumpWidget(RepaintBoundary(child: GymApp(s, demo: true, mode: mode)));
   await s.boot();
-  await t.pumpAndSettle();
-  await t.tap(find.text('Coba dengan data contoh'));
   await t.pumpAndSettle();
   addTearDown(s.dispose);
   return s;
@@ -168,7 +192,6 @@ void main() {
     await tab(t, 'Nutrisi');
     await t.tap(find.text('Ubah target'));
     await t.pumpAndSettle();
-    await t.enterText(find.widgetWithText(TextField, 'Umur (tahun)'), '30');
     await t.enterText(find.widgetWithText(TextField, 'Berat badan (kg)'), '66,5');
     await t.pumpAndSettle();
     if (s.member['sex'] == null) await t.tap(find.text('Perempuan'));
@@ -353,6 +376,183 @@ void main() {
     expect(hint(3, 1, need: 2, safe: true), contains('50 poin 2 minggu lagi'), reason: 'aturan naik di tengah minggu');
   });
 
+  testWidgets('mendaftar dari aplikasi', (t) async {
+    final api = RecordApi();
+    await open(t, api: api);
+    await t.tap(find.text('Daftar member baru'));
+    await t.pumpAndSettle();
+    void top() => t.state<ScrollableState>(list).position.jumpTo(0);
+    Future<void> type(String label, String v) async {
+      top();
+      await t.pumpAndSettle();
+      await show(t, find.widgetWithText(TextField, label));
+      await t.enterText(find.widgetWithText(TextField, label), v);
+    }
+
+    Future<void> choose(String label, String v) async {
+      final f = find.widgetWithText(InputDecorator, label);
+      top();
+      await t.pumpAndSettle();
+      await show(t, f);
+      await t.tap(f.first);
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text(v).last, 200, scrollable: find.byType(Scrollable).last);
+      await t.tap(find.text(v).last);
+      await t.pumpAndSettle();
+    }
+
+    Future<void> send() async {
+      await show(t, find.text('Kirim pendaftaran'));
+      await t.tap(find.text('Kirim pendaftaran'));
+      await t.pumpAndSettle();
+    }
+
+    await type('Nama lengkap', 'Budi Santoso');
+    await type('Nomor WhatsApp', '081233334444');
+    await type('Email', 'budi@contoh.id');
+    await send();
+    expect(find.text('Tanggal lahir belum benar.'), findsOneWidget);
+    await choose('Tgl', '5');
+    await choose('Bulan', 'Mei');
+    await choose('Tahun', '${now().year - 15}');
+    await choose('Cabang terdekat', 'Cabang B');
+    await send();
+    expect(find.text('Isi nama orang tua atau wali yang menyetujui.'), findsOneWidget);
+    await type('Nama orang tua atau wali', 'Ibu Sari');
+    await type('Kode ajakan teman', 'SALAH');
+    await show(t, find.textContaining('Saya sudah membaca'));
+    await t.tap(find.textContaining('Saya sudah membaca'));
+    await send();
+    expect(find.text('Kode ajakan tidak ditemukan.'), findsOneWidget);
+    await type('Kode ajakan teman', 'RANI7K2M');
+    await send();
+    expect(find.text('Pendaftaran terkirim'), findsOneWidget);
+    final b = api.sent['POST /register'] as Map;
+    expect(
+      [b['born'], b['guardianName'], b['branchId'], b['consents']['promo']],
+      ['${now().year - 15}-05-05', 'Ibu Sari', 'cabang-b', false],
+    );
+    await t.tap(find.text('Kembali ke login'));
+    await t.pumpAndSettle();
+    expect(find.text('Daftar member baru'), findsOneWidget);
+  });
+
+  testWidgets('login pertama: izin, 10 pertanyaan, lalu rencana dan target terpakai', (t) async {
+    final api = RecordApi();
+    await api.call('PATCH', '/my/consents', {'health': false});
+    await api.call('POST', '/my/sync', {
+      'since': 0,
+      'changes': [
+        {
+          'kind': 'prefs',
+          'id': Prefs.id,
+          'updatedAt': '2027-01-01T00:00:00Z',
+          'data': {'welcomed': null, 'nutrition': null, 'heightCm': null, 'injury': null},
+        },
+      ],
+    });
+    final s = await start(t, api: api);
+    expect(find.text('Selamat datang, Rani'), findsOneWidget);
+    await show(t, find.text('Mulai'));
+    await t.tap(find.text('Mulai'));
+    await t.pumpAndSettle();
+    for (final x in ['Menurunkan berat', 'Baru mulai', 'Makan', 'Glute', 'Ya', '4 hari', '45 menit', 'Pagi']) {
+      await show(t, find.text(x));
+      await t.tap(find.text(x));
+      await t.pumpAndSettle();
+    }
+    expect(find.text('Pertanyaan 9 dari 10'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('Pertanyaan 8 dari 10'), findsOneWidget, reason: 'tombol kembali ke pertanyaan sebelumnya');
+    await t.tap(find.text('Pagi'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Izinkan dan isi'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Berat sekarang (kg)'), '42');
+    await t.enterText(find.widgetWithText(TextField, 'Tinggi (cm)'), '162');
+    await t.enterText(find.widgetWithText(TextField, 'Berat target (kg)'), '42');
+    await show(t, find.text('Lanjut'));
+    await t.tap(find.text('Lanjut'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('minimal 49,0 kg'), findsOneWidget);
+    await t.state<ScrollableState>(list).position.moveTo(0);
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Berat sekarang (kg)'), '68');
+    await show(t, find.widgetWithText(TextField, 'Berat target (kg)'));
+    await t.enterText(find.widgetWithText(TextField, 'Berat target (kg)'), '62');
+    await show(t, find.text('Lanjut'));
+    await t.tap(find.text('Lanjut'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Lutut'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Lihat hasil'));
+    await t.pumpAndSettle();
+    expect(find.text('Turun Berat 8 Minggu'), findsOneWidget);
+    await show(t, find.text('Pesan program'));
+    await t.tap(find.text('Pesan program'));
+    await t.pumpAndSettle();
+    expect(s.invoices.first['snapshot']['name'], 'Turun Berat 8 Minggu');
+    await show(t, find.text('Pakai rencana ini'));
+    await t.tap(find.text('Pakai rencana ini'));
+    await t.pumpAndSettle();
+    await show(t, find.textContaining('diperkirakan tercapai dalam'));
+    await show(t, find.text('Selesai'));
+    await t.tap(find.text('Selesai'));
+    await t.pumpAndSettle();
+    expect(s.routines.where((r) => r.folder == 'Rencana').length, 4);
+    expect([s.prefs.goal, s.prefs.level, s.prefs.targetKg, s.prefs.injury.single], ['kurus', 1, 62.0, 'lutut']);
+    expect(s.prefs.target, isNotNull);
+    expect(s.measures.last.values['weight'], 68);
+    expect(find.text('Temukan program yang cocok'), findsNothing);
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('pertanyaan diulang: target lama tetap ada, umur mengikuti data member', (t) async {
+    final s = await start(t);
+    await t.runAsync(() => s.setPrefs({'targetKg': 60.0, 'welcomed': null}));
+    await t.pumpAndSettle();
+    await show(t, find.text('Mulai'));
+    await t.tap(find.text('Mulai'));
+    await t.pumpAndSettle();
+    for (final x in ['Menurunkan berat', 'Rutin', 'Waktu', 'Seimbang', 'Tidak', '3 hari', '60 menit', 'Pagi']) {
+      await show(t, find.text(x));
+      await t.tap(find.text(x));
+      await t.pumpAndSettle();
+    }
+    expect(find.widgetWithText(TextField, 'Umur (tahun)'), findsNothing);
+    expect(find.textContaining('dari data member'), findsOneWidget);
+    await show(t, find.text('Lanjut'));
+    await t.tap(find.text('Lanjut'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Lihat hasil'));
+    await t.pumpAndSettle();
+    expect(s.prefs.targetKg, 60);
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('pertanyaan awal tanpa izin kesehatan tetap menghasilkan rencana', (t) async {
+    final api = RecordApi();
+    await api.call('PATCH', '/my/consents', {'health': false});
+    final s = await start(t, api: api);
+    await show(t, find.text('Temukan program yang cocok'));
+    await t.tap(find.widgetWithText(FilledButton, 'Mulai').last);
+    await t.pumpAndSettle();
+    for (final x in ['Kembali aktif', 'Rutin', 'Waktu', 'Seimbang', 'Tidak', '2 hari', '30 menit', 'Tidak tentu']) {
+      await show(t, find.text(x));
+      await t.tap(find.text(x));
+      await t.pumpAndSettle();
+    }
+    for (var i = 0; i < 2; i++) {
+      await t.tap(find.text('Lewati'));
+      await t.pumpAndSettle();
+    }
+    expect(find.text('Hasil untuk Anda'), findsOneWidget);
+    expect(find.text('Target makan harian'), findsNothing);
+    expect([s.prefs.goal, s.prefs.targetKg], ['sehat', null]);
+    await t.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('reward: streak, riwayat poin, dan membagikan kode', (t) async {
     final shared = <String>[];
     await start(t, shared: shared);
@@ -395,7 +595,45 @@ void main() {
     ('kecil-huruf-besar', 1.4, ThemeMode.light, 340.0),
   ]) {
     testWidgets('semua layar tampil tanpa meluber: $name', (t) async {
-      final s = await start(t, scale: scale, mode: mode, width: width);
+      final s = await open(t, scale: scale, mode: mode, width: width);
+      await shot(t, '$name-login');
+      await t.tap(find.text('Daftar member baru'));
+      await t.pumpAndSettle();
+      await shot(t, '$name-daftar');
+      await t.drag(list, const Offset(0, -900));
+      await t.pumpAndSettle();
+      await shot(t, '$name-daftar2');
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await t.tap(find.text('Coba dengan data contoh'));
+      await t.pumpAndSettle();
+      await t.runAsync(() => s.setPrefs({'welcomed': null}));
+      await t.pumpAndSettle();
+      await shot(t, '$name-welcome');
+      await show(t, find.text('Mulai'));
+      await t.tap(find.text('Mulai'));
+      await t.pumpAndSettle();
+      await shot(t, '$name-kuis');
+      for (final x in ['Menambah otot', 'Rutin', 'Makan', 'Dada', 'Ya', '5 hari', '75 menit', 'Pagi']) {
+        await show(t, find.text(x));
+        await t.tap(find.text(x));
+        await t.pumpAndSettle();
+      }
+      await shot(t, '$name-kuis-badan');
+      await show(t, find.text('Lanjut'));
+      await t.tap(find.text('Lanjut'));
+      await t.pumpAndSettle();
+      await shot(t, '$name-kuis-cedera');
+      await show(t, find.text('Lihat hasil'));
+      await t.tap(find.text('Lihat hasil'));
+      await t.pumpAndSettle();
+      await shot(t, '$name-hasil');
+      await t.drag(list, const Offset(0, -900));
+      await t.pumpAndSettle();
+      await shot(t, '$name-hasil2');
+      await show(t, find.text('Selesai'));
+      await t.tap(find.text('Selesai'));
+      await t.pumpAndSettle();
       await shot(t, '$name-beranda');
       await tab(t, 'Latihan');
       await shot(t, '$name-latihan');

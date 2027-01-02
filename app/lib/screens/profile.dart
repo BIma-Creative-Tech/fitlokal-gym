@@ -5,7 +5,16 @@ import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
 import 'account.dart';
+import 'quiz.dart';
+import 'register.dart';
 import 'rewards.dart';
+
+const consentTexts = {
+  'health': ('Kondisi badan dan makan', 'Energi, tidur, nyeri, berat, ukuran badan, dan catatan makan'),
+  'scan_ai': ('Scan makanan dengan AI', 'Foto makanan dikirim ke layanan AI dan tidak disimpan'),
+  'trainer': ('Trainer boleh melihat progres', 'Hanya trainer yang mendampingi Anda'),
+  'promo': ('Promosi lewat WhatsApp dan email', 'Tagihan dan jadwal tetap dikirim'),
+};
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -14,12 +23,6 @@ class ProfileScreen extends StatelessWidget {
     'paid': ('Lunas', Mood.good),
     'void': ('Dibatalkan', Mood.plain),
     'refunded': ('Dikembalikan', Mood.bad),
-  };
-  static const _consents = {
-    'health': ('Kondisi badan dan makan', 'Energi, tidur, nyeri, berat, ukuran badan, dan catatan makan'),
-    'scan_ai': ('Scan makanan dengan AI', 'Foto makanan dikirim ke layanan AI dan tidak disimpan'),
-    'trainer': ('Trainer boleh melihat progres', 'Hanya trainer yang mendampingi Anda'),
-    'promo': ('Promosi lewat WhatsApp dan email', 'Tagihan dan jadwal tetap dikirim'),
   };
   @override
   Widget build(BuildContext context) {
@@ -103,10 +106,26 @@ class ProfileScreen extends StatelessWidget {
             ],
           ),
           Panel(
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const QuizScreen())),
+            children: [
+              Line(
+                'Pertanyaan awal',
+                s.prefs.quizOn == null
+                    ? '10 pertanyaan untuk menyusun latihan dan target'
+                    : 'Dijawab ${tglIso(s.prefs.quizOn)}. Ulangi bila tujuan Anda berubah.',
+                trailing: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+          Panel(
             title: 'Izin data pribadi',
             children: [
-              for (final e in _consents.entries) _ConsentSwitch(e.key, e.value.$1, e.value.$2),
+              for (final e in consentTexts.entries) ConsentSwitch(e.key, e.value.$1, e.value.$2),
               const Muted('Mencabut izin kondisi badan dan makan akan menghapus semua catatannya.'),
+              TextButton(
+                onPressed: () => sheet(context, (_) => const SheetBody('Pemberitahuan privasi', [PrivacyNotice()])),
+                child: const Text('Baca pemberitahuan privasi'),
+              ),
             ],
           ),
           Panel(
@@ -148,14 +167,14 @@ class ProfileScreen extends StatelessWidget {
   }
 }
 
-class _ConsentSwitch extends StatefulWidget {
-  const _ConsentSwitch(this.kind, this.title, this.sub);
+class ConsentSwitch extends StatefulWidget {
+  const ConsentSwitch(this.kind, this.title, this.sub, {super.key});
   final String kind, title, sub;
   @override
-  State<_ConsentSwitch> createState() => _ConsentSwitchState();
+  State<ConsentSwitch> createState() => _ConsentSwitchState();
 }
 
-class _ConsentSwitchState extends State<_ConsentSwitch> {
+class _ConsentSwitchState extends State<ConsentSwitch> {
   bool _busy = false;
   Future<void> _set(bool v) async {
     final s = AppState.of(context);

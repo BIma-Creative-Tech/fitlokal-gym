@@ -754,7 +754,7 @@ class _TargetSheetState extends State<TargetSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final kg = _num(_kg, 20, 350), cm = _num(_cm, 100, 250), age = _num(_age, 12, 100);
+    final kg = _num(_kg, 20, 350), cm = _num(_cm, 100, 250), age = _num(_age, 10, 100);
     final kcal = _num(_kcal, 1200, 8000), protein = _num(_protein, 20, 500);
     final r = kg == null || cm == null || age == null || _sex == null
         ? null
@@ -774,7 +774,10 @@ class _TargetSheetState extends State<TargetSheet> {
       if (_auto) ...[
         Pick('Tujuan', goals, _goal, (v) => setState(() => _goal = v)),
         Choice(const {'P': 'Perempuan', 'L': 'Laki-laki'}, _sex, (v) => setState(() => _sex = v)),
-        field('Umur (tahun)', _age),
+        if (ageOn(_s.member['born'], now()) case final n?)
+          Muted('Umur $n tahun, dari data member.')
+        else
+          field('Umur (tahun)', _age),
         field('Berat badan (kg)', _kg),
         field('Tinggi badan (cm)', _cm),
         const Muted('Hari latihan per minggu'),

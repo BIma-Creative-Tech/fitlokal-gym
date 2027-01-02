@@ -5,6 +5,7 @@ import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
 import '../main.dart' show appName;
+import 'register.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, this.demo = false});
@@ -86,10 +87,17 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                   if (_error != null) Note(_error!, mood: Mood.bad),
                   BusyButton(widget.demo ? 'Coba dengan data contoh' : 'Masuk', _go),
+                  OutlinedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(builder: (_) => RegisterScreen(demo: widget.demo)),
+                    ),
+                    child: const Text('Daftar member baru'),
+                  ),
                   if (widget.demo)
                     const Muted('Ini versi contoh tanpa server. Catatan hilang saat aplikasi ditutup.')
                   else
-                    const Muted('Belum punya akun atau lupa password? Hubungi admin di gym.'),
+                    const Muted('Lupa password? Hubungi admin di gym.'),
                 ],
               ),
             ),

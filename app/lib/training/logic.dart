@@ -288,6 +288,10 @@ class Coach {
     ];
   }
 
+  /// Perkiraan lama latihan. Kardio dihitung dari menitnya, latihan beban dari jumlah set dan istirahatnya.
+  int minutesOf(Routine r) =>
+      r.items.fold(0.0, (a, x) => a + x.sets * (find(x.exercise)?.cardio ?? false ? x.reps : 2.6)).round();
+
   static const planFolder = 'Rencana';
   static List<PlanWeek> planWeeks(Plan p) => [
     for (var i = 0; i < p.weeks; i++)

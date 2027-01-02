@@ -56,7 +56,7 @@ class _Today extends StatelessWidget {
             Panel(
               title: 'Jadwal hari ini: ${r.name}',
               children: [
-                Muted('${r.items.length} gerakan, sekitar ${r.minutes} menit'),
+                Muted('${r.items.length} gerakan, sekitar ${s.coach.minutesOf(r)} menit'),
                 FilledButton(onPressed: () => startRoutine(context, r), child: const Text('Mulai')),
               ],
             ),
@@ -302,7 +302,7 @@ class _PlanSheetState extends State<PlanSheet> {
       for (final r in l)
         Panel(
           title: '${hari[r.days.first]}, ${r.name}',
-          action: Muted('${r.minutes} menit'),
+          action: Muted('${s.coach.minutesOf(r)} menit'),
           children: [
             Muted(
               r.items.isEmpty
@@ -318,13 +318,7 @@ class _PlanSheetState extends State<PlanSheet> {
         l.any((r) => r.items.isEmpty)
             ? null
             : () async {
-                for (final r in old) {
-                  await s.remove('routine', r.id);
-                }
-                for (final r in l) {
-                  await s.put('routine', r.id, r.toJson());
-                }
-                await s.setPrefs({'goal': goal, 'level': level, 'plan': plan.toJson()});
+                await s.usePlan(l, plan, {'goal': goal, 'level': level});
                 if (context.mounted) Navigator.pop(context);
               },
       ),
@@ -423,7 +417,7 @@ class _Routines extends StatelessWidget {
               ),
               children: [
                 Muted(
-                  '${r.items.length} gerakan, sekitar ${r.minutes} menit${r.days.isEmpty ? '' : ' · ${r.days.map((d) => hari[d]).join(', ')}'}',
+                  '${r.items.length} gerakan, sekitar ${s.coach.minutesOf(r)} menit${r.days.isEmpty ? '' : ' · ${r.days.map((d) => hari[d]).join(', ')}'}',
                 ),
                 Muted(r.items.map((x) => '${x.exercise} ${x.sets}×${x.reps}').join('\n')),
                 FilledButton(

@@ -116,7 +116,7 @@ int? ageOn(String? born, DateTime t) {
 }
 
 /// Target dari rumus Mifflin-St Jeor. Kalori tidak dikurangi untuk yang berat badannya kurang atau di bawah 18 tahun.
-({Target target, bool noDeficit}) calcTarget({
+({Target target, bool noDeficit, double deficit}) calcTarget({
   required String sex,
   required int age,
   required double kg,
@@ -138,7 +138,7 @@ int? ageOn(String? born, DateTime t) {
   final ref = min(kg, 27 * pow(cm / 100, 2)), protein = (ref * (goal == 'sehat' ? 1.2 : 1.6) / 5).round() * 5.0;
   final fat = (kcal * .28 / 9 / 5).round() * 5.0;
   final carbs = max(0, ((kcal - protein * 4 - fat * 9) / 4 / 5).round() * 5).toDouble();
-  return (target: Target(Macro(kcal, protein, carbs, fat)), noDeficit: noDeficit);
+  return (target: Target(Macro(kcal, protein, carbs, fat)), noDeficit: noDeficit, deficit: use - kcal);
 }
 
 /// Mengisi gizi lain dari kalori dan protein yang diketik sendiri.

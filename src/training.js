@@ -23,35 +23,43 @@ const KINDS = {
     goal: z.enum(['otot', 'kuat', 'kurus', 'sehat']).optional(), level: int(1, 3).optional(), heightCm: num(80, 250).optional(), injury: z.array(z.enum(['lutut', 'punggung', 'bahu'])).max(3).optional(),
     rir: z.boolean().optional(), autoRest: z.boolean().optional(), restCompound: rest, restIsolation: rest, favorites: z.array(exercise).max(200).optional(), hidden: z.array(exercise).max(200).optional(),
     nutrition: z.strictObject({ kcal: int(800, 8000), protein: int(0, 500), carbs: int(0, 2000), fat: int(0, 400), manual: z.boolean().default(false) }).optional(),
+    welcomed: z.boolean().optional(), targetKg: num(20, 350).optional(),
+    quiz: z.strictObject({ on: z.iso.date(), goal: z.enum(['kurus', 'otot', 'sehat', 'pulih']), obstacle: z.enum(['waktu', 'bingung', 'bosan', 'makan']), cardio: z.enum(['ya', 'sedikit', 'tidak']), time: z.enum(['pagi', 'siang', 'malam', 'bebas']), days: int(2, 5), minutes: int(30, 90), priority: z.enum(MUSCLES).optional() }).optional(),
     plan: z.strictObject({ startedOn: z.iso.date(), weeks: int(2, 16), progressive: z.boolean(), deload: z.boolean() }).optional(),
   }),
 };
 /** Pengaturan dikirim per field. Null berarti field itu dihapus, dan field yang tidak dikirim tidak berubah. */
 const PREFS_PATCH = z.strictObject(Object.fromEntries(Object.entries(KINDS.prefs.shape).map(([k, v]) => [k, v.nullable()])));
 /** Data kesehatan, hanya disimpan setelah member mengizinkan dan dihapus saat izinnya dicabut. */
-const HEALTH_PREFS = ['heightCm', 'injury', 'nutrition'], HEALTH_KINDS = ['measure', 'food', 'water'];
+const HEALTH_PREFS = ['heightCm', 'injury', 'nutrition', 'targetKg'], HEALTH_KINDS = ['measure', 'food', 'water'];
 const change = z.strictObject({ kind: z.enum(Object.keys(KINDS)), id: z.uuid(), updatedAt: z.iso.datetime(), deleted: z.boolean().default(false), data: z.unknown().optional() });
-export const syncBody = z.strictObject({ since: int(0, Number.MAX_SAFE_INTEGER).default(0), changes: z.array(z.unknown()).max(100).default([]) });
+export const syncBody = z.strictObject({ since: int(0, Number.MAX_SAFE_INTEGER).default(0), changes: z.array(z.unknown()).max(100).default([]), healthEpoch: int(0, Number.MAX_SAFE_INTEGER).default(0) });
 const PAGE = 500;
+/**
+ * Berubah setiap kali izin data kesehatan dicabut. Ponsel mengirim nilai yang terakhir ia ketahui. Bila berbeda, catatan kesehatannya
+ * berasal dari sebelum pencabutan dan tidak diterima, walaupun izinnya sudah diberikan lagi. Jam ponsel tidak dipakai karena bisa salah.
+ */
+export const healthEpoch = async (q, memberId) => (await q.one("select coalesce(max(id), 0)::bigint as n from consent where member_id = $1 and kind = 'health' and not granted", [memberId])).n;
 
 /**
  * Kirim perubahan dan ambil yang baru dalam satu panggilan. Perubahan terakhir menang (pengaturan digabung per field), dan jam ponsel yang terlalu maju
  * dipotong ke jam server. Satu catatan yang ditolak tidak menggagalkan catatan lain.
  */
-export async function sync(q, ctx, { since, changes }) {
+export async function sync(q, ctx, { since, changes, healthEpoch: known }) {
   const mId = ctx.member.id; await lockMember(q, mId); // satu antrean per member, supaya urutan rev tidak meloncat
+  const epoch = await healthEpoch(q, mId);
   const health = await hasConsent(q, mId, 'health'), rejected = [], lost = [];
   for (const raw of changes) {
     const c = change.safeParse(raw), ref = { kind: raw?.kind, id: raw?.id };
     if (!c.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid.' }); continue; }
-    const d = c.data; let body = null;
+    const d = c.data, allowed = health && known === epoch; let body = null;
     if (!d.deleted) {
       const p = (d.kind === 'prefs' ? PREFS_PATCH : KINDS[d.kind]).safeParse(d.data); if (!p.success) { rejected.push({ ...ref, error: 'invalid', message: 'Catatan tidak valid: ' + (p.error.issues[0].path.join('.') || p.error.issues[0].message) }); continue; }
-      body = p.data; if (!health && HEALTH_KINDS.includes(d.kind)) { rejected.push({ ...ref, error: 'no_consent', message: 'Izinkan pencatatan data kesehatan dulu di menu Privasi.' }); continue; }
+      body = p.data; if (!allowed && HEALTH_KINDS.includes(d.kind)) { rejected.push({ ...ref, error: 'no_consent', message: 'Izinkan pencatatan data kesehatan dulu di menu Privasi.' }); continue; }
     }
     const at = new Date(Math.min(Date.parse(d.updatedAt), +ctx.now));
     if (d.kind === 'prefs' && body) {
-      if (!health) for (const k of HEALTH_PREFS) delete body[k]; // sisanya tetap disimpan, dan ponsel menerima versi tanpa data kesehatan
+      if (!allowed) for (const k of HEALTH_PREFS) delete body[k]; // sisanya tetap disimpan, dan ponsel menerima versi tanpa data kesehatan
       const gone = Object.keys(body).filter(k => body[k] === null), keep = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null));
       await q.query(`insert into training_doc (gym_id, member_id, kind, id, data, deleted, updated_at) values ($1,$2,'prefs',$3,$4,false,$5)
         on conflict (gym_id, member_id, kind, id) do update set data = (coalesce(training_doc.data, '{}'::jsonb) - $6::text[]) || excluded.data, deleted = false,
@@ -65,7 +73,7 @@ export async function sync(q, ctx, { since, changes }) {
   }
   const COLS = 'select kind, id, data, deleted, updated_at as "updatedAt", rev from training_doc where member_id = $1';
   const docs = await q.rows(COLS + ' and rev > $2 order by rev limit $3', [mId, since, PAGE]), old = lost.length ? await q.rows(COLS + ' and rev <= $2 and id = any($3)', [mId, since, lost]) : [];
-  return { docs: [...old, ...docs].map(({ rev, ...d }) => d), cursor: docs.at(-1)?.rev ?? since, more: docs.length === PAGE, rejected };
+  return { docs: [...old, ...docs].map(({ rev, ...d }) => d), cursor: docs.at(-1)?.rev ?? since, more: docs.length === PAGE, rejected, healthEpoch: epoch };
 }
 
 /** Dipanggil saat izin data kesehatan dicabut. Ponsel menerima tanda hapus saat sinkronisasi berikutnya. */

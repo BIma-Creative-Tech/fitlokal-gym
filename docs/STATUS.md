@@ -66,15 +66,18 @@ Sudah ada dan lolos test:
 - Foto absensi dienkripsi dan hanya bisa dibuka pemilik dan orangnya sendiri. Foto dan titik lokasi dihapus setelah 90 hari, jam dan jaraknya tetap. Absensi butuh `PHOTO_KEY`.
 - Titik lokasi cabang disimpan pemilik dari ponselnya saat berada di cabang, dengan ketelitian paling jauh 50 meter.
 - Bila Android menutup aplikasi saat kamera terbuka, karyawan diberi tahu dan fotonya dipakai untuk meneruskan absen.
+- Cuti coach dan admin, sehari penuh atau beberapa jam, diputuskan pemilik. Setiap jadwal yang bentrok harus punya penyelesaian: diganti coach lain, dipindah, atau dibatalkan. Pemilik bisa mengganti pilihan itu saat menyetujui.
+- Selama cuti menunggu keputusan, member tidak bisa memesan jam coach itu. Setelah disetujui, waktunya tertutup di kalender semua cabang. Member yang jadwalnya terdampak diberi tahu saat cuti diajukan dan saat diputuskan, dan boleh membatalkan jadwal yang berubah tanpa kehilangan kuota.
+- Cuti bisa dibatalkan, atau diakhiri lebih awal bila sedang berjalan. Jadwal yang sudah dipindah tidak kembali.
 - Lama sesi, batas batal, jumlah tukar hari, masa pemesanan, dan kuota kelas diatur pemilik.
 
 Coach belum punya kotak pemberitahuan. Jadwal yang baru dipesan atau dibatalkan member terlihat saat coach membuka kalender.
 
 Belum diuji: GPS dan kamera depan di ponsel asli.
 
-Belum: cuti, gaji, penilaian sesi oleh member, daftar tunggu kelas penuh, dan kalender di web admin.
+Belum: gaji, penilaian sesi oleh member, daftar tunggu kelas penuh, dan kalender di web admin.
 
 ## Berikutnya
 - M2: sisa di atas.
-- M3: cuti, gaji.
+- M3: gaji, konfirmasi sesi.
 - M4: dashboard pemilik yang lebih lengkap, toko, voucher, penawaran, tukar poin, badge, challenge antar cabang.

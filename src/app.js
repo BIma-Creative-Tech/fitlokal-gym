@@ -12,6 +12,7 @@ import * as coach from './coach.js';
 import { expiring, report } from './report.js';
 import * as cal from './calendar.js';
 import * as att from './attendance.js';
+import * as leave from './leave.js';
 import { markRead, notices } from './notices.js';
 import * as photo from './photos.js';
 import * as otp from './otp.js';
@@ -246,6 +247,15 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   on('GET', '/attendance/:id/photo/:phase', CREW, ({ q, ctx, req }) => att.photo(q, ctx, photoKeys, req.params.id, parse(z.enum(['in', 'out']), req.params.phase)));
   on('GET', '/branches/points', owner, ({ q }) => att.points(q));
   on('PUT', '/branches/:id/point', owner, ({ q, ctx, req }) => att.setPoint(q, ctx, req.params.id, parse(att.pointBody, req.body)));
+
+  // --- cuti karyawan, diputuskan pemilik
+  on('GET', '/my/leaves', CREW_IN, ({ q, ctx }) => leave.mine(q, ctx));
+  on('POST', '/my/leaves/check', CREW_IN, ({ q, ctx, req }) => leave.preview(q, ctx, parse(leave.rangeBody, req.body)));
+  on('POST', '/my/leaves', CREW_IN, ({ q, ctx, req }) => leave.request(q, ctx, parse(leave.leaveBody, req.body)));
+  on('GET', '/leaves', owner, ({ q }) => leave.list(q));
+  on('GET', '/leaves/pending', owner, ({ q, ctx }) => leave.pending(q, ctx));
+  on('POST', '/leaves/:id/decide', owner, ({ q, ctx, req }) => leave.decide(q, ctx, req.params.id, parse(z.strictObject({ approve: z.boolean(), note: text(300).optional(), plan: leave.planBody.optional() }).refine(d => d.approve || d.note, 'Isi alasan penolakan.'), req.body)));
+  on('POST', '/leaves/:id/cancel', CREW, ({ q, ctx, req }) => leave.cancel(q, ctx, req.params.id));
 
   // --- makanan
   on('GET', '/foods', ANY, ({ req }) => req.query.v === foods.version ? { version: foods.version } : foods);

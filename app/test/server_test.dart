@@ -11,6 +11,7 @@ import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/state.dart';
 import 'package:gym_app/core/store.dart';
 import 'package:gym_app/core/util.dart';
+import 'package:gym_app/staff/leave.dart';
 import 'package:gym_app/nutrition/logic.dart';
 import 'package:gym_app/screens/notices.dart';
 import 'package:gym_app/staff/manage.dart';
@@ -385,7 +386,22 @@ void main() {
     expect(cal['rules'].keys, containsAll(['cancelHours', 'swapLeft', 'swapPerMonth', 'aheadDays', 'classQuota']));
     expect((await tr.ask('GET', '/calendar?$hari') as List).length, greaterThanOrEqualTo(3));
     expect((await adm.ask('GET', '/events/${c['ids'][1]}'))['people'].single['name'], 'Uji Coach');
-    for (final id in c['ids']) {
+
+    // Cuti: kelas yang bentrok dibatalkan saat pemilik menyetujui, lalu waktunya tertutup.
+    final off = {'from': isoDay(addDays(now(), 10)), 'to': isoDay(addDays(now(), 10))};
+    final hit = (await tr.ask('POST', '/my/leaves/check', off))['events'] as List;
+    expect((hit.single['name'], hit.single['taken'], hit.single['coaches'] is List), ('Yoga', 1, true));
+    final plan = [
+      {'eventId': hit.single['id'], 'action': 'cancel'},
+    ];
+    final cuti = await tr.ask('POST', '/my/leaves', {...off, 'reason': 'Acara keluarga', 'plan': plan});
+    final wait = (await own.ask('GET', '/leaves/pending') as List).firstWhere((x) => x['id'] == cuti['id']);
+    expect([leaveText(wait), wait['plan']], [hariTgl(addDays(now(), 10)), plan]);
+    await own.ask('POST', '/leaves/${cuti['id']}/decide', {'approve': true, 'plan': plan});
+    expect((await adm.ask('GET', '/calendar?$hari') as List).where((x) => x['leave'] == true).length, 1);
+    await tr.ask('POST', '/leaves/${cuti['id']}/cancel');
+    expect((await tr.ask('GET', '/my/leaves') as List).first['status'], 'cancelled');
+    for (final id in [c['ids'][0]]) {
       await adm.ask('POST', '/events/$id/cancel', {'reason': 'Selesai diuji', 'series': false});
     }
     await phone.refreshMy();

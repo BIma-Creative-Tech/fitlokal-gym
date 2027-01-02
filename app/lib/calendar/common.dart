@@ -125,10 +125,11 @@ class EventCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tone;
+    final DateTime from = e['dayFrom'] ?? startOf(e), to = e['dayTo'] ?? endOf(e);
     final (bar, icon) = switch (e['kind']) {
       'class' => (t.blue, Icons.groups_outlined),
       'pt' => (t.green, Icons.fitness_center),
-      _ => (t.muted, Icons.block),
+      _ => (t.muted, e['leave'] == true ? Icons.event_available_outlined : Icons.block),
     };
     final sub = [
       if (e['trainer'] != null && !'${e['name']}'.contains('${e['trainer']}')) e['trainer'],
@@ -146,8 +147,12 @@ class EventCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(jam(startOf(e)), style: context.text.titleMedium),
-                  Text(jam(endOf(e)), style: context.text.bodySmall),
+                  if (from == dayOf(from) && to == addDays(from, 1))
+                    Text('Seharian', style: context.text.titleSmall)
+                  else ...[
+                    Text(jam(from), style: context.text.titleMedium),
+                    Text(jam(to), style: context.text.bodySmall),
+                  ],
                 ],
               ),
               Container(
@@ -359,10 +364,24 @@ Future<void> showWarnings(BuildContext context, Object? r) async {
   );
 }
 
+/// Cuti bisa berhari-hari, jadi tampil di setiap harinya dengan jam untuk hari itu saja.
 List<Map> eventsOn(List l, DateTime d) => [
   for (final e in l)
-    if (dayOf(startOf(e)) == d) e as Map,
+    if (e['leave'] != true)
+      if (dayOf(startOf(e)) == d) e as Map else ...const []
+    else if (startOf(e).isBefore(addDays(d, 1)) && endOf(e).isAfter(d))
+      {
+        ...e as Map,
+        'dayFrom': startOf(e).isBefore(d) ? d : startOf(e),
+        'dayTo': endOf(e).isAfter(addDays(d, 1)) ? addDays(d, 1) : endOf(e),
+      },
 ];
-Set<String> daysOf(Iterable l) => {for (final e in l) isoDay(startOf(e))};
+Set<String> daysOf(Iterable l) => {
+  for (final e in l)
+    if (e['leave'] != true)
+      isoDay(startOf(e))
+    else
+      for (var d = dayOf(startOf(e)); d.isBefore(endOf(e)); d = addDays(d, 1)) isoDay(d),
+};
 String rangeQuery(DateTime a, DateTime b) => 'from=${isoDay(a)}&to=${isoDay(b)}';
 bool isOwner(AppState s) => s.me['role'] == 'owner';

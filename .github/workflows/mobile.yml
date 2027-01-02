@@ -6,6 +6,9 @@ on:
     branches: [main]
     paths: ["app/**", "src/**", "migrations/**", ".github/workflows/mobile.yml"]
   workflow_dispatch:
+    inputs:
+      api_url: { description: "Alamat server https untuk APK staging. Kosong berarti APK contoh tanpa server.", type: string, default: "" }
+      gym: { description: "Kode gym untuk APK staging. Kosong berarti diisi saat login.", type: string, default: "" }
 permissions: { contents: read }
 concurrency: { group: "mobile-${{ github.ref }}", cancel-in-progress: true }
 env:
@@ -49,16 +52,24 @@ jobs:
         with: { distribution: temurin, java-version: 21 } # lint Android memakai API Java 21
       - *flutter
       # Versi contoh: berjalan tanpa server, hanya untuk mencoba tampilan dan alur.
-      - run: flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }} --dart-define=DEMO=true --dart-define=APP_NAME="$APP_NAME"
+      - if: ${{ !inputs.api_url }}
+        run: flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }} --dart-define=DEMO=true --dart-define=APP_NAME="$APP_NAME"
         working-directory: app
         env: { APP_NAME: Gym Contoh, APP_ID: tech.bimacreative.gym.contoh }
+      # Versi staging: memakai server uji, tanpa push notification. Artifact repo ini bisa diunduh siapa pun, jadi jangan isi alamat production.
+      - if: ${{ inputs.api_url }}
+        run: |
+          case "$API_URL" in https://*) ;; *) echo "::error::api_url harus https"; exit 1;; esac
+          flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }} --dart-define=API_URL="$API_URL" --dart-define=GYM="$GYM" --dart-define=APP_NAME="$APP_NAME"
+        working-directory: app
+        env: { API_URL: "${{ inputs.api_url }}", GYM: "${{ inputs.gym }}", APP_NAME: Gym Staging, APP_ID: tech.bimacreative.gym.staging }
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with: { name: apk-contoh, path: app/build/app/outputs/flutter-apk/app-release.apk, retention-days: 7 }
+        with: { name: "${{ inputs.api_url && 'apk-staging' || 'apk-contoh' }}", path: app/build/app/outputs/flutter-apk/app-release.apk, retention-days: 7 }
 
   # APK gym dengan push notification, dari secret GYM_APP_ID dan GYM_GOOGLE_SERVICES_JSON. Hanya di main atau manual,
   # karena PR dari fork tidak mendapat secret. APK-nya tidak diunggah: repo ini public, dan artifact bisa diunduh siapa pun.
   gym-ready:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.api_url
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs: { ok: "${{ steps.x.outputs.ok }}" }

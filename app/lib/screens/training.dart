@@ -10,6 +10,7 @@ import '../core/widgets.dart';
 import '../training/figures.dart';
 import '../training/logic.dart';
 import '../training/models.dart';
+import 'checkin.dart' show QrPainter;
 import 'exercise.dart';
 import 'logger.dart';
 
@@ -458,6 +459,16 @@ class _Routines extends StatelessWidget {
 /// Kode ditampilkan dengan strip di tengah supaya mudah dibaca dan diketik.
 String showCode(String c) => c.length == 10 ? '${c.substring(0, 5)}-${c.substring(5)}' : c;
 
+/// Isi QR rutinitas. Awalannya membedakan QR ini dari QR check-in, supaya yang salah scan langsung diberi tahu.
+const routineQrPrefix = 'RUTINITAS:';
+
+/// Kode rutinitas dari hasil scan, atau null bila QR itu bukan QR rutinitas.
+String? codeFromQr(String raw) {
+  final t = raw.trim().toUpperCase();
+  final c = (t.startsWith(routineQrPrefix) ? t.substring(routineQrPrefix.length) : t).replaceAll(RegExp(r'[\s-]'), '');
+  return RegExp(r'^[A-Z2-9]{10}$').hasMatch(c) ? c : null;
+}
+
 Future<void> sendRoutine(BuildContext context, Routine r) async {
   final s = AppState.of(context);
   final String code;
@@ -473,7 +484,19 @@ Future<void> sendRoutine(BuildContext context, Routine r) async {
     context,
     (c) => SheetBody('Kirim ${r.name}', [
       const Muted(
-        'Teman di gym yang sama memasukkan kode ini di Latihan, Rutinitas, Pakai kode. Catatan beban dan riwayat latihan Anda tidak ikut terkirim.',
+        'Teman di gym yang sama scan QR ini atau memasukkan kodenya di Latihan, Rutinitas, Pakai kode. Catatan beban dan riwayat latihan Anda tidak ikut terkirim.',
+      ),
+      Center(
+        child: Container(
+          width: 200,
+          height: 200,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+          child: Semantics(
+            label: 'QR rutinitas ${r.name}',
+            child: CustomPaint(painter: QrPainter('$routineQrPrefix$code')),
+          ),
+        ),
       ),
       Center(
         child: FittedBox(child: SelectableText(shown, style: c.text.displaySmall?.copyWith(letterSpacing: 2))),
@@ -532,6 +555,15 @@ class _UseCodeState extends State<UseCode> {
     super.dispose();
   }
 
+  /// Membuka kamera. Hasil scan yang berupa kode rutinitas langsung dicari isinya.
+  Future<void> _scan() async {
+    final make = AppState.of(context).scanner!;
+    final code = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => _ScanCode(make)));
+    if (code == null || !mounted) return;
+    _code.text = showCode(code);
+    await _look();
+  }
+
   Future<void> _look() async {
     final k = _code.text.replaceAll(RegExp(r'[\s-]'), '');
     if (k.length != 10) {
@@ -566,6 +598,8 @@ class _UseCodeState extends State<UseCode> {
         ),
         if (_error != null) Note(_error!, mood: Mood.bad),
         BusyButton('Lihat isi', _look),
+        if (s.scanner != null)
+          OutlinedButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan QR')),
       ]);
     }
     final items = r['items'] as List;
@@ -591,6 +625,47 @@ class _UseCodeState extends State<UseCode> {
       TextButton(onPressed: () => setState(() => _share = null), child: const Text('Kode lain')),
     ]);
   }
+}
+
+/// Layar kamera untuk QR rutinitas. QR lain, misalnya QR check-in, ditolak dengan keterangan.
+class _ScanCode extends StatefulWidget {
+  const _ScanCode(this.camera);
+  final Widget Function(ValueChanged<String> onCode) camera;
+  @override
+  State<_ScanCode> createState() => _ScanCodeState();
+}
+
+class _ScanCodeState extends State<_ScanCode> {
+  bool _wrong = false, _done = false;
+  void _seen(String raw) {
+    if (_done) return;
+    final c = codeFromQr(raw);
+    if (c == null) {
+      if (!_wrong) setState(() => _wrong = true);
+      return;
+    }
+    _done = true;
+    Navigator.pop(context, c);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Scan QR rutinitas')),
+    body: Column(
+      children: [
+        Expanded(child: widget.camera(_seen)),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: _wrong
+              ? const Note(
+                  'Ini bukan QR rutinitas. Minta teman membuka Kirim ke teman di rutinitasnya.',
+                  mood: Mood.bad,
+                )
+              : const Muted('Arahkan kamera ke QR di ponsel teman.', center: true),
+        ),
+      ],
+    ),
+  );
 }
 
 class RoutineEditor extends StatefulWidget {

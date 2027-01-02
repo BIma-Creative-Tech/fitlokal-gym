@@ -441,10 +441,13 @@ void main() {
     expect(s.measures.length, before + 1);
     await t.runAsync(s.pullHealth);
     expect(s.measures.length, before + 1, reason: 'dibaca ulang tidak menggandakan');
-    // Catatan yang dihapus member tidak muncul lagi.
+    // Catatan yang dihapus member tidak muncul lagi, juga setelah penghapusannya tersinkron.
     await t.runAsync(() => s.remove('measure', imported.single.id));
+    await t.runAsync(s.syncNow);
+    expect(s.store!.get('measure', imported.single.id), isNull);
     await t.runAsync(s.pullHealth);
     expect(s.measures.length, before);
+    expect(s.prefs.j['healthUpTo'], isNotNull);
     expect(hc.reads, 3);
 
     await t.tap(find.byTooltip('Profil'));
@@ -467,6 +470,37 @@ void main() {
     await t.pumpAndSettle();
     expect(await hc.granted(), isEmpty, reason: 'pemakai ponsel berikutnya tidak bisa membaca data ini');
     expect(s.healthData, isNull);
+  });
+
+  testWidgets('Health Connect: dibuka ulang dari sesi tersimpan tetap membaca, dan keluar tetap mencabut izin', (
+    t,
+  ) async {
+    final hc = FakeHealthLink(), disk = MemoryDisk(), api = DemoApi();
+    final s = await start(t, health: hc, disk: disk, api: api);
+    await t.runAsync(s.connectHealth);
+    await t.runAsync(s.syncNow);
+    final n = hc.reads;
+    AppState reopen() => AppState(
+      api: api,
+      disk: disk,
+      vault: MemoryVault()..value = 'demo',
+      library: Library.parse(File('assets/gerakan.json').readAsStringSync()),
+      gym: 'contoh',
+      health: hc,
+    );
+    final again = reopen();
+    await t.runAsync(() async {
+      await again.boot();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await again.pullHealth();
+    });
+    expect([again.phase, again.healthStatus, again.healthGranted.length], [Phase.ready, 'ada', 4]);
+    expect(again.healthData!.steps, isNotEmpty);
+    expect(hc.reads, greaterThan(n));
+    expect(again.measures.where((m) => m.values['weight'] == 62.4).length, 1, reason: 'tidak diimpor dua kali');
+    await t.runAsync(again.logout);
+    expect(await hc.granted(), isEmpty);
+    again.dispose();
   });
 
   testWidgets('Health Connect tanpa izin kondisi badan: berat tidak disimpan, dan dibuka dari Health Connect', (

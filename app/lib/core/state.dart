@@ -293,6 +293,7 @@ class AppState extends ChangeNotifier {
         await _openStore();
         if (store!.synced) {
           _to(Phase.ready);
+          unawaited(_loadHealth());
           unawaited(refresh());
           return;
         }
@@ -525,14 +526,14 @@ class AppState extends ChangeNotifier {
     me = {};
     my = {};
     consents = {};
-    // Data Health Connect milik pemakai ponsel ini, jadi izinnya dicabut sebelum orang lain login.
-    final hadHealth = healthGranted.isNotEmpty;
     healthGranted = {};
     healthData = null;
     session.value++;
     await disk.delete(_accountFile);
     await disk.delete(_healthFile);
-    if (hadHealth) unawaited(health.revoke().catchError((_) {}));
+    // Data Health Connect milik pemakai ponsel ini. Izinnya selalu dicabut sebelum orang lain bisa login,
+    // juga bila aplikasi belum sempat membaca izinnya sejak dibuka.
+    await health.revoke().timeout(const Duration(seconds: 5)).catchError((_) {});
     await vault.write(null);
   }
 
@@ -621,13 +622,9 @@ class AppState extends ChangeNotifier {
   Future<void> _loadHealth() async {
     final n = session.value;
     try {
-      final st = await health.status(), g = st == 'ada' ? await health.granted() : <String>{};
-      final cached = g.isEmpty ? null : await disk.read(_healthFile);
+      final cached = await disk.read(_healthFile);
       if (n != session.value) return;
-      healthStatus = st;
-      healthGranted = g;
       if (cached != null) healthData = HealthData.fromJson(jsonDecode(cached));
-      notifyListeners();
       await pullHealth();
     } catch (_) {
       // Health Connect bermasalah tidak boleh menghalangi aplikasi.
@@ -635,6 +632,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> connectHealth() async {
+    healthStatus = await health.status().catchError((_) => healthStatus);
     if (healthStatus == 'perbarui') {
       await health.install().catchError((_) {});
       return;
@@ -668,12 +666,17 @@ class AppState extends ChangeNotifier {
 
   /// Membaca 30 hari terakhir. Langkah, detak jantung, dan aktivitas hanya disimpan di ponsel ini.
   /// Berat badan masuk ke catatan ukuran badan bila izin kondisi badan sudah diberikan.
-  Future<void> pullHealth() async {
-    if (healthStatus != 'ada' || store == null) return;
+  /// Pembacaan yang sedang berjalan dipakai bersama, supaya berat badan tidak diimpor dua kali.
+  Future<void> pullHealth() => _pulling ??= _pull().whenComplete(() => _pulling = null);
+  Future<void>? _pulling;
+
+  Future<void> _pull() async {
+    if (store == null) return;
     final n = session.value;
     try {
-      final g = await health.granted();
+      final st = await health.status(), g = st == 'ada' ? await health.granted() : <String>{};
       if (n != session.value) return;
+      healthStatus = st;
       healthGranted = g;
       if (g.isEmpty) {
         healthData = null;
@@ -685,7 +688,7 @@ class AppState extends ChangeNotifier {
       final d = HealthData.fromJson({...raw, 'at': t.toUtc().toIso8601String()});
       healthData = d;
       await disk.write(_healthFile, jsonEncode(d.toJson()));
-      if (consent('health')) await _importWeights(d.weights);
+      if (n == session.value && consent('health')) await _importWeights(d.weights, n);
       notifyListeners();
     } catch (_) {
       // Dicoba lagi saat aplikasi dibuka kembali.
@@ -693,9 +696,17 @@ class AppState extends ChangeNotifier {
   }
 
   /// Satu berat per hari, yang terakhir di hari itu. Hari yang sudah punya catatan berat tidak diubah.
-  Future<void> _importWeights(List<HealthWeight> l) async {
+  /// Batas waktu yang sudah diproses disimpan di pengaturan (ikut tersinkron), jadi berat yang dihapus member
+  /// tidak diimpor lagi, juga di ponsel lain.
+  Future<void> _importWeights(List<HealthWeight> l, int n) async {
+    final upTo = DateTime.tryParse('${prefs.j['healthUpTo']}');
+    final fresh = [
+      for (final w in l)
+        if (upTo == null || w.at.isAfter(upTo)) w,
+    ]..sort((a, b) => a.at.compareTo(b.at));
+    if (fresh.isEmpty) return;
     final last = <String, HealthWeight>{};
-    for (final w in l..sort((a, b) => a.at.compareTo(b.at))) {
+    for (final w in fresh) {
       if (w.kg >= 20 && w.kg <= 350) last[isoDay(w.at)] = w;
     }
     final known = {
@@ -703,10 +714,14 @@ class AppState extends ChangeNotifier {
         if (m.values['weight'] != null) isoDay(m.on),
     };
     for (final e in last.entries) {
-      final id = idFrom('health-connect:${e.value.id}');
-      if (known.contains(e.key) || _open.get('measure', id) != null) continue;
-      await put('measure', id, {'on': e.key, 'weight': (e.value.kg * 10).round() / 10});
+      if (n != session.value) return;
+      if (known.contains(e.key)) continue;
+      await put('measure', idFrom('health-connect:${e.value.id}'), {
+        'on': e.key,
+        'weight': (e.value.kg * 10).round() / 10,
+      });
     }
+    if (n == session.value) await setPrefs({'healthUpTo': fresh.last.at.toUtc().toIso8601String()});
   }
 
   Future<void> setPrefs(Map<String, dynamic> change) async {

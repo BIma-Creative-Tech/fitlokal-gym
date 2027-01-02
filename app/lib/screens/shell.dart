@@ -58,6 +58,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) return;
     s.background(false);
     unawaited(s.checkAlerts());
+    unawaited(_privacy(s)); // aplikasi yang sudah terbuka bisa dibuka lagi dari Health Connect
     unawaited(s.refresh());
   }
 

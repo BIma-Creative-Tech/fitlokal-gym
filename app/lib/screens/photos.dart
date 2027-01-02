@@ -1,0 +1,245 @@
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../core/photos.dart';
+import '../core/state.dart';
+import '../core/theme.dart';
+import '../core/util.dart';
+import '../core/widgets.dart';
+import '../nutrition/logic.dart' show ageOn;
+
+class PhotoPanel extends StatelessWidget {
+  const PhotoPanel({super.key});
+  @override
+  Widget build(BuildContext context) => Panel(
+    onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PhotoScreen())),
+    children: const [Line('Foto perkembangan', 'Hanya terlihat oleh Anda', trailing: Icon(Icons.chevron_right))],
+  );
+}
+
+class PhotoScreen extends StatefulWidget {
+  const PhotoScreen({super.key});
+  @override
+  State<PhotoScreen> createState() => _PhotoScreenState();
+}
+
+class _PhotoScreenState extends State<PhotoScreen> {
+  late final AppState _s = AppState.read(context);
+  late final String _member = _s.member['id'];
+  late final int? _age = ageOn(_s.member['born'], now());
+  final _bytes = <String, Future<Uint8List?>>{};
+  List<Shot>? _all;
+  String _pose = 'depan';
+  String? _a, _b;
+
+  @override
+  void initState() {
+    super.initState();
+    _s.hideScreen(true);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _s.hideScreen(false);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final l = await _s.photos.list(_member);
+    if (mounted) setState(() => _all = l);
+  }
+
+  Widget _image(Shot s, {double? height, BoxFit fit = BoxFit.cover}) => FutureBuilder(
+    future: _bytes[s.file] ??= _s.photos.read(s),
+    builder: (_, r) => r.data == null
+        ? SizedBox(
+            height: height,
+            child: ColoredBox(color: context.tone.line),
+          )
+        : Image.memory(
+            r.data!,
+            height: height,
+            width: double.infinity,
+            fit: fit,
+            gaplessPlayback: true,
+            semanticLabel: 'Foto ${poses[s.pose]!.toLowerCase()}, ${tgl(s.on, year: true)}',
+            errorBuilder: (_, _, _) => SizedBox(height: height, child: const Icon(Icons.broken_image_outlined)),
+          ),
+  );
+
+  Future<void> _add(bool camera) async {
+    final Uint8List? raw;
+    try {
+      raw = await _s.pickPhoto(camera);
+    } catch (_) {
+      if (mounted) toast(context, 'Kamera atau galeri tidak bisa dibuka. Cek izinnya di pengaturan ponsel.');
+      return;
+    }
+    if (raw == null || !mounted) return;
+    var on = dayOf(now());
+    if (!camera) {
+      final d = await showDatePicker(
+        context: context,
+        firstDate: DateTime(on.year - 10),
+        lastDate: on,
+        initialDate: on,
+        helpText: 'Kapan foto ini diambil?',
+        cancelText: 'Batal',
+        confirmText: 'Simpan',
+      );
+      if (d == null) return;
+      on = d;
+    }
+    try {
+      await _s.photos.add(_member, on, _pose, raw);
+    } catch (_) {
+      if (mounted) toast(context, 'Foto belum tersimpan. Cek sisa penyimpanan ponsel.');
+      return;
+    }
+    await _load();
+  }
+
+  Future<void> _open(Shot s) => showDialog<void>(
+    context: context,
+    builder: (c) => Dialog.fullscreen(
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(tgl(s.on, year: true)),
+          actions: [
+            IconButton(
+              tooltip: 'Hapus foto',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () async {
+                final ok = await confirm(
+                  c,
+                  'Hapus foto ini?',
+                  'Foto hanya ada di ponsel ini, jadi tidak bisa dikembalikan.',
+                  yes: 'Hapus',
+                  danger: true,
+                );
+                if (!ok) return;
+                await _s.photos.remove(s);
+                _bytes.remove(s.file);
+                if (c.mounted) Navigator.pop(c);
+                await _load();
+              },
+            ),
+          ],
+        ),
+        body: InteractiveViewer(
+          child: Center(child: _image(s, fit: BoxFit.contain)),
+        ),
+      ),
+    ),
+  );
+
+  /// Berat yang dicatat paling dekat dengan tanggal foto, paling jauh 7 hari.
+  double? _weight(Shot s) {
+    final l = _s.measures.where((m) => m.values['weight'] != null && daysBetween(m.on, s.on).abs() <= 7).toList()
+      ..sort((a, b) => daysBetween(a.on, s.on).abs().compareTo(daysBetween(b.on, s.on).abs()));
+    return l.firstOrNull?.values['weight'];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    AppState.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Foto perkembangan')),
+      body: _all == null ? const Center(child: CircularProgressIndicator()) : PageList(children: _body()),
+    );
+  }
+
+  List<Widget> _body() {
+    if (_age == null || _age < 18) {
+      return [
+        Muted(
+          _age == null
+              ? 'Tanggal lahir Anda belum tercatat. Minta admin melengkapinya, karena fitur ini untuk usia 18 tahun ke atas.'
+              : 'Fitur ini untuk usia 18 tahun ke atas.',
+        ),
+      ];
+    }
+    final l = _all!.where((s) => s.pose == _pose).toList();
+    return [
+      Segments(
+        poses,
+        _pose,
+        (v) => setState(() {
+          _pose = v;
+          _a = _b = null;
+        }),
+      ),
+      if (l.length > 1) _compare(l),
+      if (l.isEmpty)
+        const Muted(
+          'Belum ada foto untuk posisi ini. Ambil dengan jarak dan cahaya yang sama supaya mudah dibandingkan.',
+        )
+      else
+        GridView.count(
+          crossAxisCount: 3,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: .75,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            for (final s in l.reversed)
+              InkWell(
+                onTap: () => _open(s),
+                child: ClipRRect(borderRadius: BorderRadius.circular(12), child: _image(s)),
+              ),
+          ],
+        ),
+      FilledButton.icon(
+        onPressed: () => _add(true),
+        icon: const Icon(Icons.photo_camera_outlined),
+        label: const Text('Ambil foto'),
+      ),
+      OutlinedButton(onPressed: () => _add(false), child: const Text('Pilih dari galeri')),
+      const Muted(
+        'Foto disimpan di ponsel ini saja dan tidak dikirim ke gym. Foto hilang bila aplikasi dihapus atau Anda ganti ponsel, jadi simpan salinannya sendiri bila perlu.',
+      ),
+    ];
+  }
+
+  Widget _compare(List<Shot> l) {
+    Shot pick(String? f, Shot other) => l.where((s) => s.file == f).firstOrNull ?? other;
+    final a = pick(_a, l.first), b = pick(_b, l.last), wa = _weight(a), wb = _weight(b);
+    // Dua foto di tanggal yang sama tetap bisa dibedakan.
+    final names = {
+      for (final (i, s) in l.indexed)
+        s.file:
+            tgl(s.on, year: true) +
+            (l.where((x) => isoDay(x.on) == isoDay(s.on)).length > 1
+                ? ' (${l.take(i + 1).where((x) => isoDay(x.on) == isoDay(s.on)).length})'
+                : ''),
+    };
+    Widget image(Shot s) => Expanded(
+      child: ClipRRect(borderRadius: BorderRadius.circular(12), child: _image(s, height: 230)),
+    );
+    Widget choose(String label, Shot s, ValueChanged<String> set) =>
+        Pick(label, names, s.file, set, key: ValueKey('$_pose$label${l.length}'));
+    final wide = MediaQuery.textScalerOf(context).scale(10) <= 11,
+        picks = [
+          choose('Sebelum', a, (v) => setState(() => _a = v)),
+          choose('Sesudah', b, (v) => setState(() => _b = v)),
+        ];
+    final days = daysBetween(a.on, b.on);
+    return Panel(
+      title: 'Bandingkan',
+      children: [
+        Row(spacing: 10, children: [image(a), image(b)]),
+        // Dengan huruf besar, dua tanggal berdampingan tidak cukup lebar.
+        if (wide) Row(spacing: 10, children: [for (final p in picks) Expanded(child: p)]) else ...picks,
+        Muted(
+          [
+            days == 0 ? 'Diambil di hari yang sama' : 'Selisih ${days.abs()} hari',
+            if (wa != null && wb != null) 'berat ${ang(wa, 1)} kg dan ${ang(wb, 1)} kg',
+          ].join(', '),
+        ),
+      ],
+    );
+  }
+}

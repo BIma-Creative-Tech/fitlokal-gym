@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image_picker/image_picker.dart';
@@ -6,9 +8,11 @@ import 'package:path_provider/path_provider.dart';
 
 import 'core/api.dart';
 import 'core/demo.dart';
+import 'core/photos.dart';
 import 'core/state.dart';
 import 'core/store.dart';
 import 'core/theme.dart';
+import 'device.dart';
 import 'screens/account.dart';
 import 'screens/shell.dart';
 import 'screens/welcome.dart';
@@ -40,9 +44,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!_demo && _apiUrl.isEmpty) throw StateError('Build tanpa API_URL. Lihat app/README.md.');
   final lib = Library.parse(await rootBundle.loadString('assets/gerakan.json'));
+  final dir = (await getApplicationSupportDirectory()).path;
+  final cache = await getTemporaryDirectory();
   final state = AppState(
     api: _demo ? DemoApi() : HttpApi(_apiUrl),
-    disk: _demo ? MemoryDisk() : FileDisk((await getApplicationSupportDirectory()).path),
+    disk: _demo ? MemoryDisk() : FileDisk(dir),
     vault: _demo ? MemoryVault() : SecureVault(),
     library: lib,
     gym: _gym,
@@ -53,11 +59,22 @@ Future<void> main() async {
         maxHeight: 1024,
         imageQuality: 80,
       );
-      return f?.readAsBytes();
+      try {
+        return await f?.readAsBytes();
+      } finally {
+        await clearPicked(cache);
+      }
     },
     shareText: (t) => const MethodChannel('gym/bagikan').invokeMethod('teks', t),
+    alerts: AndroidAlerts(),
+    photos: _demo ? MemoryPhotoBox() : FilePhotoBox(dir),
+    hideScreen: (hide) => const MethodChannel('gym/layar').invokeMethod('rahasia', hide),
   );
   state.onRestDone = () => HapticFeedback.vibrate();
+  if (Platform.isAndroid) {
+    state.photoLost = !(await ImagePicker().retrieveLostData()).isEmpty;
+    await clearPicked(cache);
+  }
   runApp(GymApp(state, demo: _demo));
   await state.boot();
 }

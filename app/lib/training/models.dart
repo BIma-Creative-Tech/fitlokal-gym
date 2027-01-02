@@ -2,6 +2,7 @@ import '../nutrition/logic.dart';
 
 import 'dart:convert';
 
+import '../core/alerts.dart';
 import '../core/util.dart';
 
 const muscles = [
@@ -266,6 +267,7 @@ class Prefs {
   final Map<String, dynamic> j;
   String get goal => j['goal'] ?? 'sehat';
   int get level => j['level'] ?? 1;
+  RemindPrefs get remind => RemindPrefs((j['remind'] as Map?)?.cast());
   bool get welcomed => j['welcomed'] == true;
   String? get quizOn => j['quiz']?['on'];
   double? get targetKg => (j['targetKg'] as num?)?.toDouble();

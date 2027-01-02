@@ -1,5 +1,6 @@
 import { Reject, randomCode } from './util.js';
 import { audit, lockMember } from './billing.js';
+import { tell } from './notices.js';
 const DAY = 864e5, back = (d, n) => new Date(Date.parse(d) - n * DAY).toISOString().slice(0, 10);
 /** Minggu dihitung dari Senin. */
 export const monday = d => back(d, (new Date(d).getUTCDay() + 6) % 7);
@@ -29,7 +30,9 @@ export async function afterVisit(q, ctx, memberId) {
   if (marks.some(x => x.week === w) || ((await daysSince(q, memberId, w))[0]?.days ?? 0) < r.streakDays) return n;
   const bonus = countStreak([...marks, { week: w, bonus: false }], ctx.today).since >= r.streakWeeks;
   await q.query('insert into streak_week (gym_id, member_id, week, bonus) values ($1,$2,$3,$4)', [ctx.gym.id, memberId, w, bonus]);
-  return n + (bonus ? await give(q, ctx, memberId, r.pointStreak, 'streak', 'streak:' + w) : 0);
+  const extra = bonus ? await give(q, ctx, memberId, r.pointStreak, 'streak', 'streak:' + w) : 0;
+  if (extra) await tell(q, ctx, memberId, 'reward', `Bonus streak ${extra} poin`, `Anda datang ${r.streakWeeks} minggu berturut-turut.`);
+  return n + extra;
 }
 
 const clean = c => String(c).toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -56,7 +59,7 @@ export async function setReferral(q, ctx, friendId, code) {
 export async function rewardReferral(q, ctx, inv) {
   if (!inv.amount || !['membership', 'upgrade'].includes(inv.kind)) return;
   const pts = ctx.gym.rules.pointReferral, r = await q.one("update referral set status = 'rewarded', invoice_id = $2, points = $3, decided_at = $4 where friend_id = $1 and status <> 'rewarded' returning referrer_id", [inv.member_id, inv.id, pts, ctx.now]);
-  if (r) await give(q, ctx, r.referrer_id, pts, 'referral', 'referral:' + inv.id);
+  if (r && await give(q, ctx, r.referrer_id, pts, 'referral', 'referral:' + inv.id)) await tell(q, ctx, r.referrer_id, 'reward', `Anda mendapat ${pts} poin`, 'Teman yang Anda ajak sudah bergabung.');
 }
 /** Pembayaran teman dikembalikan, jadi rewardnya ditarik. Teman yang membayar lagi dengan benar tetap menghasilkan reward. */
 export async function cancelReferral(q, ctx, invoiceId) {

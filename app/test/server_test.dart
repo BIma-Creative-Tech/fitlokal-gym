@@ -10,6 +10,7 @@ import 'package:gym_app/core/state.dart';
 import 'package:gym_app/core/store.dart';
 import 'package:gym_app/core/util.dart';
 import 'package:gym_app/nutrition/logic.dart';
+import 'package:gym_app/screens/notices.dart';
 import 'package:gym_app/training/models.dart';
 import 'package:gym_app/training/quiz.dart';
 
@@ -116,6 +117,11 @@ void main() {
       },
     });
     expect((QuizAnswers()..goal = 'pulih').programIn(a.packages)!['name'], 'Pemula 4 Minggu');
+    expect(a.notices.map((n) => n['title']), containsAll(['Pembayaran lunas', 'Tagihan baru']));
+    await a.readNotices();
+    await a.refresh();
+    expect(a.unread, 0);
+    await a.setPrefs({'remind': remindFromQuiz('malam', a.prefs.remind)});
     await a.toggle('favorites', 'Plank');
     await a.put('exercise', uuid(), {
       'name': 'Gerakan saya',
@@ -159,6 +165,7 @@ void main() {
     expect(b.workouts.single.items.first.sets.length, 4);
     expect(b.routines.length, 3);
     expect(b.prefs.plan!.weeks, 6);
+    expect([b.prefs.remind.workout, b.prefs.remind.due], ['18:00', true]);
     expect([b.prefs.welcomed, b.prefs.targetKg], [true, 62.5]);
     expect(b.prefs.quizOn, isNotNull);
     expect(b.entriesOn(day).single.total.kcal, rice.per.kcal * 1.5);

@@ -19,12 +19,17 @@ class WelcomeScreen extends StatelessWidget {
             Text('Selamat datang, ${'${s.member['name'] ?? ''}'.split(' ').first}', style: context.text.displaySmall),
             const Text('Pilih data yang boleh dipakai aplikasi. Semuanya bisa diubah lagi di Profil.'),
             Panel(children: [for (final e in consentTexts.entries) ConsentSwitch(e.key, e.value.$1, e.value.$2)]),
-            const Text('Berikutnya, 10 pertanyaan singkat untuk menyusun latihan dan target Anda.'),
+            const Text(
+              'Berikutnya, 10 pertanyaan singkat untuk menyusun latihan dan target Anda. Setelah itu aplikasi meminta izin notifikasi untuk pengingat jadwal dan masa aktif.',
+            ),
             BusyButton('Mulai', () async {
               await s.setPrefs({'welcomed': true});
               nav.push(MaterialPageRoute<void>(builder: (_) => const QuizScreen()));
             }),
-            BusyButton('Nanti saja', () => s.setPrefs({'welcomed': true}), outlined: true),
+            BusyButton('Nanti saja', () async {
+              await s.setPrefs({'welcomed': true});
+              await s.checkAlerts(ask: true);
+            }, outlined: true),
           ],
         ),
       ),

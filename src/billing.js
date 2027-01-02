@@ -1,5 +1,6 @@
 import { Reject, daysBetween } from './util.js';
 import { cancelReferral, rewardReferral } from './rewards.js';
+import { dateText, rupiah, tell } from './notices.js';
 export const audit = (q, ctx, action, entity, id, detail = {}) => q.query('insert into audit_log (gym_id, actor_id, action, entity, entity_id, detail, at) values ($1,$2,$3,$4,$5,$6,$7)', [ctx.gym.id, ctx.actorId, action, entity, id, detail, ctx.now]);
 const emit = (q, ctx, key, topic, payload) => q.query('insert into outbox (gym_id, event_key, topic, payload, created_at) values ($1,$2,$3,$4,$5) on conflict do nothing', [ctx.gym.id, key, topic, payload, ctx.now]);
 export const nextNumber = async (q, gymId, key) => (await q.one('insert into counter (gym_id, key, n) values ($1,$2,1) on conflict (gym_id, key) do update set n = counter.n + 1 returning n', [gymId, key])).n;
@@ -44,6 +45,7 @@ export async function createInvoice(q, ctx, { memberId, packageId, qty = 1, upgr
     [ctx.gym.id, number, m.id, m.branch_id, p.id, kind, snap, qty, gross, credit, gross - credit, ctx.today, kind === 'upgrade' ? 0 : 3, ctx.actorId, ctx.now]);
   await audit(q, ctx, 'invoice.create', 'invoice', inv.id, { number, kind, amount: inv.amount });
   if (inv.amount === 0) inv = await settle(q, ctx, inv);
+  else if (!ctx.member) await tell(q, ctx, m.id, 'invoice', 'Tagihan baru', `${p.name}, ${rupiah(inv.amount)}. Jatuh tempo ${dateText(inv.due_on)}.`);
   return inv;
 }
 
@@ -62,6 +64,7 @@ async function settle(q, ctx, inv) {
   for (const [k, n] of [['pt', s.pt * inv.qty], ['class', s.class * inv.qty], ['free', first ? s.free : 0]]) if (n) await q.query('insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, expires_on, at) values ($1,$2,$3,$4,$5,$6,$7,$8)', [ctx.gym.id, inv.member_id, inv.id, k, n, 'purchase', exp, ctx.now]);
   const r = await q.one("update invoice set status = 'paid', paid_at = $2 where id = $1 returning *", [inv.id, ctx.now]);
   await rewardReferral(q, ctx, r);
+  await tell(q, ctx, inv.member_id, 'payment', inv.amount ? 'Pembayaran lunas' : 'Paket aktif', `${s.name} berlaku sampai ${dateText(exp)}.`);
   await emit(q, ctx, `invoice.paid:${inv.id}`, 'invoice.paid', { invoiceId: inv.id, number: inv.number, branchId: inv.branch_id, memberId: inv.member_id, kind: inv.kind, gross: inv.gross, credit: inv.credit, amount: inv.amount, on: ctx.today });
   return r;
 }
@@ -83,12 +86,14 @@ export async function pay(q, ctx, invoiceId, { amount, method, reference, key })
   const p = await q.one('insert into payment (gym_id, invoice_id, amount, method, reference, idempotency_key, received_by, at, received_on) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *', [ctx.gym.id, inv.id, amount, method, reference ?? null, key, ctx.actorId, ctx.now, ctx.today]);
   await audit(q, ctx, 'payment.record', 'invoice', inv.id, { paymentId: p.id, amount, method });
   await emit(q, ctx, `payment:${p.id}`, 'payment.received', { paymentId: p.id, invoiceId: inv.id, branchId: inv.branch_id, amount, method, on: ctx.today });
+  if (amount < left) await tell(q, ctx, inv.member_id, 'payment', 'Pembayaran diterima', `${rupiah(amount)} untuk ${inv.snapshot.name}. Sisa ${rupiah(left - amount)}.`);
   return { invoice: amount === left ? await settle(q, ctx, inv) : inv, payment: p, duplicate: false };
 }
 
 export async function voidInvoice(q, ctx, id, reason) {
   const inv = await lockInvoice(q, id); if (inv.status !== 'open') throw new Reject(409, 'not_open', 'Hanya tagihan yang belum lunas yang bisa dibatalkan.');
   if (await paidSum(q, id)) throw new Reject(409, 'has_payment', 'Tagihan sudah menerima pembayaran. Ajukan pengembalian karena salah bayar.');
+  await tell(q, ctx, inv.member_id, 'invoice', 'Tagihan dibatalkan', `${inv.snapshot.name}, ${inv.number}. Anda tidak perlu membayarnya.`);
   await audit(q, ctx, 'invoice.void', 'invoice', id, { reason }); return q.one("update invoice set status = 'void', void_reason = $2 where id = $1 returning *", [id, reason]);
 }
 
@@ -119,6 +124,7 @@ export async function decideRefund(q, ctx, id, { approve, note }) {
   if (approve) {
     if (await refundable(q, inv.id, r.scope) !== r.amount || (r.scope === 'full' && inv.status === 'paid' && r.reason !== 'wrong_package')) throw new Reject(409, 'changed', 'Ada pembayaran baru setelah pengajuan. Tolak, lalu ajukan ulang.');
     if (r.scope === 'full') await cancelPaid(q, ctx, inv);
+    await tell(q, ctx, inv.member_id, 'refund', 'Pengembalian uang disetujui', `${rupiah(r.amount)} dari ${inv.snapshot.name}.${r.scope === 'full' ? ' Paketnya tidak berlaku lagi.' : ''}`);
     await emit(q, ctx, `refund:${r.id}`, 'invoice.refunded', { refundId: r.id, invoiceId: inv.id, branchId: inv.branch_id, amount: r.amount, scope: r.scope, wasPaid: inv.status === 'paid', on: ctx.today });
   }
   await audit(q, ctx, approve ? 'refund.approve' : 'refund.reject', 'refund', id, { amount: r.amount, note });

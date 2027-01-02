@@ -7,7 +7,9 @@ import 'package:flutter/widgets.dart';
 import '../nutrition/logic.dart';
 import '../training/logic.dart';
 import '../training/models.dart';
+import 'alerts.dart';
 import 'api.dart';
+import 'photos.dart';
 import 'store.dart';
 import 'util.dart';
 
@@ -36,8 +38,14 @@ class AppState extends ChangeNotifier {
     required this.gym,
     Future<Uint8List?> Function(bool camera)? pickPhoto,
     Future<void> Function(String text)? shareText,
+    Alerts? alerts,
+    PhotoBox? photos,
+    void Function(bool hide)? hideScreen,
   }) : pickPhoto = pickPhoto ?? ((_) async => null),
-       shareText = shareText ?? ((_) async {});
+       shareText = shareText ?? ((_) async {}),
+       alerts = alerts ?? Alerts(),
+       photos = photos ?? MemoryPhotoBox(),
+       hideScreen = hideScreen ?? ((_) {});
   final Api api;
   final Disk disk;
   final Vault vault;
@@ -48,6 +56,12 @@ class AppState extends ChangeNotifier {
 
   /// Membuka pilihan aplikasi untuk mengirim teks.
   final Future<void> Function(String text) shareText;
+
+  final Alerts alerts;
+  final PhotoBox photos;
+
+  /// Menutup layar dari screenshot dan daftar aplikasi terakhir.
+  final void Function(bool hide) hideScreen;
 
   /// Kode gym dari build. Kosong berarti member mengisinya saat login.
   final String gym;
@@ -74,6 +88,8 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic> get member => my['member'] ?? {};
   Map<String, dynamic> get membership => my['membership'] ?? {'active': false, 'until': null, 'periods': []};
   Map<String, dynamic>? get rewards => my['rewards'];
+  List<dynamic> get notices => my['notices'] ?? [];
+  int get unread => notices.where((n) => n['read'] != true).length;
   List<dynamic> get visits => my['visits'] ?? [];
   List<dynamic> get invoices => my['invoices'] ?? [];
   Map<String, dynamic>? get openVisit => visits
@@ -182,6 +198,72 @@ class AppState extends ChangeNotifier {
     _coach = null;
     _entries = null;
     super.notifyListeners();
+    if (_replanning) return;
+    _replanning = true;
+    scheduleMicrotask(_replan);
+  }
+
+  // ---- pengingat
+  bool _replanning = false;
+  String _planned = '';
+
+  /// Jadwal di ponsel selalu mengikuti data terakhir. Yang isinya sama tidak dipasang ulang.
+  void _replan() {
+    _replanning = false;
+    if (phase != Phase.ready || store == null) return;
+    final t = now(), today = isoDay(t);
+    final l = planReminders(
+      at: t,
+      prefs: prefs.remind,
+      routines: routines,
+      minutes: coach.minutesOf,
+      doneToday:
+          visits.any((v) => isoDay(DateTime.parse(v['in_at']).toLocal()) == today) ||
+          workouts.any((w) => isoDay(w.start) == today),
+      until: membership['until'],
+      invoices: invoices,
+    );
+    if (_planned == '$l') return;
+    _planned = '$l';
+    unawaited(alerts.plan(l));
+  }
+
+  /// Notifikasi aplikasi ini diizinkan di ponsel. Dicek lagi setiap aplikasi dibuka.
+  bool alertsAllowed = true;
+  Future<void> checkAlerts({bool ask = false}) async {
+    try {
+      final ok = await (ask ? alerts.ask() : alerts.allowed());
+      if (ok == alertsAllowed) return;
+      alertsAllowed = ok;
+      notifyListeners();
+    } catch (_) {
+      // Ponsel yang tidak bisa menjawab dianggap mengizinkan, supaya tidak muncul peringatan yang salah.
+    }
+  }
+
+  /// Foto terakhir hilang karena Android menutup aplikasi saat kamera terbuka.
+  bool photoLost = false;
+
+  /// Dipanggil saat aplikasi ditutup ke belakang dan saat dibuka lagi.
+  void background(bool hidden) => unawaited(alerts.rest(hidden && prefs.remind.rest ? restUntil : null));
+
+  Future<void> readNotices() async {
+    final n = session.value, last = notices.firstOrNull?['id'];
+    if (unread == 0) return;
+    try {
+      await api.call('POST', '/my/notices/read', {'upTo': last});
+      if (n != session.value) return;
+      my = {
+        ...my,
+        'notices': [
+          for (final x in notices) x['id'] <= last ? {...x, 'read': true} : x,
+        ],
+      };
+      notifyListeners();
+      await _saveAccount();
+    } on ApiError catch (_) {
+      // Tanpa koneksi, ditandai saat dibuka berikutnya.
+    }
   }
 
   // ---- akun
@@ -366,6 +448,9 @@ class AppState extends ChangeNotifier {
   /// Semua keadaan dikosongkan sebelum menunggu apa pun, supaya tidak ada layar yang sempat membaca separuhnya.
   Future<void> _dropSession() async {
     phase = Phase.loading;
+    // Pengingat milik member ini tidak boleh muncul untuk pemakai ponsel berikutnya.
+    _planned = '';
+    unawaited(alerts.clear());
     api.token = null;
     _syncSoon?.cancel();
     store?.close();

@@ -113,6 +113,27 @@ class DemoApi extends Api {
         ],
       },
       'quota': {'pt': 3, 'class': 2, 'free': 1},
+      'notices': [
+        for (final (id, kind, title, body, ago) in [
+          (3, 'reward', 'Anda mendapat 150 poin', 'Teman yang Anda ajak sudah bergabung.', 3),
+          (
+            2,
+            'payment',
+            'Pembayaran lunas',
+            'Membership Bulanan berlaku sampai ${tgl(d.add(const Duration(days: 12)))}.',
+            432,
+          ),
+          (1, 'invoice', 'Tagihan baru', 'Membership Bulanan, Rp350.000.', 433),
+        ])
+          {
+            'id': id,
+            'kind': kind,
+            'title': title,
+            'body': body,
+            'at': t.subtract(Duration(hours: ago)).toUtc().toIso8601String(),
+            'read': id < 3,
+          },
+      ],
       'invoices': [
         {
           'id': 'i1',
@@ -324,6 +345,11 @@ class DemoApi extends Api {
         return {'ok': true};
       case 'GET /my':
         return _my;
+      case 'POST /my/notices/read':
+        _my['notices'] = [
+          for (final n in _my['notices']) {...n as Map, 'read': true},
+        ];
+        return {'ok': true};
       case 'GET /my/consents':
         return {..._consents};
       case 'PATCH /my/consents':
@@ -384,6 +410,7 @@ class DemoApi extends Api {
         final i = {
           'id': uuid(),
           'number': 'INV-0031',
+          'kind': p['kind'],
           'snapshot': {'name': p['name']},
           'amount': (p['price'] as int) * ((b['qty'] as int?) ?? 1),
           'paid': 0,

@@ -25,10 +25,15 @@ Sudah ada dan lolos test:
 - Streak mingguan, poin dari kunjungan, bonus streak, dan ajakan teman. Reward ajakan keluar setelah pembayaran pertama teman lunas, dan ditarik bila pembayaran itu dikembalikan. Besar poin, syarat streak, dan masa berlaku diatur pemilik.
 - Pendaftaran dari aplikasi dengan pemberitahuan privasi. Pendaftar masuk menu Pendaftaran di web admin untuk dihubungi, dilengkapi, atau dihapus bila tidak jadi. Nomor lama yang mendaftar lagi juga tampil di sana.
 - 10 pertanyaan setelah login pertama. Hasilnya saran program, rencana latihan, dan target makan. Program yang disarankan mengikuti pilihan "Disarankan untuk" di menu Paket. Ukuran badan dan cedera hanya diminta setelah member mengizinkan. Umur diambil dari data member bila sudah ada.
+- Kotak pemberitahuan: tagihan baru, pembayaran, pembatalan, pengembalian uang, dan poin dari ajakan atau streak.
+- Pengingat yang dijadwalkan di ponsel dan jalan tanpa internet: jadwal latihan, masa aktif (7, 3, 1, dan 0 hari), tagihan jatuh tempo, dan hitung mundur istirahat di layar kunci.
+- Foto perkembangan dengan perbandingan, untuk usia 18 tahun ke atas. Foto hanya ada di ponsel, tidak dikirim ke server, dan layarnya tidak bisa di-screenshot.
+
+Belum ada push notification: kejadian dari server baru terlihat saat aplikasi dibuka. Untuk mengirimnya saat aplikasi tertutup, perlu proyek Firebase.
 
 Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasilnya perlu dibandingkan dengan makanan yang ditimbang.
 
-Belum: notifikasi, foto perkembangan, kirim rutinitas ke teman, bandingkan latihan, Health Connect, menu coach, admin, dan pemilik di aplikasi.
+Belum: push notification, freeze, kirim rutinitas ke teman, bandingkan latihan, Health Connect, menu coach, admin, dan pemilik di aplikasi.
 
 Teks pemberitahuan privasi di aplikasi masih rancangan dan perlu diperiksa penasihat hukum sebelum dipakai.
 

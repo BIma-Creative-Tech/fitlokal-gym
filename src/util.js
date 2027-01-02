@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 const kdf = promisify(scrypt), OPT = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
@@ -28,3 +29,9 @@ export function readQr(secret, gym, token, now) {
 
 /** Selisih zona waktu gym dari UTC dalam menit, supaya aplikasi menampilkan jam gym walaupun zona ponselnya berbeda. */
 export const offsetOf = (t, tz) => { const x = new Date(Math.floor(+t / 6e4) * 6e4); return Math.round((Date.parse(x.toLocaleString('sv-SE', { timeZone: tz }).replace(' ', 'T') + 'Z') - +x) / 6e4); };
+/** Alamat proxy yang boleh mengisi X-Forwarded-For: IP atau CIDR, dipisah koma. Angka ditolak, karena Fastify mengabaikannya dan semua pengguna jadi terbaca sebagai satu IP. */
+export const proxies = v => {
+  const list = (v ?? '').split(',').map(x => x.trim()).filter(Boolean);
+  for (const x of list) { const [ip, n, lebih] = x.split('/'), jenis = isIP(ip); if (!jenis || lebih !== undefined || n !== undefined && (!/^[0-9]{1,3}$/.test(n) || +n < 1 || +n > (jenis === 4 ? 32 : 128))) throw new Error(`TRUST_PROXY berisi "${x}". Isi dengan IP atau CIDR reverse proxy, misalnya 10.0.0.0/24`); }
+  return list.length ? list : false;
+};

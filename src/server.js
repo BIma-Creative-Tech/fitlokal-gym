@@ -2,7 +2,7 @@ import { buildApp } from './app.js';
 import { eachGym, fillWaiting } from './jobs.js';
 import { makeDb, pgDriver } from './db.js';
 import { closeStale } from './visits.js';
-import { localDate } from './util.js';
+import { localDate, proxies } from './util.js';
 import { loadFoods } from './foods.js';
 import { makeVision } from './vision.js';
 import { readKeys } from './photos.js';
@@ -12,7 +12,7 @@ import { readFcm, sendPush } from './push.js';
 import { tidy } from './attendance.js';
 const e = process.env; if (!e.DATABASE_URL) throw new Error('DATABASE_URL belum diisi');
 const db = makeDb(pgDriver(e.DATABASE_URL));
-const senders = readSenders(e.WA_FILE), app = await buildApp({ db, senders, photoKeys: readKeys(e.PHOTO_KEY), foods: loadFoods(e.FOODS_FILE), vision: e.AI_URL && e.AI_MODEL ? makeVision({ url: e.AI_URL, key: e.AI_KEY, model: e.AI_MODEL }) : null, qrSecret: e.QR_SECRET, cookieSecure: e.COOKIE_SECURE !== 'false', trustProxy: +(e.TRUST_PROXY || 0) || false, logger: true });
+const senders = readSenders(e.WA_FILE), app = await buildApp({ db, senders, photoKeys: readKeys(e.PHOTO_KEY), foods: loadFoods(e.FOODS_FILE), vision: e.AI_URL && e.AI_MODEL ? makeVision({ url: e.AI_URL, key: e.AI_KEY, model: e.AI_MODEL }) : null, qrSecret: e.QR_SECRET, cookieSecure: e.COOKIE_SECURE !== 'false', trustProxy: proxies(e.TRUST_PROXY), logger: true });
 const gagal = x => app.log.error(x), tutup = () => eachGym(db, [
   gym => { const now = new Date(); return db.gym(gym.id, async q => { await cleanOtp(q, now); await tidy(q, now); await closeStale(q, { gym, now, today: localDate(now, gym.timezone) }); }); },
   gym => fillWaiting(db, gym.id, new Date(), gagal),

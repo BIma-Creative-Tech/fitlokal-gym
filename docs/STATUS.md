@@ -55,6 +55,7 @@ Teks pemberitahuan privasi di aplikasi masih rancangan dan perlu diperiksa penas
 Sudah ada dan lolos test:
 - Satu kalender untuk semua peran. Member melihat kelas di semua cabang dan jadwalnya sendiri, coach melihat jadwalnya, admin mengelola cabangnya, dan pemilik melihat semuanya.
 - Kelas dengan ruang, instruktur, jumlah tempat, dan pengulangan mingguan. Minggu yang bentrok disebutkan tanggalnya dan bisa dilewati. Coach atau ruang juga bisa ditutup untuk waktu tertentu.
+- Kelas penuh punya daftar tunggu. Saat ada tempat, yang menunggu paling lama otomatis dipesankan dan diberi tahu. Yang kuotanya habis atau jadwalnya bentrok dilewati, tetapi tetap menunggu. Setelah batas pembatalan lewat, tempat kosong hanya diumumkan dan member memesan sendiri, karena kuotanya tidak bisa kembali lagi. Paling banyak 5 kelas ditunggu sekaligus.
 - Jam kerja coach per cabang. Member memesan sesi PT hanya di jam kosong. Staf boleh menjadwalkan di luar jam kerja dengan peringatan. Jam kerja tidak bisa diubah selama masih ada sesi di jam itu.
 - Coach, ruang, dan member tidak bisa punya dua jadwal di waktu yang sama. Ini dijaga database, jadi pemesanan yang bersamaan juga aman.
 - Memesan memotong kuota yang paling cepat habis. Membership dan kuota harus berlaku di tanggal jadwalnya.
@@ -81,9 +82,8 @@ Coach belum punya kotak pemberitahuan. Jadwal yang baru dipesan atau dibatalkan 
 
 Belum diuji: GPS dan kamera depan di ponsel asli.
 
-Belum: komisi kelas dan komisi penjualan paket, pengiriman gaji ke payroll, daftar tunggu kelas penuh, dan kalender di web admin.
+Belum: komisi kelas dan komisi penjualan paket, pengiriman gaji ke payroll, dan kalender di web admin.
 
 ## Berikutnya
 - M2: sisa di atas.
-- M3: daftar tunggu kelas penuh.
 - M4: dashboard pemilik yang lebih lengkap, toko, voucher, penawaran, tukar poin, badge, challenge antar cabang.

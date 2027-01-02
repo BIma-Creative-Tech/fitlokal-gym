@@ -414,6 +414,15 @@ class _Event extends StatelessWidget {
                 ),
             ],
           ),
+        if (!off && !started && (e['waiting'] as List? ?? const []).isNotEmpty)
+          Panel(
+            title: 'Daftar tunggu',
+            children: [
+              Lines([
+                for (final (i, w) in (e['waiting'] as List).indexed) Line('${i + 1}. ${w['name']}', '${w['code']}'),
+              ]),
+            ],
+          ),
         if (!off && !started && (!coach || pt)) ...[
           OutlinedButton(onPressed: () => guard(context, () => _edit(context)), child: const Text('Ubah jadwal')),
           OutlinedButton(onPressed: () => guard(context, () => _cancel(context)), child: const Text('Batalkan jadwal')),

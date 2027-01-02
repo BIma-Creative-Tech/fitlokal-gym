@@ -117,12 +117,23 @@ void main() {
     expect(kuota(), 2);
   });
 
-  testWidgets('member: kelas penuh tidak bisa dipesan, sesi PT memakai sesi gratis dulu', (t) async {
-    final s = await start(t);
+  testWidgets('member: kelas penuh masuk daftar tunggu, sesi PT memakai sesi gratis dulu', (t) async {
+    final api = RecordApi(), s = await start(t, api: api);
     await kalender(t);
     await hariKe(t, '2027-01-09');
     await tekan(t, find.text('Body Combat'));
-    expect(t.widget<BusyButton>(find.widgetWithText(BusyButton, 'Kelas penuh')).onPressed, isNull);
+    expect(find.text('Pesan tempat'), findsNothing);
+    await tekan(t, find.text('Masuk daftar tunggu'));
+    expect(api.sent.keys, contains('POST /my/waitlist'));
+    await show(t, find.text('Menunggu, urutan 2'));
+    await tekan(t, find.text('Menunggu, urutan 2'));
+    expect(find.text('Anda di daftar tunggu, urutan 2 dari 2.'), findsOneWidget);
+    await shot(t, 'tunggu-member');
+    await tekan(t, find.text('Keluar dari daftar tunggu'));
+    expect(find.text('Menunggu, urutan 2'), findsNothing);
+    await show(t, find.textContaining('Body Combat'));
+    await tekan(t, find.textContaining('Body Combat'));
+    expect(find.text('Masuk daftar tunggu'), findsOneWidget);
     await mundur(t);
     await show(t, find.text('Pesan sesi PT'));
     await tekan(t, find.text('Pesan sesi PT'));

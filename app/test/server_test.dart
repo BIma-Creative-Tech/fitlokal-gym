@@ -402,6 +402,15 @@ void main() {
     await tr.ask('POST', '/leaves/${cuti['id']}/cancel');
     expect((await tr.ask('GET', '/my/leaves') as List).first['status'], 'cancelled');
 
+    // Daftar tunggu: kelas yang masih punya tempat langsung dipesan saja.
+    final kelas = (cal['events'] as List).firstWhere((x) => x['kind'] == 'class');
+    expect([kelas['waiting'], kelas['place']], [0, null]);
+    expect((await adm.ask('GET', '/events/${kelas['id']}'))['waiting'], isEmpty);
+    await expectLater(
+      phone.ask('POST', '/my/waitlist', {'eventId': c['ids'][0]}),
+      throwsA(isA<ApiError>().having((e) => e.code, 'code', 'not_full')),
+    );
+
     // Konfirmasi sesi: bentuk jawabannya sama dengan yang dibaca aplikasi.
     expect(phone.toConfirm, isEmpty);
     expect(await adm.ask('GET', '/sessions/review'), isA<List>());

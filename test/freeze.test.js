@@ -97,3 +97,8 @@ test('perpanjangan yang dibayar saat freeze ikut mundur bila freeze dihentikan, 
   let v = await w.lihat(m.id); eq(v.membership.until, '2027-03-08'); eq(v.membership.periods[1].start, '2027-02-09');
   await w.hari('2027-03-09'); v = await w.lihat(m.id); eq(v.membership.active, false); eq(v.quota.class, 0);
 });
+
+test('sesi gratis tetap mengikuti masa aktif yang diperpanjang freeze setelah upgrade', async t => {
+  const w = await dunia(t), m = await w.aktif(), sisa = async () => (await w.call(await w.login('dewi.admin'), 'GET', '/members/' + m.id)).b.quota.free; const awal = await sisa(); assert.ok(awal > 0); await w.freeze(m.id, '2027-01-05', 20); w.to('2027-01-28T03:00:00Z'); w.s.adm = await w.login('dewi.admin');
+  await w.bayar((await w.tagih(m.id, w.p.tahunan, { upgrade: true })).b); w.to('2027-02-05T03:00:00Z'); eq(await sisa(), awal); w.to('2027-02-24T03:00:00Z'); eq(await sisa(), 0);
+});

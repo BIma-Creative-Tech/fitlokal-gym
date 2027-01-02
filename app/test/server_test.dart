@@ -6,12 +6,15 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app/calendar/common.dart';
 import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/state.dart';
 import 'package:gym_app/core/store.dart';
 import 'package:gym_app/core/util.dart';
+import 'package:gym_app/staff/leave.dart';
 import 'package:gym_app/nutrition/logic.dart';
 import 'package:gym_app/screens/notices.dart';
+import 'package:gym_app/staff/manage.dart';
 import 'package:gym_app/training/models.dart';
 import 'package:gym_app/training/quiz.dart';
 
@@ -244,4 +247,224 @@ void main() {
     a.dispose();
     b.dispose();
   }, skip: url == null ? 'SERVER belum diisi' : false);
+
+  test('admin, coach, dan pemilik memakai backend asli', () async {
+    HttpOverrides.global = null;
+    final lib = Library.parse(File('assets/gerakan.json').readAsStringSync());
+    Future<AppState> login(String user, String password, [MemoryDisk? disk]) async {
+      final s = AppState(
+        api: HttpApi(url!),
+        disk: disk ?? MemoryDisk(),
+        vault: MemoryVault(),
+        library: lib,
+        gym: 'contoh',
+      );
+      await s.login('contoh', user, password);
+      return s;
+    }
+
+    final adm = await login('dewi.admin', 'contoh-password'), own = await login('pemilik', 'contoh-password');
+    final tr = await login('coach.arga', 'contoh-password');
+    expect([adm.phase, own.phase, tr.phase], List.filled(3, Phase.staff));
+    expect(own.branches.length, greaterThan(1));
+
+    // Semua alamat yang dibuka layar staf ada di server untuk peran itu.
+    const both = ['summary', 'registrations?offset=0', 'invoices?status=paid', 'expiring', 'members?q=a', 'packages'];
+    for (final (s, l) in [
+      (adm, [...both, 'equipment', 'coaches']),
+      (own, [...both, 'equipment', 'coaches', 'report?days=90', 'refunds', 'staff']),
+      (tr, ['coach/members', 'equipment']),
+    ]) {
+      for (final p in l) {
+        await s.ask('GET', '/$p');
+      }
+    }
+    final rules = (own.me['gym']['rules'] as Map).cast<String, dynamic>();
+    for (final k in staffRules) {
+      expect(rules.containsKey(k), true, reason: k);
+    }
+    expect((await own.ask('PATCH', '/rules', {'radius': rules['radius']}))['radius'], rules['radius']);
+
+    final m = await adm.ask('POST', '/members', {
+      'name': 'Uji Coach',
+      'phone': '0814${DateTime.now().millisecondsSinceEpoch % 100000000}'.padRight(12, '0'),
+      'branchId': adm.branches.first['id'],
+      'born': '1998-05-12',
+      'privacyAccepted': true,
+      'consents': {'health': true},
+      'health': {'heightCm': 165, 'injury': 'lutut'},
+    });
+    final pkg = (await adm.ask('GET', '/packages')).firstWhere((p) => p['kind'] == 'membership');
+    final inv = await adm.ask('POST', '/members/${m['id']}/invoices', {
+      'packageId': pkg['id'],
+      'qty': 1,
+      'upgrade': false,
+    });
+    final pay = await adm.ask('POST', '/invoices/${inv['id']}/payments', {
+      'amount': inv['amount'],
+      'method': 'cash',
+      'key': uuid(),
+    });
+    expect(pay['invoice']['status'], 'paid');
+    await adm.ask('PUT', '/members/${m['id']}/coach', {'coachId': (await adm.ask('GET', '/coaches'))[0]['id']});
+    final d = await adm.ask('GET', '/members/${m['id']}');
+    expect([d['coach']['name'], d['membership']['active']], ['Coach Arga', true]);
+
+    final l = await adm.ask('POST', '/members/${m['id']}/login');
+    final phone = await login(l['username'], l['temporaryPassword']);
+    await phone.changePassword(l['temporaryPassword'], 'password-baru-uji');
+    expect((await tr.trainingOf(m['id']))['allowed'], false);
+    await phone.setConsent('trainer', true);
+
+    // Bentuk rutinitas dan latihan dari aplikasi diterima server, lalu sampai di ponsel member.
+    final v = tr.view(await tr.trainingOf(m['id']));
+    for (final r in v.coach.composePlan(days: 3, minutes: 45)) {
+      await tr.ask('PUT', '/coach/members/${v.id}/routines/${r.id}', r.toJson());
+    }
+    tr.startSession(tr.coach.start('Sesi bersama', [RoutineItem('Lat pulldown', 3, 10)]));
+    for (final x in tr.active!.items.first.sets) {
+      x
+        ..kg = 20
+        ..done = true;
+    }
+    expect(await tr.finishWorkout(), isNotNull);
+    expect([tr.active, tr.trainee, tr.coach.workouts.length], [null, null, 1]);
+    await phone.refresh();
+    expect([phone.routines.length, phone.routines.first.folder], [3, 'Coach']);
+    expect(phone.workouts.single.coach, 'Coach Arga');
+    expect(phone.my['coach']['name'], 'Coach Arga');
+
+    // Absensi: di luar radius meminta alasan, lalu diperiksa pemilik.
+    final home = tr.branches.first['id'], jpeg = base64Encode([0xff, 0xd8, 0xff, 0xe0, ...List.filled(200, 7)]);
+    await own.ask('PUT', '/branches/$home/point', {'lat': -6.2, 'lon': 106.8, 'accuracy': 9, 'mocked': false});
+    expect((await own.ask('GET', '/branches/points') as List).firstWhere((x) => x['id'] == home)['lat'], -6.2);
+    Map<String, dynamic> absen(double lat, [String? reason]) => {
+      'branchId': home,
+      'fix': {'lat': lat, 'lon': 106.8, 'accuracy': 12.5, 'mocked': false},
+      'image': jpeg,
+      'reason': ?reason,
+    };
+    await expectLater(
+      tr.ask('POST', '/my/attendance/in', absen(-6.3)),
+      throwsA(isA<ApiError>().having((e) => e.code, 'code', 'need_reason')),
+    );
+    final a = await tr.ask('POST', '/my/attendance/in', absen(-6.3, 'Antar member ke klinik'));
+    expect((await tr.ask('GET', '/my/attendance'))['open']['id'], a['id']);
+    await tr.ask('POST', '/my/attendance/out', absen(-6.2));
+    expect((await own.ask('GET', '/attendance/pending') as List).any((x) => x['id'] == a['id']), true);
+    expect((await own.ask('GET', '/attendance/${a['id']}/photo/in'))['image'], jpeg);
+    await own.ask('POST', '/attendance/${a['id']}/decide', {'approve': true});
+    final done = (await own.ask(
+      'GET',
+      '/attendance?${rangeQuery(addDays(now(), -1), addDays(now(), 1))}',
+    )).firstWhere((x) => x['id'] == a['id']);
+    expect(
+      [done['status'], done['in_flags'], done['photos']],
+      [
+        'approved',
+        ['outside'],
+        ['in', 'out'],
+      ],
+    );
+
+    // Kalender: jam kerja, ruang, kelas, lalu member memesan dan menukar.
+    final hari = rangeQuery(addDays(now(), -1), addDays(now(), 40)), branch = adm.branches.first['id'];
+    final coach = (await adm.ask('GET', '/trainers')).firstWhere((x) => x['name'] == 'Coach Arga');
+    await adm.ask('PUT', '/trainers/${coach['id']}/hours', {
+      'hours': [
+        for (var i = 0; i < 7; i++) {'weekday': i, 'branchId': branch, 'start': '08:00', 'end': '12:00'},
+      ],
+    });
+    final room = await adm.ask('POST', '/rooms', {'branchId': branch, 'name': 'Studio ${uuid().substring(0, 6)}'});
+    final c = await adm.ask('POST', '/events', {
+      'kind': 'class',
+      'name': 'Yoga',
+      'branchId': branch,
+      'roomId': room['id'],
+      'trainerId': coach['id'],
+      'date': isoDay(addDays(now(), 3)),
+      'start': '18:00',
+      'minutes': 60,
+      'capacity': 10,
+      'weeks': 2,
+      'skip': true,
+    });
+    expect((c['ids'] as List).length, 2);
+    final b = await phone.ask('POST', '/my/bookings', {'eventId': c['ids'][0]});
+    await phone.ask('POST', '/my/bookings/${b['id']}/move', {'eventId': c['ids'][1]});
+    final date = isoDay(addDays(now(), 4)), free = await phone.ask('GET', '/trainers/${coach['id']}/slots?date=$date');
+    await phone.ask('POST', '/my/pt', {
+      'trainerId': coach['id'],
+      'branchId': free[0]['branch_id'],
+      'date': date,
+      'start': free[0]['start'],
+    });
+    await phone.refreshMy();
+    expect([for (final x in phone.schedule) x['kind']], ['pt', 'class']);
+    final cal = await phone.ask('GET', '/my/calendar?$hari');
+    expect((cal['events'] as List).where((x) => x['booking'] != null).length, 2);
+    expect(cal['rules'].keys, containsAll(['cancelHours', 'swapLeft', 'swapPerMonth', 'aheadDays', 'classQuota']));
+    expect((await tr.ask('GET', '/calendar?$hari') as List).length, greaterThanOrEqualTo(3));
+    expect((await adm.ask('GET', '/events/${c['ids'][1]}'))['people'].single['name'], 'Uji Coach');
+
+    // Cuti: kelas yang bentrok dibatalkan saat pemilik menyetujui, lalu waktunya tertutup.
+    final off = {'from': isoDay(addDays(now(), 10)), 'to': isoDay(addDays(now(), 10))};
+    final hit = (await tr.ask('POST', '/my/leaves/check', off))['events'] as List;
+    expect((hit.single['name'], hit.single['taken'], hit.single['coaches'] is List), ('Yoga', 1, true));
+    final plan = [
+      {'eventId': hit.single['id'], 'action': 'cancel'},
+    ];
+    final cuti = await tr.ask('POST', '/my/leaves', {...off, 'reason': 'Acara keluarga', 'plan': plan});
+    final wait = (await own.ask('GET', '/leaves/pending') as List).firstWhere((x) => x['id'] == cuti['id']);
+    expect([leaveText(wait), wait['plan']], [hariTgl(addDays(now(), 10)), plan]);
+    await own.ask('POST', '/leaves/${cuti['id']}/decide', {'approve': true, 'plan': plan});
+    expect((await adm.ask('GET', '/calendar?$hari') as List).where((x) => x['leave'] == true).length, 1);
+    await tr.ask('POST', '/leaves/${cuti['id']}/cancel');
+    expect((await tr.ask('GET', '/my/leaves') as List).first['status'], 'cancelled');
+
+    // Daftar tunggu: kelas yang masih punya tempat langsung dipesan saja.
+    final kelas = (cal['events'] as List).firstWhere((x) => x['kind'] == 'class');
+    expect([kelas['waiting'], kelas['place']], [0, null]);
+    expect((await adm.ask('GET', '/events/${kelas['id']}'))['waiting'], isEmpty);
+    await expectLater(
+      phone.ask('POST', '/my/waitlist', {'eventId': c['ids'][0]}),
+      throwsA(isA<ApiError>().having((e) => e.code, 'code', 'not_full')),
+    );
+
+    // Konfirmasi sesi: bentuk jawabannya sama dengan yang dibaca aplikasi.
+    expect(phone.toConfirm, isEmpty);
+    expect(await adm.ask('GET', '/sessions/review'), isA<List>());
+    final nilai = await tr.ask('GET', '/ratings');
+    expect([nilai['days'], nilai['block'], nilai['coaches'], nilai['latest']], [90, 5, isEmpty, isEmpty]);
+
+    // Gaji: skema, potongan, persetujuan, lalu slip dengan password.
+    final month = isoDay(now()).substring(0, 7);
+    await own.ask('PUT', '/payroll/${coach['id']}/scheme', {
+      'month': month,
+      'base': 2000000,
+      'daily': 50000,
+      'perSession': 100000,
+    });
+    Future<Map> gaji() async =>
+        ((await own.ask('GET', '/payroll?month=$month'))['people'] as List).firstWhere((x) => x['id'] == coach['id']);
+    final awal = await gaji();
+    expect([awal['days'], awal['approved'], awal['total']], [1, false, 2050000]);
+    final potong = {
+      'accountId': coach['id'],
+      'month': month,
+      'amount': -50000,
+      'reason': 'Uji potongan',
+      'key': uuid(),
+    };
+    await own.ask('POST', '/payroll/adjust', potong);
+    await own.ask('POST', '/payroll/approve', {'accountId': coach['id'], 'month': month, 'total': 2000000});
+    expect((await gaji())['approved'], true);
+    final slip = (await tr.ask('POST', '/my/payslips', {'password': 'contoh-password'}) as List).single;
+    expect([slip['month'], slip['total'], slip['adjust'].single['amount']], [month, 2000000, -50000]);
+    for (final id in [c['ids'][0]]) {
+      await adm.ask('POST', '/events/$id/cancel', {'reason': 'Selesai diuji', 'series': false});
+    }
+    await phone.refreshMy();
+    expect(phone.notices.any((x) => x['kind'] == 'schedule'), true);
+  }, skip: url == null ? 'Isi SERVER untuk menjalankan' : false);
 }

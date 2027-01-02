@@ -621,6 +621,37 @@ class AppState extends ChangeNotifier {
     _soon();
   }
 
+  /// Folder untuk rutinitas yang ditambahkan dari kode teman atau coach.
+  static const sharedFolder = 'Dari kode';
+
+  /// Kode untuk rutinitas ini. Rutinitasnya disinkronkan dulu, karena server membagikan versi yang tersimpan di sana.
+  /// Teman selalu mendapat isi terbaru. Gerakan sendiri yang dipakai ikut, catatan beban dan riwayat latihan tidak.
+  Future<String> shareRoutine(Routine r) async {
+    await syncNow();
+    return (await api.call('POST', '/my/routine-shares', {'routineId': r.id}))['code'];
+  }
+
+  Future<Map<String, dynamic>> readShare(String code) async =>
+      (await api.call('GET', '/my/routine-shares/${Uri.encodeComponent(code.trim())}') as Map).cast();
+
+  Future<void> stopShare(String code) => api.call('DELETE', '/my/routine-shares/$code');
+
+  /// Menyimpan salinan rutinitas dari kode. Gerakan sendiri pengirim ditambahkan bila namanya belum ada di ponsel ini.
+  Future<Routine> addShared(Map<String, dynamic> share) async {
+    final known = {for (final e in coach.exercises) e.name.toLowerCase()};
+    for (final e in share['exercises'] as List) {
+      if (known.add('${e['name']}'.toLowerCase())) await put('exercise', uuid(), {...e as Map<String, dynamic>});
+    }
+    final r = Routine(
+      id: uuid(),
+      name: share['name'],
+      folder: sharedFolder,
+      items: [for (final x in share['items']) RoutineItem(x['exercise'], x['sets'], x['reps'], x['rest'])],
+    );
+    await put('routine', r.id, r.toJson());
+    return r;
+  }
+
   Future<void> setPrefs(Map<String, dynamic> change) async {
     final c = {
       for (final e in change.entries)

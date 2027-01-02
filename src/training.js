@@ -71,6 +71,7 @@ export async function sync(q, ctx, { since, changes, healthEpoch: known }) {
       on conflict (gym_id, member_id, kind, id) do update set data = excluded.data, deleted = excluded.deleted, updated_at = excluded.updated_at, rev = nextval('training_rev')
       where training_doc.updated_at < excluded.updated_at returning 1`, [ctx.gym.id, mId, d.kind, d.id, body, d.deleted, at]);
     if (!saved) lost.push(d.id); // server punya versi yang lebih baru, kirim balik supaya ponsel ikut
+    else if (d.kind === 'routine' && d.deleted) await q.query('delete from routine_share where member_id = $1 and routine_id = $2', [mId, d.id]); // kodenya tidak dipakai lagi (membaca kode juga memeriksa rutinitasnya)
   }
   const COLS = 'select kind, id, data, deleted, updated_at as "updatedAt", rev from training_doc where member_id = $1';
   const docs = await q.rows(COLS + ' and rev > $2 order by rev limit $3', [mId, since, PAGE]), old = lost.length ? await q.rows(COLS + ' and rev <= $2 and id = any($3)', [mId, since, lost]) : [];

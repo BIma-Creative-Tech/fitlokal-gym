@@ -1,6 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/api.dart';
+
 import '../core/state.dart';
+import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
 import '../training/figures.dart';
@@ -377,7 +381,24 @@ class _Routines extends StatelessWidget {
     return PageList(
       children: [
         header,
-        FilledButton.icon(onPressed: edit, icon: const Icon(Icons.add), label: const Text('Buat rutinitas')),
+        Row(
+          spacing: 10,
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: edit,
+                icon: const Icon(Icons.add),
+                label: const Text('Buat rutinitas'),
+              ),
+            ),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => sheet<void>(context, (_) => const UseCode()),
+                child: const Text('Pakai kode'),
+              ),
+            ),
+          ],
+        ),
         if (l.isEmpty) const Muted('Belum ada rutinitas. Buat sendiri atau susun rencana di tab Latihan.'),
         for (final f in folders) ...[
           Text(f, style: Theme.of(context).textTheme.titleLarge),
@@ -388,6 +409,7 @@ class _Routines extends StatelessWidget {
                 tooltip: 'Pilihan ${r.name}',
                 onSelected: (v) async {
                   if (v == 'ubah') return edit(r);
+                  if (v == 'kirim') return sendRoutine(context, r);
                   if (v == 'salin') {
                     final name = '${r.name} salinan';
                     final copy = Routine.fromJson(uuid(), {
@@ -412,6 +434,7 @@ class _Routines extends StatelessWidget {
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'ubah', child: Text('Ubah')),
                   PopupMenuItem(value: 'salin', child: Text('Salin')),
+                  PopupMenuItem(value: 'kirim', child: Text('Kirim ke teman')),
                   PopupMenuItem(value: 'hapus', child: Text('Hapus')),
                 ],
               ),
@@ -429,6 +452,144 @@ class _Routines extends StatelessWidget {
         ],
       ],
     );
+  }
+}
+
+/// Kode ditampilkan dengan strip di tengah supaya mudah dibaca dan diketik.
+String showCode(String c) => c.length == 10 ? '${c.substring(0, 5)}-${c.substring(5)}' : c;
+
+Future<void> sendRoutine(BuildContext context, Routine r) async {
+  final s = AppState.of(context);
+  final String code;
+  try {
+    code = await s.shareRoutine(r);
+  } on ApiError catch (e) {
+    if (context.mounted) toast(context, e.message);
+    return;
+  }
+  if (!context.mounted) return;
+  final shown = showCode(code);
+  await sheet<void>(
+    context,
+    (c) => SheetBody('Kirim ${r.name}', [
+      const Muted(
+        'Teman di gym yang sama memasukkan kode ini di Latihan, Rutinitas, Pakai kode. Catatan beban dan riwayat latihan Anda tidak ikut terkirim.',
+      ),
+      Center(
+        child: FittedBox(child: SelectableText(shown, style: c.text.displaySmall?.copyWith(letterSpacing: 2))),
+      ),
+      Row(
+        spacing: 10,
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: shown));
+                if (c.mounted) toast(c, 'Kode disalin.');
+              },
+              child: const Text('Salin'),
+            ),
+          ),
+          Expanded(
+            child: BusyButton(
+              'Bagikan',
+              () => s.shareText(
+                'Coba rutinitas "${r.name}" dari saya. Buka Latihan, Rutinitas, Pakai kode, lalu masukkan $shown.',
+              ),
+            ),
+          ),
+        ],
+      ),
+      const Muted(
+        'Teman yang memakai kode ini setelah Anda mengubah rutinitasnya mendapat isi terbaru. Kode berhenti berlaku bila rutinitas ini dihapus.',
+      ),
+      BusyButton('Hentikan berbagi', () async {
+        await s.stopShare(code);
+        if (c.mounted) Navigator.pop(c);
+        if (context.mounted) {
+          toast(context, 'Kode $shown tidak berlaku lagi. Salinan yang sudah ditambahkan teman tetap ada.');
+        }
+      }, outlined: true),
+    ]),
+  );
+}
+
+/// Memasukkan kode rutinitas, melihat isinya, lalu menambahkannya ke folder Dari kode.
+class UseCode extends StatefulWidget {
+  const UseCode({super.key});
+  @override
+  State<UseCode> createState() => _UseCodeState();
+}
+
+class _UseCodeState extends State<UseCode> {
+  final _code = TextEditingController();
+  Map<String, dynamic>? _share;
+  String? _error;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _look() async {
+    final k = _code.text.replaceAll(RegExp(r'[\s-]'), '');
+    if (k.length != 10) {
+      return setState(() => _error = 'Kode terdiri dari 10 huruf dan angka.');
+    }
+    try {
+      final r = await AppState.of(context).readShare(k);
+      if (!mounted) return;
+      setState(() {
+        _share = r;
+        _error = null;
+      });
+    } on ApiError catch (e) {
+      if (e.offline || !mounted) rethrow;
+      setState(() => _error = e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppState.of(context), r = _share;
+    if (r == null) {
+      return SheetBody('Pakai kode rutinitas', [
+        TextField(
+          controller: _code,
+          autofocus: true,
+          autocorrect: false,
+          textCapitalization: TextCapitalization.characters,
+          maxLength: 11,
+          decoration: const InputDecoration(labelText: 'Kode', helperText: 'Minta kode ke teman atau coach Anda.'),
+          onSubmitted: (_) => _look(),
+        ),
+        if (_error != null) Note(_error!, mood: Mood.bad),
+        BusyButton('Lihat isi', _look),
+      ]);
+    }
+    final items = r['items'] as List;
+    return SheetBody(r['name'], [
+      Muted(r['mine'] == true ? 'Rutinitas Anda sendiri.' : 'Dari ${r['by']}.'),
+      Lines([
+        for (final x in items)
+          Line(
+            x['exercise'],
+            '${x['sets']} set × ${x['reps']}${x['rest'] == null ? '' : ', istirahat ${x['rest']} detik'}',
+          ),
+      ]),
+      if ((r['exercises'] as List).isNotEmpty)
+        Muted(
+          'Gerakan buatan pengirim ikut ditambahkan: ${(r['exercises'] as List).map((e) => e['name']).join(', ')}.',
+        ),
+      BusyButton('Tambahkan', () async {
+        final added = await s.addShared(r);
+        if (!context.mounted) return;
+        Navigator.pop(context);
+        toast(context, '${added.name} ditambahkan ke folder ${AppState.sharedFolder}.');
+      }),
+      TextButton(onPressed: () => setState(() => _share = null), child: const Text('Kode lain')),
+    ]);
   }
 }
 

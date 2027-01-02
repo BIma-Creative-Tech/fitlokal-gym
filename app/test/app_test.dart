@@ -337,6 +337,52 @@ void main() {
     await t.pump(const Duration(seconds: 4));
   });
 
+  testWidgets('rutinitas: pakai kode teman, lalu kirim rutinitas sendiri', (t) async {
+    final shared = <String>[];
+    final s = await start(t, shared: shared);
+    await tab(t, 'Latihan');
+    await t.tap(find.text('Rutinitas'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Pakai kode'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'salah');
+    await t.tap(find.text('Lihat isi'));
+    await t.pumpAndSettle();
+    expect(find.text('Kode terdiri dari 10 huruf dan angka.'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'bagas-23456');
+    await t.tap(find.text('Lihat isi'));
+    await t.pumpAndSettle();
+    expect(find.text('Dari Bagas.'), findsOneWidget);
+    expect(find.text('3 set × 12, istirahat 90 detik'), findsOneWidget);
+    await shot(t, '06-pakai-kode');
+    await t.tap(find.text('Tambahkan'));
+    await t.pumpAndSettle();
+    final r = s.routines.singleWhere((r) => r.name == 'Kaki Coach Bagas');
+    expect(r.folder, 'Dari kode');
+    expect(r.items.first.rest, 90);
+    expect(s.coach.find('Lompat kotak')?.customId, isNotNull);
+    // Kode yang sama dipakai dua kali tidak menggandakan gerakan sendiri.
+    await s.addShared(await s.readShare('BAGAS23456'));
+    expect(s.store!.of('exercise').where((d) => d.data!['name'] == 'Lompat kotak').length, 1);
+    await t.pumpAndSettle();
+
+    await show(t, find.byTooltip('Pilihan ${r.name}').first);
+    await t.tap(find.byTooltip('Pilihan ${r.name}').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Kirim ke teman'));
+    await t.pumpAndSettle();
+    expect(find.text('RANYK-DEZ22'), findsOneWidget);
+    await t.tap(find.text('Bagikan'));
+    await t.pumpAndSettle();
+    expect(shared.single, contains('RANYK-DEZ22'));
+    final sent = await s.readShare('RANYKDEZ22');
+    expect([for (final e in sent['exercises']) e['name']], ['Lompat kotak']);
+    await t.tap(find.text('Hentikan berbagi'));
+    await t.pumpAndSettle();
+    await expectLater(s.readShare('RANYKDEZ22'), throwsA(isA<ApiError>()));
+    await t.pump(const Duration(seconds: 4));
+  });
+
   testWidgets('mencabut izin kesehatan menghapus ukuran badan', (t) async {
     final s = await start(t);
     expect(s.measures, isNotEmpty);

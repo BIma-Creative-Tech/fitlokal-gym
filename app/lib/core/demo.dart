@@ -339,6 +339,62 @@ class DemoApi extends Api {
     'rev': ++_rev,
   };
 
+  /// Kode rutinitas. Di versi contoh ada satu kode dari coach, dan kode yang dibuat sendiri hanya berlaku di ponsel ini.
+  static const demoShare = 'BAGAS23456';
+  final _shares = <String, Map<String, dynamic>>{
+    demoShare: {
+      'name': 'Kaki Coach Bagas',
+      'by': 'Bagas',
+      'items': [
+        {'exercise': 'Leg press', 'sets': 3, 'reps': 12, 'rest': 90},
+        {'exercise': 'Romanian deadlift', 'sets': 3, 'reps': 10},
+        {'exercise': 'Lompat kotak', 'sets': 3, 'reps': 8},
+      ],
+      'exercises': [
+        {'name': 'Lompat kotak', 'equipment': 'Tanpa alat', 'muscle': 'Paha depan', 'pattern': 'squat'},
+      ],
+    },
+  };
+
+  /// Seperti server: isi dibaca dari rutinitas yang tersimpan, gerakan sendiri ikut tanpa beban awal.
+  final _mine = <String, String>{};
+  Object? _share(String method, String? code, Map b) {
+    if (method == 'POST') {
+      if (_docs['routine:${b['routineId']}']?['data'] == null) {
+        throw ApiError('not_synced', 'Rutinitas ini belum tersimpan di server.', 404);
+      }
+      final k =
+          _mine.entries.where((e) => e.value == b['routineId']).firstOrNull?.key ?? 'RANYKDEZ${_mine.length + 22}';
+      _mine[k] = b['routineId'];
+      return {'code': k};
+    }
+    final k = Uri.decodeComponent(code ?? '').toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
+    final own = _docs['routine:${_mine[k]}']?['data'] as Map?;
+    final r = own == null
+        ? _shares[k]
+        : {
+            'by': 'Rani',
+            'mine': true,
+            'name': own['name'],
+            'items': own['items'],
+            'exercises': [
+              for (final d in _docs.values)
+                if (d['kind'] == 'exercise' &&
+                    d['data'] != null &&
+                    (own['items'] as List).any((x) => x['exercise'] == d['data']['name']))
+                  {...d['data'] as Map}..remove('startKg'),
+            ],
+          };
+    if (r == null) {
+      throw ApiError('not_found', 'Kode rutinitas tidak ditemukan. Di versi contoh, coba BAGAS-23456.', 404);
+    }
+    if (method == 'DELETE') {
+      _mine.remove(k);
+      return {'ok': true};
+    }
+    return {'code': k, 'mine': false, ...r};
+  }
+
   final _freezes = <Map<String, dynamic>>[];
 
   /// Lewat JSON, supaya bentuk datanya sama persis dengan jawaban server asli.
@@ -360,6 +416,7 @@ class DemoApi extends Api {
     }
     if (_calendar.answer(method, path, b, 'member') case final r?) return r;
     if (path.startsWith('/my/freezes/')) return _freezes.first..['status'] = 'cancelled';
+    if (path.startsWith('/my/routine-shares')) return _share(method, path.split('/').skip(3).firstOrNull, b);
     switch ('$method $path') {
       case 'POST /login/code':
         return {'minutes': 10};

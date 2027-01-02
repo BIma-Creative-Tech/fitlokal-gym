@@ -52,7 +52,8 @@ const mineEvent = (ctx, e) => { if (ctx.me.role === 'trainer' ? e.trainer_id !==
 export async function eventDetail(q, ctx, i) {
   const e = await q.one(`select ${EVENT}, e.moved_at ${JOIN} where e.id = $1`, [i]); if (!e) throw new Reject(404, 'not_found', 'Jadwal tidak ditemukan.'); mineEvent(ctx, e);
   const { moved_at, ...x } = e, people = await q.rows(`select k.id, k.member_id, m.name, m.code, k.status, k.quota_kind, k.review, k.created_at as at from booking k join member m on m.id = k.member_id where k.event_id = $1 and k.${LIVE} order by m.name`, [i]);
-  return { ...x, people: people.map(p => ({ ...p, late: !inTime(ctx, { start: e.start, moved_at }, { created_at: p.at }) })) };
+  // Coach cukup tahu sesinya sudah dijawab. Isinya urusan member dan admin.
+  return { ...x, people: people.map(p => ({ ...p, review: p.review && ctx.me.role === 'trainer' ? 'answered' : p.review, late: !inTime(ctx, { start: e.start, moved_at }, { created_at: p.at }) })) };
 }
 
 // ---- ruang dan jam kerja
@@ -170,7 +171,7 @@ async function close(q, ctx, { id }, status, giveBack, since = ctx.today) {
   }
   await q.query('update booking set status = $2, returned = returned or $3, closed_at = $4, closed_by = $5 where id = $1', [k.id, status, back, ctx.now, ctx.actorId]); return back;
 }
-export const returnQuota = (q, ctx, k) => close(q, ctx, k, 'cancelled', true);
+export const returnQuota = (q, ctx, k, since) => close(q, ctx, k, 'cancelled', true, since);
 /** Membership harus aktif di tanggal jadwalnya, bukan hanya hari ini. */
 async function whyNot(q, memberId, date) {
   if (!await q.one("select 1 from membership_period where member_id = $1 and status = 'active' and during @> $2::date", [memberId, date])) return new Reject(409, 'inactive', `Membership tidak aktif di ${dateText(date)}. Perpanjang dulu.`);
@@ -246,9 +247,10 @@ export async function cancelByStaff(q, ctx, i, { giveBack }) {
 export async function mark(q, ctx, i, { status }) {
   const { e, k } = await lockBooking(q, i); mineEvent(ctx, e); if (['cancelled', 'moved'].includes(k.status)) throw new Reject(409, 'closed', 'Pemesanan ini sudah dibatalkan.'); if (e.start > ctx.now) throw new Reject(409, 'not_started', 'Kehadiran dicatat setelah jadwal mulai.'); if (ctx.now - e.ends > 7 * 864e5) throw new Reject(409, 'too_late', 'Kehadiran hanya bisa diubah sampai 7 hari setelah jadwal.');
   if (status === k.status) return { ok: true };
+  if (k.review === 'disputed' && ctx.me.role !== 'trainer') throw new Reject(409, 'disputed', 'Member membantah sesi ini. Putuskan di menu Sesi PT dan nilai.');
   if (k.review && ctx.me.role === 'trainer') throw new Reject(409, 'answered', 'Sesi ini sudah dijawab member atau diputuskan. Hubungi admin untuk mengubahnya.');
-  if (status === 'attended' && e.kind === 'pt') await tell(q, ctx, k.member_id, 'schedule', 'Konfirmasi sesi PT', `${e.name}, ${when(ctx, e.start)}. Buka Beranda untuk mengonfirmasi dan memberi nilai.`);
-  await q.query('update booking set status = $2, closed_at = $3, closed_by = $4, review = null, reviewed_at = null, reviewed_by = null, review_note = null, rating = null, rating_note = null where id = $1', [i, status, status === 'booked' ? null : ctx.now, status === 'booked' ? null : ctx.actorId]); await audit(q, ctx, 'booking.mark', 'booking', i, { from: k.status, to: status }); return { ok: true };
+  const ask = status === 'attended' && e.kind === 'pt' && (!k.asked_at || k.review); if (ask) await tell(q, ctx, k.member_id, 'schedule', 'Konfirmasi sesi PT', `${e.name}, ${when(ctx, e.start)}. Buka Beranda untuk mengonfirmasi dan memberi nilai.`);
+  await q.query('update booking set status = $2, closed_at = $3, closed_by = $4, review = null, reviewed_at = null, reviewed_by = null, review_note = null, rating = null, rating_note = null, decision_note = null, asked_at = $5 where id = $1', [i, status, status === 'booked' ? null : ctx.now, status === 'booked' ? null : ctx.actorId, ask ? ctx.now : k.review ? null : k.asked_at]); await audit(q, ctx, 'booking.mark', 'booking', i, { from: k.status, to: status, review: k.review ?? undefined }); return { ok: true };
 }
 /** Dipakai freeze dan pengembalian uang: pemesanan di dalam rentang itu dibatalkan dan kuotanya kembali. `uncovered` hanya membatalkan tanggal yang tidak lagi punya membership aktif, `since` awal masa berlaku kuota yang kembali, dan `gone` tagihan yang kuotanya sebentar lagi diganti. Member sudah dikunci. */
 export async function releaseRange(q, ctx, memberId, from, to, why, { uncovered = false, since, gone = [] } = {}) {

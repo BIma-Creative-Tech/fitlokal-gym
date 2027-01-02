@@ -70,8 +70,8 @@ Sudah ada dan lolos test:
 - Selama cuti menunggu keputusan, member tidak bisa memesan jam coach itu. Setelah disetujui, waktunya tertutup di kalender semua cabang. Member yang jadwalnya terdampak diberi tahu saat cuti diajukan dan saat diputuskan, dan boleh membatalkan jadwal yang berubah tanpa kehilangan kuota.
 - Cuti bisa dibatalkan, atau diakhiri lebih awal bila sedang berjalan. Jadwal yang sudah dipindah tidak kembali.
 - Sesi PT yang dicatat hadir dikonfirmasi member, dengan nilai 1 sampai 5 dan catatan bila mau. Yang dibantah, atau tidak dijawab dalam 24 jam, diputuskan admin. Bila sesinya tidak terjadi, kuotanya kembali.
-- Coach hanya melihat rata-rata nilainya sendiri selama 90 hari terakhir. Nama dan catatan member hanya terlihat oleh admin dan pemilik.
-- Setelah sesi dijawab, coach tidak bisa mengubah kehadirannya. Bila admin yang mengubahnya, jawaban lama dihapus dan member ditanya lagi.
+- Coach hanya melihat rata-rata nilainya sendiri, dan angkanya berubah per lima penilaian supaya nilai tiap member tidak bisa ditebak. Nama dan catatan member hanya terlihat oleh admin dan pemilik.
+- Setelah sesi dijawab, coach tidak bisa mengubah kehadirannya. Bila admin yang mengubahnya, jawaban lama dihapus dan member ditanya lagi. Sesi yang dibantah hanya bisa diselesaikan lewat keputusan admin.
 - Lama sesi, batas batal, jumlah tukar hari, masa pemesanan, dan kuota kelas diatur pemilik.
 
 Coach belum punya kotak pemberitahuan. Jadwal yang baru dipesan atau dibatalkan member terlihat saat coach membuka kalender.

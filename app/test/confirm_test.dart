@@ -55,7 +55,7 @@ void main() {
 
   testWidgets('coach melihat rata-rata nilainya', (t) async {
     await masuk(t, 'Coach');
-    expect(find.textContaining('Nilai dari member 5'), findsOneWidget);
+    expect(find.textContaining('Nilai dari member 4,7'), findsOneWidget);
   });
 
   for (final (name, scale, mode, width) in const [

@@ -375,12 +375,28 @@ class _Event extends StatelessWidget {
                               'confirmed' => const Pill('Dikonfirmasi member', Mood.good),
                               'approved' => const Pill('Disahkan admin', Mood.good),
                               'disputed' => const Pill('Dibantah member', Mood.bad),
+                              'answered' => const Pill('Sudah dijawab'),
                               _ => const Pill('Menunggu konfirmasi member'),
                             },
                           ],
                         ),
-                      if (started && !off && !(coach && p['review'] != null))
+                      if (!coach && p['review'] == 'disputed')
+                        const Muted('Putuskan di menu Sesi PT dan nilai.')
+                      else if (started && !off && !(coach && p['review'] != null))
                         Choice<String>(const {'attended': 'Hadir', 'no_show': 'Tidak datang'}, p['status'], (v) async {
+                          // Sesi yang sudah dikonfirmasi tidak boleh terhapus karena salah ketuk.
+                          if (p['review'] != null &&
+                              (v == p['status'] ||
+                                  !await confirm(
+                                    context,
+                                    'Ubah kehadiran ${p['name']}?',
+                                    'Konfirmasi dan nilai dari member dihapus.',
+                                    yes: 'Ubah',
+                                    danger: true,
+                                  ))) {
+                            return;
+                          }
+                          if (!context.mounted) return;
                           await guard(context, () async {
                             await s.ask('POST', '/bookings/${p['id']}/mark', {
                               'status': v == p['status'] ? 'booked' : v,

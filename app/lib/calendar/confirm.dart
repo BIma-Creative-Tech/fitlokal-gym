@@ -115,7 +115,9 @@ class _RateSheetState extends State<_RateSheet> {
         maxLength: 300,
         decoration: const InputDecoration(labelText: 'Catatan', helperText: 'Boleh kosong'),
       ),
-    const Muted('Coach hanya melihat rata-rata nilainya. Nama dan catatan Anda hanya dilihat admin dan pemilik.'),
+    const Muted(
+      'Coach hanya melihat rata-rata dari setiap lima penilaian. Nama dan catatan Anda hanya dilihat admin dan pemilik.',
+    ),
     BusyButton(_n == 0 ? 'Konfirmasi tanpa nilai' : 'Kirim', () async {
       final nav = Navigator.of(context), t = _note.text.trim();
       if (_n > 0 && t.isNotEmpty && t.length < 3) throw FormError('Catatan minimal 3 huruf.');

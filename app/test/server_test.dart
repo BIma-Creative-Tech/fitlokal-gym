@@ -406,7 +406,7 @@ void main() {
     expect(phone.toConfirm, isEmpty);
     expect(await adm.ask('GET', '/sessions/review'), isA<List>());
     final nilai = await tr.ask('GET', '/ratings');
-    expect([nilai['days'], nilai['coaches'], nilai['latest']], [90, isEmpty, isEmpty]);
+    expect([nilai['days'], nilai['block'], nilai['coaches'], nilai['latest']], [90, 5, isEmpty, isEmpty]);
     for (final id in [c['ids'][0]]) {
       await adm.ask('POST', '/events/$id/cancel', {'reason': 'Selesai diuji', 'series': false});
     }

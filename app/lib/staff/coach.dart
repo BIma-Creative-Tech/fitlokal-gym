@@ -86,7 +86,7 @@ class CoachHome extends StatelessWidget {
                 ('${away.length}', 'lama tidak datang'),
               ], onDark: true),
               if (data['rating'] case final Map x)
-                Text('Nilai dari member ${ang(x['avg'], 1)} dari 5, ${x['n']} penilaian dalam ${data['days']} hari'),
+                Text('Nilai dari member ${ang(x['avg'], 1)} dari 5, dari ${x['n']} penilaian'),
             ],
           ),
           if (AppState.of(context).active != null) const _Running(),

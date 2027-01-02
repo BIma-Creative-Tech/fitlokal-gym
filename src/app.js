@@ -52,6 +52,7 @@ const S = {
 const parse = (s, v) => { const r = s.safeParse(v ?? {}); if (!r.success) { const i = r.error.issues[0]; throw new Reject(400, 'invalid', /^(Invalid|Too|Unrecognized)/.test(i.message) ? `Isian ${i.path.join('.') || 'data'} tidak valid.` : i.message, { field: i.path.join('.') }); } return r.data; };
 /** Aturan yang ditambahkan setelah gym dibuat. Nilai di database menang. */
 const RULES = { ...cal.CALENDAR_RULES, scanPerDay: 10, scanPerMonth: 3000, photoMax: 60, otpPerDay: 300, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365, ...frz.FREEZE_RULES };
+export const withRules = gym => ({ ...gym, rules: { ...RULES, ...gym.rules } });
 const WEB = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
 export async function buildApp({ db, qrSecret, now = () => new Date(), vision = null, photoKeys = [], senders = new Map(), foods = loadFoods(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300, token: 1500 } }) {
@@ -238,6 +239,8 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
   on('GET', '/my/calendar', ME, ({ q, ctx, req }) => cal.myCalendar(q, ctx, q1(req, cal.body.range)));
   on('POST', '/my/bookings', ME, ({ q, ctx, req }) => cal.bookClass(q, ctx, parse(z.strictObject({ eventId: id }), req.body).eventId, ctx.member.id));
+  on('POST', '/my/waitlist', ME, ({ q, ctx, req }) => cal.joinWait(q, ctx, parse(z.strictObject({ eventId: id }), req.body).eventId));
+  on('DELETE', '/my/waitlist/:id', ME, ({ q, ctx, req }) => cal.leaveWait(q, ctx, req.params.id));
   on('POST', '/my/pt', ME, ({ q, ctx, req }) => cal.bookPt(q, ctx, parse(cal.body.pt, req.body), ctx.member.id));
   on('POST', '/my/bookings/:id/cancel', ME, ({ q, ctx, req }) => cal.cancelMine(q, ctx, req.params.id));
   on('POST', '/my/bookings/:id/move', ME, ({ q, ctx, req }) => cal.moveMine(q, ctx, req.params.id, parse(cal.body.move, req.body)));

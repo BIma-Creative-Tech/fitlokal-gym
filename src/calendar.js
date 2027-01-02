@@ -51,9 +51,9 @@ const mineEvent = (ctx, e) => { if (ctx.me.role === 'trainer' ? e.trainer_id !==
 
 export async function eventDetail(q, ctx, i) {
   const e = await q.one(`select ${EVENT}, e.moved_at ${JOIN} where e.id = $1`, [i]); if (!e) throw new Reject(404, 'not_found', 'Jadwal tidak ditemukan.'); mineEvent(ctx, e);
-  const { moved_at, ...x } = e, people = await q.rows(`select k.id, k.member_id, m.name, m.code, k.status, k.quota_kind, k.review, k.created_at as at from booking k join member m on m.id = k.member_id where k.event_id = $1 and k.${LIVE} order by m.name`, [i]);
+  const { moved_at, ...x } = e, waiting = await q.rows('select m.id, m.name, m.code from waitlist w join member m on m.id = w.member_id where w.event_id = $1 order by w.created_at, m.id', [i]), people = await q.rows(`select k.id, k.member_id, m.name, m.code, k.status, k.quota_kind, k.review, k.created_at as at from booking k join member m on m.id = k.member_id where k.event_id = $1 and k.${LIVE} order by m.name`, [i]);
   // Coach cukup tahu sesinya sudah dijawab. Isinya urusan member dan admin.
-  return { ...x, people: people.map(p => ({ ...p, review: p.review && ctx.me.role === 'trainer' ? 'answered' : p.review, late: !inTime(ctx, { start: e.start, moved_at }, { created_at: p.at }) })) };
+  return { ...x, waiting, people: people.map(p => ({ ...p, review: p.review && ctx.me.role === 'trainer' ? 'answered' : p.review, late: !inTime(ctx, { start: e.start, moved_at }, { created_at: p.at }) })) };
 }
 
 // ---- ruang dan jam kerja
@@ -149,13 +149,14 @@ export async function editEvent(q, ctx, i, b) {
     if (moved || swapped) await tell(q, ctx, k.member_id, 'schedule', moved ? `${name} dipindah` : `Coach ${e.kind === 'pt' ? 'PT' : name} diganti`, `${when(ctx, s.start)}${coach ? ` bersama ${coach}` : ''}. Bila tidak cocok, batalkan di Jadwal. Kuota Anda kembali.`);
   }
   if (released && e.kind === 'pt') await q.query("update event set status = 'cancelled', cancel_reason = 'Member punya jadwal lain' where id = $1", [i]);
-  await audit(q, ctx, 'event.update', 'event', i, b); return { ok: true, told: moved || swapped ? people.length : 0, released, warnings: await warnings(q, ctx, [i]) };
+  if (moved) for (const w of await q.rows('update waitlist set told = null where event_id = $1 returning member_id', [i])) await tell(q, ctx, w.member_id, 'schedule', `${name} dipindah`, `Jadwal baru ${when(ctx, s.start)}. Anda masih di daftar tunggu.`);
+  await audit(q, ctx, 'event.update', 'event', i, b); await fillSeats(q, ctx, i); return { ok: true, told: moved || swapped ? people.length : 0, released, warnings: await warnings(q, ctx, [i]) };
 }
 /** Gym yang membatalkan: semua kuota kembali tanpa melihat batas waktu. */
 export async function cancelEvent(q, ctx, i, { reason, series }) {
   const e = notLeave(planned(mineEvent(ctx, await lockEvent(q, i)))); if (e.ends <= ctx.now) throw new Reject(409, 'past', 'Jadwal ini sudah selesai.'); if (ctx.me.role === 'trainer' && e.kind !== 'pt') throw new Reject(403, 'forbidden', 'Kelas dibatalkan oleh admin.');
   const all = series && e.series_id ? await q.rows("select *, lower(during) as start from event where series_id = $1 and status = 'planned' and lower(during) >= $2 order by lower(during) for update", [e.series_id, e.start]) : [e]; let people = 0;
-  for (const x of all) { for (const k of await active(q, x.id)) { if (k.status === 'no_show' || k.status === 'attended') throw new Reject(409, 'marked', 'Kehadiran di jadwal ini sudah dicatat.'); await lockMember(q, k.member_id); await close(q, ctx, k, 'cancelled', true); people++; await tell(q, ctx, k.member_id, 'schedule', `${x.name} dibatalkan`, `${when(ctx, x.start)}. ${reason}${k.quota_kind ? ' Kuota Anda sudah kembali.' : ''}`); } await q.query("update event set status = 'cancelled', cancel_reason = $2 where id = $1", [x.id, reason]); }
+  for (const x of all) { for (const k of await active(q, x.id)) { if (k.status === 'no_show' || k.status === 'attended') throw new Reject(409, 'marked', 'Kehadiran di jadwal ini sudah dicatat.'); await lockMember(q, k.member_id); await close(q, ctx, k, 'cancelled', true); people++; await tell(q, ctx, k.member_id, 'schedule', `${x.name} dibatalkan`, `${when(ctx, x.start)}. ${reason}${k.quota_kind ? ' Kuota Anda sudah kembali.' : ''}`); } for (const k of await q.rows('delete from waitlist where event_id = $1 returning member_id', [x.id])) await tell(q, ctx, k.member_id, 'schedule', `${x.name} dibatalkan`, `${when(ctx, x.start)}. ${reason} Anda tidak lagi di daftar tunggu.`); await q.query("update event set status = 'cancelled', cancel_reason = $2 where id = $1", [x.id, reason]); }
   await audit(q, ctx, 'event.cancel', 'event', i, { reason, count: all.length, people }); return { ok: true, cancelled: all.length, people };
 }
 
@@ -198,10 +199,17 @@ async function book(q, ctx, e, memberId, from = null) {
   const k = await q.one(`insert into booking (gym_id, event_id, member_id, during, quota_kind, invoice_id, lot, moved_from, by_member, created_by, created_at) values ($3,$4,$5,${RANGE(1, 2)},$6,$7,$8,$9,$10,$11,$12) returning *`, [e.start, e.ends, ctx.gym.id, e.id, m.id, l?.kind ?? null, l?.invoice_id ?? null, l?.lot ?? null, from?.id ?? null, !!ctx.member, ctx.actorId, ctx.now]);
   if (l && !from) await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, cause_id, lot, at) values ($1,$2,$3,$4,-1,'booking',$5,$6,$7)", [ctx.gym.id, m.id, l.invoice_id, l.kind, k.id, l.lot, ctx.now]);
   await audit(q, ctx, from ? 'booking.move' : 'booking.create', 'booking', k.id, { eventId: e.id, memberId: m.id, quota: l?.kind ?? null });
-  if (!ctx.member) await tell(q, ctx, m.id, 'schedule', `${e.name} sudah dijadwalkan`, `${when(ctx, e.start)}. Lihat di Jadwal.`);
+  await q.query('delete from waitlist where event_id = $1 and member_id = $2', [e.id, m.id]);
+  // Kelas penuh lagi: bila nanti ada tempat kosong, yang menunggu diberi tahu lagi.
+  if ((await active(q, e.id)).length >= e.capacity) await q.query("update waitlist set told = null where event_id = $1 and told = 'open'", [e.id]);
+  if (ctx.auto) await tell(q, ctx, m.id, 'schedule', `Anda dapat tempat di ${e.name}`, `${when(ctx, e.start)}.${l ? ' 1 kuota kelas terpakai.' : ''} Bila tidak jadi ikut, batalkan paling lambat ${ctx.gym.rules.cancelHours} jam sebelumnya.`);
+  else if (!ctx.member) await tell(q, ctx, m.id, 'schedule', `${e.name} sudah dijadwalkan`, `${when(ctx, e.start)}. Lihat di Jadwal.`);
   return k;
 }
-export async function bookClass(q, ctx, eventId, memberId) { const e = await lockEvent(q, eventId); if (!ctx.member) mineEvent(ctx, e); if (e.kind !== 'class') throw new Reject(404, 'not_found', 'Kelas tidak ditemukan.'); return { id: (await book(q, ctx, e, memberId)).id }; }
+export async function bookClass(q, ctx, eventId, memberId) { const e = await lockEvent(q, eventId); if (!ctx.member) mineEvent(ctx, e); if (e.kind !== 'class') throw new Reject(404, 'not_found', 'Kelas tidak ditemukan.');
+  // Tempat yang baru kosong milik yang menunggu lebih dulu, bukan yang kebetulan membuka kalender.
+  await fillSeats(q, ctx, eventId); const mine = (await active(q, eventId)).find(k => k.member_id === memberId && !k.by_member && k.status === 'booked' && +k.created_at === +ctx.now); return { id: (mine ?? await book(q, ctx, e, memberId)).id };
+}
 /** Member hanya bisa memilih jam kosong di jam kerja. Staf boleh di luar itu, dengan peringatan. */
 async function newPt(q, ctx, b) {
   const t = await trainerOf(q, b.trainerId, [b.branchId]); await q.query('select 1 from account where id = $1 for share', [t.id]); // jam kerjanya tidak berubah selama sesi ini disimpan
@@ -223,7 +231,7 @@ const own = (ctx, k) => { if (k.member_id !== ctx.member.id) throw new Reject(40
 
 export async function cancelMine(q, ctx, i) {
   const { e, k } = await lockBooking(q, i); own(ctx, k); open(k); if (e.start <= ctx.now) throw new Reject(409, 'started', 'Jadwal ini sudah mulai.'); const back = await close(q, ctx, k, 'cancelled', inTime(ctx, e, k)); await dropPt(q, e, 'Dibatalkan member');
-  await audit(q, ctx, 'booking.cancel', 'booking', i, { returned: back }); return { ok: true, returned: back };
+  await audit(q, ctx, 'booking.cancel', 'booking', i, { returned: back }); await fillSeats(q, ctx, e.id); return { ok: true, returned: back };
 }
 export async function moveMine(q, ctx, i, b) {
   const a = await q.one('select event_id from booking where id = $1 and member_id = $2', [i, ctx.member.id]); if (!a) throw new Reject(404, 'not_found', 'Pemesanan tidak ditemukan.'); if (b.eventId === a.event_id) throw new Reject(422, 'same', 'Pilih jadwal yang berbeda.');
@@ -232,7 +240,7 @@ export async function moveMine(q, ctx, i, b) {
   if (!inTime(ctx, e, k)) throw new Reject(409, 'late', `Tukar hari paling lambat ${ctx.gym.rules.cancelHours} jam sebelum jadwal.`); if ((e.kind === 'pt') !== !b.eventId) throw new Reject(422, 'other_kind', 'Sesi PT hanya bisa ditukar dengan sesi PT, dan kelas dengan kelas.');
   const used = await movesUsed(q, ctx, ctx.member.id); if (!free && used >= ctx.gym.rules.swapPerMonth) throw new Reject(409, 'swap_limit', `Tukar hari maksimal ${ctx.gym.rules.swapPerMonth} kali sebulan. Batalkan saja, kuotanya kembali.`);
   await close(q, ctx, k, 'moved', false); await dropPt(q, e, 'Dipindah member'); const to = b.eventId ? await lockEvent(q, b.eventId) : await newPt(q, ctx, b); if (b.eventId && to.kind !== 'class') throw new Reject(404, 'not_found', 'Kelas tidak ditemukan.');
-  return { id: (await book(q, ctx, to, ctx.member.id, k)).id, left: free ? undefined : ctx.gym.rules.swapPerMonth - used - 1 };
+  if (b.eventId) { await q.query('delete from waitlist where event_id = $1 and member_id = $2', [to.id, ctx.member.id]); await fillSeats(q, ctx, to.id); } const n = await book(q, ctx, to, ctx.member.id, k); await fillSeats(q, ctx, e.id); return { id: n.id, left: free ? undefined : ctx.gym.rules.swapPerMonth - used - 1 };
 }
 /** Tukar hari karena gym mengubah jadwal tidak dihitung. */
 const movesUsed = async (q, ctx, memberId) => (await q.one("select count(*)::int as n from booking k join booking o on o.id = k.moved_from join event e on e.id = o.event_id where k.member_id = $1 and k.by_member and (k.created_at at time zone $2)::date >= date_trunc('month', $3::date)::date and not (e.moved_at is not null and e.moved_at >= o.created_at and e.moved_at <= k.created_at)", [memberId, TZ(ctx), ctx.today])).n;
@@ -241,7 +249,7 @@ export async function cancelByStaff(q, ctx, i, { giveBack }) {
   const { e, k } = await lockBooking(q, i); mineEvent(ctx, e); open(k); if (ctx.me.role === 'trainer') throw new Reject(403, 'forbidden', 'Peserta dikeluarkan oleh admin.');
   if (!giveBack && k.quota_kind && inTime(ctx, e, k)) throw new Reject(409, 'in_time', `Kuota hanya bisa hangus bila kurang dari ${ctx.gym.rules.cancelHours} jam sebelum jadwal.`);
   const back = await close(q, ctx, k, 'cancelled', giveBack); await dropPt(q, e, 'Dibatalkan admin');
-  await audit(q, ctx, 'booking.remove', 'booking', i, { returned: back }); await tell(q, ctx, k.member_id, 'schedule', `${e.name} dibatalkan`, `${when(ctx, e.start)}.${back ? ' Kuota Anda sudah kembali.' : k.quota_kind ? ' Kuotanya tidak kembali.' : ''}`); return { ok: true, returned: back };
+  await audit(q, ctx, 'booking.remove', 'booking', i, { returned: back }); await tell(q, ctx, k.member_id, 'schedule', `${e.name} dibatalkan`, `${when(ctx, e.start)}.${back ? ' Kuota Anda sudah kembali.' : k.quota_kind ? ' Kuotanya tidak kembali.' : ''}`); await fillSeats(q, ctx, e.id); return { ok: true, returned: back };
 }
 /** Hadir atau tidak datang. Bisa dibetulkan sampai 7 hari. Kuota sudah terpotong sejak memesan. */
 export async function mark(q, ctx, i, { status }) {
@@ -251,6 +259,45 @@ export async function mark(q, ctx, i, { status }) {
   if (k.review && ctx.me.role === 'trainer') throw new Reject(409, 'answered', 'Sesi ini sudah dijawab member atau diputuskan. Hubungi admin untuk mengubahnya.');
   const ask = status === 'attended' && e.kind === 'pt' && (!k.asked_at || k.review); if (ask) await tell(q, ctx, k.member_id, 'schedule', 'Konfirmasi sesi PT', `${e.name}, ${when(ctx, e.start)}. Buka Beranda untuk mengonfirmasi dan memberi nilai.`);
   await q.query('update booking set status = $2, closed_at = $3, closed_by = $4, review = null, reviewed_at = null, reviewed_by = null, review_note = null, rating = null, rating_note = null, decision_note = null, asked_at = $5 where id = $1', [i, status, status === 'booked' ? null : ctx.now, status === 'booked' ? null : ctx.actorId, ask ? ctx.now : k.review ? null : k.asked_at]); await audit(q, ctx, 'booking.mark', 'booking', i, { from: k.status, to: status, review: k.review ?? undefined }); return { ok: true };
+}
+// ---- daftar tunggu
+/** Pemesanan otomatis berhenti sekian jam sebelum batas pembatalan, supaya member masih sempat membatalkan tanpa kehilangan kuota. */
+export const MAX_WAIT = 5, GRACE_HOURS = 2;
+const clashing = (q, memberId, e) => q.one(`select 1 from booking where member_id = $1 and ${LIVE} and during && ${RANGE(2, 3)}`, [memberId, e.start, e.ends]);
+/** Semua syarat memesan diperiksa saat mendaftar, supaya member tahu dari awal kalau tidak bisa ikut. */
+export async function joinWait(q, ctx, eventId) {
+  const e = await lockEvent(q, eventId), id = ctx.member.id; if (e.kind !== 'class') throw new Reject(404, 'not_found', 'Kelas tidak ditemukan.'); planned(e); inWindow(ctx, e); await lockMember(q, id);
+  const people = await active(q, e.id); if (people.some(k => k.member_id === id)) throw new Reject(409, 'booked', 'Anda sudah terdaftar di kelas ini.'); if (people.length < e.capacity) throw new Reject(409, 'not_full', 'Kelas ini masih punya tempat. Langsung pesan saja.');
+  const date = localDate(e.start, TZ(ctx)), no = await whyNot(q, id, date); if (no) throw no; await pick(q, ctx, id, e, date); if (await clashing(q, id, e)) throw new Reject(409, 'clash', CLASH.booking_member);
+  if ((await q.one('select count(*)::int as n from waitlist w join event e on e.id = w.event_id where w.member_id = $1 and w.event_id <> $2 and lower(e.during) > $3', [id, eventId, ctx.now])).n >= MAX_WAIT) throw new Reject(409, 'too_many', `Paling banyak ${MAX_WAIT} daftar tunggu sekaligus.`);
+  await q.query('insert into waitlist (gym_id, event_id, member_id, created_at) values ($1,$2,$3,$4) on conflict do nothing', [ctx.gym.id, eventId, id, ctx.now]); return { ok: true };
+}
+/** Jadwalnya dikunci, supaya keluar dan mendapat tempat tidak terjadi bersamaan. Yang sudah dipesankan harus tahu, karena kuotanya terpakai. */
+export async function leaveWait(q, ctx, eventId) {
+  await lockEvent(q, eventId); const r = await q.rows('delete from waitlist where event_id = $1 and member_id = $2 returning 1 as x', [eventId, ctx.member.id]);
+  if (!r.length && (await active(q, eventId)).some(k => k.member_id === ctx.member.id)) throw new Reject(409, 'booked', 'Anda sudah mendapat tempat di kelas ini. Bila tidak jadi ikut, batalkan dari Jadwal.'); return { ok: true };
+}
+/**
+ * Mengisi tempat kosong dari daftar tunggu, sesuai urutan. Yang syaratnya belum terpenuhi dilewati dan tetap menunggu.
+ * Mendekati dan setelah batas pembatalan tidak ada yang dipesankan otomatis. Semua yang menunggu diberi tahu dan boleh berebut.
+ */
+export async function fillSeats(q, ctx, eventId) {
+  const e = await lockEvent(q, eventId); if (e.kind !== 'class' || e.status !== 'planned' || e.start <= ctx.now) return 0; let left = e.capacity - (await active(q, eventId)).length, n = 0; if (left <= 0) return 0;
+  const sys = { ...ctx, member: null, actorId: null, auto: true }, date = localDate(e.start, TZ(ctx)), cancel = ctx.gym.rules.cancelHours * 36e5, late = e.start - ctx.now < cancel + GRACE_HOURS * 36e5, lost = e.start - ctx.now < cancel;
+  for (const w of await q.rows('select * from waitlist where event_id = $1 order by created_at, member_id', [eventId])) {
+    if (left <= 0) break;
+    if (late) { if (w.told !== 'open') { await tell(q, sys, w.member_id, 'schedule', `Ada tempat kosong di ${e.name}`, `${when(ctx, e.start)}. Siapa cepat, dia dapat.${lost ? ' Batas pembatalannya sudah lewat, jadi kuota hangus bila dibatalkan.' : ''}`); await told(q, w, 'open'); } continue; }
+    await lockMember(q, w.member_id); let no = await whyNot(q, w.member_id, date); if (!no && await clashing(q, w.member_id, e)) no = new Reject(409, 'clash', 'Anda punya jadwal lain di jam itu.');
+    if (!no) try { await pick(q, sys, w.member_id, e, date); } catch (x) { if (!(x instanceof Reject)) throw x; no = x; }
+    if (no) { if (w.told !== 'skip') { await tell(q, sys, w.member_id, 'schedule', `Giliran Anda di ${e.name} terlewat`, `${when(ctx, e.start)}. ${no.message} Anda tetap di daftar tunggu.`); await told(q, w, 'skip'); } continue; }
+    await book(q, sys, e, w.member_id); left--; n++;
+  }
+  return n;
+}
+const told = (q, w, v) => q.query('update waitlist set told = $3 where event_id = $1 and member_id = $2', [w.event_id, w.member_id, v]);
+/** Dijalankan berkala, supaya tempat yang kosong karena freeze, pengembalian uang, atau kuota yang baru dibeli ikut terisi. Setiap kelas diisi di transaksinya sendiri. */
+export async function waitingClasses(q, now) {
+  await q.query("delete from waitlist w using event e where e.id = w.event_id and (lower(e.during) <= $1 or e.status <> 'planned')", [now]); return (await q.rows('select distinct event_id from waitlist order by event_id')).map(x => x.event_id);
 }
 /** Dipakai freeze dan pengembalian uang: pemesanan di dalam rentang itu dibatalkan dan kuotanya kembali. `uncovered` hanya membatalkan tanggal yang tidak lagi punya membership aktif, `since` awal masa berlaku kuota yang kembali, dan `gone` tagihan yang kuotanya sebentar lagi diganti. Member sudah dikunci. */
 export async function releaseRange(q, ctx, memberId, from, to, why, { uncovered = false, since, gone = [] } = {}) {
@@ -280,7 +327,7 @@ export const upcoming = (q, ctx) => q.rows("select e.id, e.kind, e.name, b.name 
 
 /** Kelas di semua cabang dan jadwal milik member. Nama peserta lain tidak pernah dikirim. */
 export async function myCalendar(q, ctx, { from, to }) {
-  const ev = await q.rows(`select ${EVENT}, e.moved_at, k.id as booking_id, k.status as booking_status, k.created_at as booked_at, k.quota_kind ${JOIN} left join booking k on k.event_id = e.id and k.member_id = $4 and k.${LIVE} where ${INRANGE} and e.status = 'planned' and (k.id is not null or (e.kind = 'class' and b.active)) order by lower(e.during), e.name`, [from, to, TZ(ctx), ctx.member.id]), r = ctx.gym.rules;
+  const ev = await q.rows(`select ${EVENT}, e.moved_at, k.id as booking_id, k.status as booking_status, k.created_at as booked_at, k.quota_kind, (select count(*)::int from waitlist w where w.event_id = e.id) as waiting, (select 1 + (select count(*)::int from waitlist o where o.event_id = w.event_id and (o.created_at, o.member_id) < (w.created_at, w.member_id)) from waitlist w where w.event_id = e.id and w.member_id = $4) as my_place ${JOIN} left join booking k on k.event_id = e.id and k.member_id = $4 and k.${LIVE} where ${INRANGE} and e.status = 'planned' and (k.id is not null or (e.kind = 'class' and b.active)) order by lower(e.during), e.name`, [from, to, TZ(ctx), ctx.member.id]), r = ctx.gym.rules;
   return { rules: { cancelHours: r.cancelHours, swapLeft: Math.max(0, r.swapPerMonth - await movesUsed(q, ctx, ctx.member.id)), swapPerMonth: r.swapPerMonth, aheadDays: r.bookAheadDays, minutes: r.sessionMinutes, classQuota: r.classQuota === 'quota', returnDays: r.quotaReturnDays },
-    events: ev.map(({ moved_at, booking_id, booking_status, booked_at, quota_kind, cancel_reason, series_id, status, ...e }) => ({ ...e, booking: booking_id ? { id: booking_id, status: booking_status, quota: quota_kind, free: +e.start > +ctx.now && !!inTime(ctx, { start: e.start, moved_at }, { created_at: booked_at }) } : null })) };
+    events: ev.map(({ moved_at, booking_id, booking_status, booked_at, quota_kind, cancel_reason, series_id, status, my_place, ...e }) => ({ ...e, place: my_place, booking: booking_id ? { id: booking_id, status: booking_status, quota: quota_kind, free: +e.start > +ctx.now && !!inTime(ctx, { start: e.start, moved_at }, { created_at: booked_at }) } : null })) };
 }

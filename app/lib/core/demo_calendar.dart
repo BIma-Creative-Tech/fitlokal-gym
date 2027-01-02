@@ -99,6 +99,15 @@ class DemoCalendar {
     'leave': false,
     'series_id': series,
   };
+
+  /// Kelas penuh yang ditunggu member contoh. Selalu ada satu orang lain di depannya.
+  final _waits = <String>{};
+  List<Map> _waiting(Map e) => [
+    if (e['kind'] == 'class' && _of(e).length >= e['capacity']) ...[
+      {'id': 'm6', 'name': 'Lina Kartika', 'code': 'GM00007'},
+      if (_waits.contains(e['id'])) {'id': 'demo', 'name': 'Rani Puspita', 'code': 'GM00001'},
+    ],
+  ];
   Map<String, dynamic> _book(Map e, String m, String? kind) => {
     'id': uuid(),
     'event': e['id'],
@@ -371,6 +380,8 @@ class DemoCalendar {
             for (final e in range((e) => e['kind'] == 'class' || _mine(e) != null))
               {
                 ...e,
+                'waiting': _waiting(e).length,
+                'place': _waits.contains(e['id']) ? 2 : null,
                 'booking': switch (_mine(e)) {
                   final k? => {'id': k['id'], 'status': k['status'], 'quota': k['quota_kind'], 'free': _free(e)},
                   null => null,
@@ -384,6 +395,12 @@ class DemoCalendar {
         final k = _book(e, 'demo', _take(['class']));
         _books.add(k);
         return {'id': k['id']};
+      case ('POST', ['my', 'waitlist']):
+        _waits.add(b['eventId']);
+        return {'ok': true};
+      case ('DELETE', ['my', 'waitlist', final id]):
+        _waits.remove(id);
+        return {'ok': true};
       case ('POST', ['my', 'pt']):
         final kind = _take(['free', 'pt']), e = _pt(b), k = _book(e, 'demo', kind);
         _books.add(k);
@@ -476,6 +493,7 @@ class DemoCalendar {
         final e = _find(id);
         return {
           ..._view(e),
+          'waiting': _waiting(e),
           'people': [
             for (final x in _of(e)) {...x, 'late': !_free(e)},
           ],

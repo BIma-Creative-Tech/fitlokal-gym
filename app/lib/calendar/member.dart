@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/api.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/util.dart';
@@ -62,7 +63,8 @@ class _MemberCalendarState extends State<MemberCalendar> {
         final s = AppState.of(context), r = d['rules'] as Map, all = d['events'] as List, q = s.my['quota'] ?? const {};
         final l = [
           for (final e in all)
-            if (e['booking'] != null || !_mine && (_branch == null || e['branch_id'] == _branch)) e,
+            if (e['booking'] != null || e['place'] != null || !_mine && (_branch == null || e['branch_id'] == _branch))
+              e,
         ];
         final today = eventsOn(l, _day),
             branches = _branches..addAll({for (final e in all) e['branch_id'] as String: '${e['branch']}'});
@@ -150,7 +152,12 @@ class _MemberCalendarState extends State<MemberCalendar> {
   );
 
   Widget _status(Map e) => switch (e['booking']?['status']) {
-    null => startOf(e).isBefore(gymNow()) ? const Pill('Sudah mulai') : const Pill('Bisa dipesan'),
+    null =>
+      startOf(e).isBefore(gymNow())
+          ? const Pill('Sudah mulai')
+          : e['place'] != null
+          ? Pill('Menunggu, urutan ${e['place']}', Mood.warn)
+          : const Pill('Bisa dipesan'),
     'attended' => const Pill('Hadir', Mood.good),
     'no_show' => const Pill('Tidak datang', Mood.bad),
     _ => const Pill('Sudah dipesan', Mood.good),
@@ -214,6 +221,17 @@ class _Detail extends StatelessWidget {
       ),
       if (!pt) Align(alignment: Alignment.centerLeft, child: seats(e)),
       if (b == null && future) ...[
+        if (full && !tooFar) ...[
+          if (e['place'] != null)
+            Note('Anda di daftar tunggu, urutan ${e['place']} dari ${e['waiting']}.')
+          else if (e['waiting'] > 0)
+            Muted('${e['waiting']} orang sedang menunggu.'),
+          Muted(
+            'Bila ada yang batal, tempatnya otomatis dipesankan sesuai urutan'
+            '${rules['classQuota'] == true ? ' dan 1 kuota kelas terpakai' : ''}. '
+            'Mulai ${rules['cancelHours'] + 2} jam sebelum kelas, Anda hanya diberi tahu dan memesan sendiri.',
+          ),
+        ],
         if (tooFar) Muted('Pemesanan dibuka ${rules['aheadDays']} hari sebelum jadwal.'),
         if (!tooFar && !full)
           Muted(
@@ -221,15 +239,37 @@ class _Detail extends StatelessWidget {
                 ? 'Memakai 1 kuota kelas. Sisa Anda ${s.my['quota']?['class'] ?? 0}.'
                 : 'Kelas gratis untuk membership aktif.',
           ),
-        BusyButton(
-          full ? 'Kelas penuh' : 'Pesan tempat',
-          full || tooFar
-              ? null
-              : () async {
-                  await s.ask('POST', '/my/bookings', {'eventId': e['id']});
-                  if (context.mounted) close('${e['name']} dipesan');
-                },
-        ),
+        if (full && e['place'] == null)
+          BusyButton(
+            'Masuk daftar tunggu',
+            tooFar
+                ? null
+                : () async {
+                    await s.ask('POST', '/my/waitlist', {'eventId': e['id']});
+                    if (context.mounted) close('Anda masuk daftar tunggu');
+                  },
+          )
+        else if (!full)
+          BusyButton(
+            'Pesan tempat',
+            tooFar
+                ? null
+                : () async {
+                    await s.ask('POST', '/my/bookings', {'eventId': e['id']});
+                    if (context.mounted) close('${e['name']} dipesan');
+                  },
+          ),
+        if (e['place'] != null)
+          BusyButton('Keluar dari daftar tunggu', () async {
+            try {
+              await s.ask('DELETE', '/my/waitlist/${e['id']}');
+              if (context.mounted) close('Anda keluar dari daftar tunggu');
+            } on ApiError catch (x) {
+              // Sudah dipesankan sementara layar ini terbuka. Kalender dimuat ulang supaya pesanannya terlihat.
+              if (x.code != 'booked') rethrow;
+              if (context.mounted) close(x.message);
+            }
+          }, outlined: true),
       ],
       if (b != null && b['status'] == 'booked' && future) ...[
         if (b['free'] != true && quota != null)

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app/calendar/common.dart';
 import 'package:gym_app/calendar/staff.dart';
 import 'package:gym_app/core/alerts.dart';
+import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/state.dart';
 import 'package:gym_app/core/util.dart';
 import 'package:gym_app/core/widgets.dart';
@@ -20,6 +21,30 @@ Future<void> kalender(WidgetTester t) async {
 }
 
 Future<void> hariKe(WidgetTester t, String iso) => tekan(t, find.byKey(ValueKey('hari-$iso')));
+
+/// Kalender dengan satu tempat kosong di kelas yang sedang ditunggu member, dan server yang menolak keluar karena sudah dipesankan.
+class _WaitApi extends RecordApi {
+  _WaitApi({this.booked = false});
+  final bool booked;
+  @override
+  Future<dynamic> call(String method, String path, [Object? body]) async {
+    if (booked && method == 'DELETE' && path.startsWith('/my/waitlist/')) {
+      sent['$method $path'] = body;
+      throw ApiError(
+        'booked',
+        'Anda sudah mendapat tempat di kelas ini. Bila tidak jadi ikut, batalkan dari Jadwal.',
+        409,
+      );
+    }
+    final r = await super.call(method, path, body);
+    if (method == 'GET' && path.startsWith('/my/calendar')) {
+      for (final e in r['events']) {
+        if (e['place'] != null) e['taken'] = e['capacity'] - 1;
+      }
+    }
+    return r;
+  }
+}
 
 void main() {
   setUpAll(fonts);
@@ -117,12 +142,23 @@ void main() {
     expect(kuota(), 2);
   });
 
-  testWidgets('member: kelas penuh tidak bisa dipesan, sesi PT memakai sesi gratis dulu', (t) async {
-    final s = await start(t);
+  testWidgets('member: kelas penuh masuk daftar tunggu, sesi PT memakai sesi gratis dulu', (t) async {
+    final api = RecordApi(), s = await start(t, api: api);
     await kalender(t);
     await hariKe(t, '2027-01-09');
     await tekan(t, find.text('Body Combat'));
-    expect(t.widget<BusyButton>(find.widgetWithText(BusyButton, 'Kelas penuh')).onPressed, isNull);
+    expect(find.text('Pesan tempat'), findsNothing);
+    await tekan(t, find.text('Masuk daftar tunggu'));
+    expect(api.sent.keys, contains('POST /my/waitlist'));
+    await show(t, find.text('Menunggu, urutan 2'));
+    await tekan(t, find.text('Menunggu, urutan 2'));
+    expect(find.text('Anda di daftar tunggu, urutan 2 dari 2.'), findsOneWidget);
+    await shot(t, 'tunggu-member');
+    await tekan(t, find.text('Keluar dari daftar tunggu'));
+    expect(find.text('Menunggu, urutan 2'), findsNothing);
+    await show(t, find.textContaining('Body Combat'));
+    await tekan(t, find.textContaining('Body Combat'));
+    expect(find.text('Masuk daftar tunggu'), findsOneWidget);
     await mundur(t);
     await show(t, find.text('Pesan sesi PT'));
     await tekan(t, find.text('Pesan sesi PT'));
@@ -134,6 +170,28 @@ void main() {
     expect(s.my['quota'], containsPair('free', 0));
     expect(s.schedule.first['name'], 'PT bersama Coach Arga');
   });
+
+  for (final booked in [false, true]) {
+    testWidgets('member: bisa keluar dari daftar tunggu walau ada tempat kosong, sudah dipesankan: $booked', (t) async {
+      final api = _WaitApi(booked: booked);
+      await start(t, api: api);
+      await kalender(t);
+      await hariKe(t, '2027-01-09');
+      await tekan(t, find.text('Body Combat'));
+      await tekan(t, find.text('Masuk daftar tunggu'));
+      await show(t, find.text('Menunggu, urutan 2'));
+      await tekan(t, find.text('Menunggu, urutan 2'));
+      expect(find.text('Pesan tempat'), findsOneWidget);
+      api.sent.clear();
+      await tekan(t, find.text('Keluar dari daftar tunggu'));
+      expect(api.sent.keys.where((k) => k.startsWith('DELETE /my/waitlist/')), hasLength(1));
+      expect(api.sent.keys.where((k) => k.startsWith('GET /my/calendar')), isNotEmpty); // kalender dimuat ulang
+      expect(
+        find.textContaining(booked ? 'Anda sudah mendapat tempat' : 'Anda keluar dari daftar tunggu'),
+        findsOneWidget,
+      );
+    });
+  }
 
   testWidgets('member: batal setelah batas waktu diberi tahu kuotanya hangus', (t) async {
     final s = await start(t);

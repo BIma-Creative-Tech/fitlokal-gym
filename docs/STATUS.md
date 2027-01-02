@@ -47,7 +47,7 @@ Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasil
 
 Belum diuji: kamera scan dan tombol WhatsApp di ponsel asli.
 
-Belum: push notification, kirim rutinitas ke teman, bandingkan latihan, Health Connect. Layar freeze di aplikasi juga belum ada.
+Belum: push notification, kirim rutinitas ke teman, bandingkan latihan, Health Connect.
 
 Teks pemberitahuan privasi di aplikasi masih rancangan dan perlu diperiksa penasihat hukum sebelum dipakai.
 
@@ -55,6 +55,7 @@ Teks pemberitahuan privasi di aplikasi masih rancangan dan perlu diperiksa penas
 Sudah ada dan lolos test:
 - Satu kalender untuk semua peran. Member melihat kelas di semua cabang dan jadwalnya sendiri, coach melihat jadwalnya, admin mengelola cabangnya, dan pemilik melihat semuanya.
 - Kelas dengan ruang, instruktur, jumlah tempat, dan pengulangan mingguan. Minggu yang bentrok disebutkan tanggalnya dan bisa dilewati. Coach atau ruang juga bisa ditutup untuk waktu tertentu.
+- Freeze di aplikasi: member mengajukan dan membatalkan pengajuan di Profil, admin dan pemilik memutuskan, mencatat langsung, atau menghentikannya dari halaman member. Batas harinya bisa diubah di menu Aturan.
 - Kelas penuh punya daftar tunggu. Saat ada tempat, yang menunggu paling lama otomatis dipesankan dan diberi tahu. Yang kuotanya habis atau jadwalnya bentrok dilewati, tetapi tetap menunggu. Setelah batas pembatalan lewat, tempat kosong hanya diumumkan dan member memesan sendiri, karena kuotanya tidak bisa kembali lagi. Paling banyak 5 kelas ditunggu sekaligus.
 - Jam kerja coach per cabang. Member memesan sesi PT hanya di jam kosong. Staf boleh menjadwalkan di luar jam kerja dengan peringatan. Jam kerja tidak bisa diubah selama masih ada sesi di jam itu.
 - Coach, ruang, dan member tidak bisa punya dua jadwal di waktu yang sama. Ini dijaga database, jadi pemesanan yang bersamaan juga aman.

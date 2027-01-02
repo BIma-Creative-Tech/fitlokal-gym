@@ -6,6 +6,7 @@ import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
+import '../screens/freeze.dart';
 import '../screens/account.dart';
 import 'attendance.dart';
 import 'billing.dart';
@@ -33,6 +34,7 @@ final pages = <String, StaffPage>{
   'member': StaffPage('Member', Icons.people_outline, MembersScreen.new),
   'daftar': StaffPage('Pendaftaran', Icons.person_add_outlined, RegistrationsScreen.new),
   'habis': StaffPage('Hampir habis', Icons.event_busy_outlined, ExpiringScreen.new),
+  'freeze': StaffPage('Freeze member', Icons.ac_unit, FreezeRequests.new),
   'tagihan': StaffPage('Tagihan', Icons.receipt_long_outlined, InvoicesScreen.new),
   'paket': StaffPage('Paket dan harga', Icons.sell_outlined, PackagesScreen.new),
   'alat': StaffPage('Alat gym', Icons.fitness_center, EquipmentScreen.new),
@@ -67,14 +69,14 @@ const _groups = {
   'admin': {
     'Meja depan': ['hari', 'scan', 'absen', 'cuti', 'gajiku'],
     'Jadwal': ['kalender', 'sesi', 'ruang'],
-    'Member': ['member', 'daftar', 'habis'],
+    'Member': ['member', 'daftar', 'habis', 'freeze'],
     'Penjualan': ['tagihan', 'paket'],
     'Lainnya': ['alat', 'akun'],
   },
   'owner': {
     'Bisnis': ['dashboard', 'tagihan', 'paket'],
     'Jadwal': ['kalender', 'sesi', 'ruang'],
-    'Member': ['member', 'daftar', 'habis', 'scan'],
+    'Member': ['member', 'daftar', 'habis', 'freeze', 'scan'],
     'Tim': ['setuju', 'kehadiran', 'cutitim', 'gaji', 'staf', 'aturan'],
     'Lainnya': ['alat', 'akun'],
   },

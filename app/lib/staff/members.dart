@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
 import 'billing.dart';
+import '../screens/freeze.dart';
 import 'common.dart';
 
 void openMember(BuildContext context, String id, [Future<void> Function()? after]) =>
@@ -259,6 +260,8 @@ class _Detail extends StatelessWidget {
             Text(
               active
                   ? 'Aktif sampai ${tglIso(ms['until'])}, ${hariLagi(ms['until']).toLowerCase()}'
+                  : ms['frozen'] == true
+                  ? 'Sedang freeze sampai ${tglIso(ms['freeze']['ends'])}'
                   : m['status'] == 'registered'
                   ? 'Baru mendaftar, belum ada pembayaran'
                   : 'Membership tidak aktif',
@@ -310,6 +313,21 @@ class _Detail extends StatelessWidget {
               for (final p in ms['periods'])
                 Line('${tglIso(p['start'])} – ${tglIso(p['ends'])}', '${p['days']} hari, nilai ${rp(p['value'])}'),
             ], empty: 'Belum ada masa aktif yang berjalan.'),
+            if (m['status'] == 'joined')
+              Line(
+                'Freeze',
+                ms['freeze'] == null ? 'Tidak ada yang dijadwalkan' : freezeText(ms['freeze']),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => MemberFreezes(_id, '${m['name']}', active: ms['until'] != null),
+                    ),
+                  );
+                  await reload();
+                },
+              ),
           ],
         ),
         Panel(

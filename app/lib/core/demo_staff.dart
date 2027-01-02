@@ -2,6 +2,8 @@ import 'api.dart';
 import 'demo_calendar.dart';
 import 'util.dart';
 
+const demoFreezeRules = {'freezeMinDays': 7, 'freezeMaxDays': 30, 'freezeDaysPerYear': 60, 'freezeAheadDays': 60};
+
 /// Data tiruan untuk menu coach, admin, dan pemilik. Semua nama, nomor, dan angka di sini contoh.
 class DemoStaff {
   DemoStaff(this.packages, this.trainingDocs, this.calendar);
@@ -19,6 +21,7 @@ class DemoStaff {
   ];
   final _rules = <String, dynamic>{
     ...{'cancelHours': 5, 'swapPerMonth': 2, 'quotaReturnDays': 30, 'freeCommission': 50, 'radius': 100},
+    ...demoFreezeRules,
     ...{'sessionMinutes': 60, 'bookAheadDays': 30, 'classQuota': 'quota'},
     ...{'pointVisit': 20, 'streakDays': 1, 'streakWeeks': 4, 'pointStreak': 50, 'pointReferral': 150, 'pointDays': 365},
     ...{'scanPerDay': 10, 'scanPerMonth': 3000, 'photoMax': 60, 'otpPerDay': 200, 'upgradeCredit': 'per_day'},
@@ -309,6 +312,36 @@ class DemoStaff {
     return null;
   }
 
+  // ---- freeze
+  late final _freezes = <Map<String, dynamic>>[
+    {
+      ...{'id': 'f1', 'member_id': 'm2', 'name': 'Sinta Maharani', 'code': 'GM00003', 'branch': 'Cabang A'},
+      ...{'start': _on(5), 'ends': _on(18), 'days': 14, 'reason': 'Operasi gigi', 'note': null},
+      ...{'status': 'pending', 'decision_note': null},
+    },
+  ];
+  Object? _freeze(String method, List<String> p, Map b) {
+    switch ((method, p)) {
+      case ('GET', ['freezes']):
+        return _freezes.where((x) => x['status'] == 'pending').toList();
+      case ('GET', ['members', final id, 'freezes']):
+        return _freezes.where((x) => x['member_id'] == id).toList();
+      case ('POST', ['members', final id, 'freezes']):
+        final a = DateTime.parse(b['start']);
+        _freezes.insert(0, {
+          ...{'id': uuid(), 'member_id': id, 'status': 'approved', 'decision_note': null},
+          ...b,
+          'ends': isoDay(DateTime(a.year, a.month, a.day + (b['days'] as int) - 1)),
+        });
+        return _freezes.first;
+      case ('POST', ['freezes', final id, final what]):
+        return _freezes.firstWhere((x) => x['id'] == id)
+          ..['status'] = what == 'end' ? 'cancelled' : (b['approve'] == true ? 'approved' : 'rejected')
+          ..['decision_note'] = b['note'];
+    }
+    return null;
+  }
+
   // ---- gaji
   final _schemes = <String, Map<String, dynamic>>{
     'c1': {'base': 2500000, 'daily': 50000, 'per_session': 100000},
@@ -381,6 +414,7 @@ class DemoStaff {
     final u = Uri.parse(path), p = u.pathSegments, q = (u.queryParameters['q'] ?? '').toLowerCase();
     if (method == 'GET' && path == '/packages') return packages;
     if (_attendance(method, p, b) case final r?) return r;
+    if (_freeze(method, p, b) case final r?) return r;
     if (_payroll(method, p, b, u.queryParameters['month']) case final r?) return r;
     if (calendar.answer(method, path, b, role) case final r?) return r;
     final open = _invoices.where((i) => _own || i['branch'] == 'Cabang A');

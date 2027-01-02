@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
 import 'billing.dart';
+import 'attendance.dart';
 import 'common.dart';
 import 'shell.dart';
 
@@ -182,12 +183,19 @@ class ApprovalsScreen extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Loaded(
-    (s) => s.ask('GET', '/refunds'),
-    (context, d, reload) => PageList(
+  Widget build(
+    BuildContext context,
+  ) => Loaded((s) => Future.wait([s.ask('GET', '/refunds'), s.ask('GET', '/attendance/pending')]), (
+    context,
+    all,
+    reload,
+  ) {
+    final d = all[0] as List, wait = all[1] as List;
+    return PageList(
       onRefresh: reload,
       children: [
-        if ((d as List).isEmpty) const Muted('Tidak ada yang menunggu persetujuan Anda.'),
+        if (d.isEmpty && wait.isEmpty) const Muted('Tidak ada yang menunggu persetujuan Anda.'),
+        for (final x in wait) AttendanceReviewCard(x, reload),
         for (final x in d)
           Panel(
             title: 'Pengembalian uang',
@@ -218,6 +226,6 @@ class ApprovalsScreen extends StatelessWidget {
             ],
           ),
       ],
-    ),
-  );
+    );
+  });
 }

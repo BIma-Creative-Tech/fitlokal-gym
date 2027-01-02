@@ -62,13 +62,18 @@ Sudah ada dan lolos test:
 - Bila gym memindahkan atau membatalkan jadwal, peserta diberi tahu. Kuota selalu kembali saat gym membatalkan, dan peserta boleh membatalkan jadwal yang dipindah kapan saja sebelum mulai. Freeze dan pengembalian uang membatalkan jadwal di rentangnya.
 - Coach atau admin mencatat hadir dan tidak datang, bisa dibetulkan sampai 7 hari.
 - Pengingat di ponsel member 2 jam sebelum jadwal.
+- Absensi coach dan admin dengan foto kamera depan dan lokasi ponsel, masuk dan pulang, lengkap dengan riwayat. Di luar radius atau saat GPS lemah, alasan wajib diisi. Absen seperti itu, lokasi palsu, lupa absen pulang, dan cabang yang titiknya belum diatur diperiksa pemilik.
+- Foto absensi dienkripsi dan hanya bisa dibuka pemilik dan orangnya sendiri. Foto dan titik lokasi dihapus setelah 90 hari, jam dan jaraknya tetap. Absensi butuh `PHOTO_KEY`.
+- Titik lokasi cabang disimpan pemilik dari ponselnya saat berada di cabang.
 - Lama sesi, batas batal, jumlah tukar hari, masa pemesanan, dan kuota kelas diatur pemilik.
 
 Coach belum punya kotak pemberitahuan. Jadwal yang baru dipesan atau dibatalkan member terlihat saat coach membuka kalender.
 
-Belum: absensi, cuti, gaji, penilaian sesi oleh member, daftar tunggu kelas penuh, dan kalender di web admin.
+Belum diuji: GPS dan kamera depan di ponsel asli.
+
+Belum: cuti, gaji, penilaian sesi oleh member, daftar tunggu kelas penuh, dan kalender di web admin.
 
 ## Berikutnya
 - M2: sisa di atas.
-- M3: absensi, cuti, gaji.
+- M3: cuti, gaji.
 - M4: dashboard pemilik yang lebih lengkap, toko, voucher, penawaran, tukar poin, badge, challenge antar cabang.

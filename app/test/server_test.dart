@@ -313,6 +313,42 @@ void main() {
     expect(phone.workouts.single.coach, 'Coach Arga');
     expect(phone.my['coach']['name'], 'Coach Arga');
 
+    // Absensi: di luar radius meminta alasan, lalu diperiksa pemilik.
+    final home = tr.branches.first['id'], jpeg = base64Encode([0xff, 0xd8, 0xff, 0xe0, ...List.filled(200, 7)]);
+    await own.ask('PUT', '/branches/$home/point', {'lat': -6.2, 'lon': 106.8});
+    expect((await own.ask('GET', '/branches/points') as List).firstWhere((x) => x['id'] == home)['lat'], -6.2);
+    Map<String, dynamic> absen(double lat, [String? reason]) => {
+      'branchId': home,
+      'lat': lat,
+      'lon': 106.8,
+      'accuracy': 12.5,
+      'mocked': false,
+      'image': jpeg,
+      'reason': ?reason,
+    };
+    await expectLater(
+      tr.ask('POST', '/my/attendance/in', absen(-6.3)),
+      throwsA(isA<ApiError>().having((e) => e.code, 'code', 'need_reason')),
+    );
+    final a = await tr.ask('POST', '/my/attendance/in', absen(-6.3, 'Antar member ke klinik'));
+    expect((await tr.ask('GET', '/my/attendance'))['open']['id'], a['id']);
+    await tr.ask('POST', '/my/attendance/out', absen(-6.2));
+    expect((await own.ask('GET', '/attendance/pending') as List).any((x) => x['id'] == a['id']), true);
+    expect((await own.ask('GET', '/attendance/${a['id']}/photo/in'))['image'], jpeg);
+    await own.ask('POST', '/attendance/${a['id']}/decide', {'approve': true});
+    final done = (await own.ask(
+      'GET',
+      '/attendance?${rangeQuery(addDays(now(), -1), addDays(now(), 1))}',
+    )).firstWhere((x) => x['id'] == a['id']);
+    expect(
+      [done['status'], done['in_flags'], done['photos']],
+      [
+        'approved',
+        ['outside'],
+        ['in', 'out'],
+      ],
+    );
+
     // Kalender: jam kerja, ruang, kelas, lalu member memesan dan menukar.
     final hari = rangeQuery(addDays(now(), -1), addDays(now(), 40)), branch = adm.branches.first['id'];
     final coach = (await adm.ask('GET', '/trainers')).firstWhere((x) => x['name'] == 'Coach Arga');

@@ -35,8 +35,18 @@ Future<AppState> masuk(
   Api? api,
   MemoryDisk? disk,
   Widget Function(ValueChanged<String>)? scanner,
+  Future<Fix> Function()? locate,
 }) async {
-  final s = await open(t, scale: scale, mode: mode, width: width, api: api, disk: disk, scanner: scanner);
+  final s = await open(
+    t,
+    scale: scale,
+    mode: mode,
+    width: width,
+    api: api,
+    disk: disk,
+    scanner: scanner,
+    locate: locate,
+  );
   await t.ensureVisible(find.widgetWithText(ActionChip, role));
   await t.pumpAndSettle();
   await t.tap(find.widgetWithText(ActionChip, role));
@@ -202,7 +212,7 @@ void main() {
     await tekan(t, find.text('Setujui').hitTestable());
     await tekan(t, find.textContaining('Setujui Rp'));
     expect(api.sent['POST /refunds/r1/decide'], {'approve': true});
-    expect(find.text('Tidak ada yang menunggu persetujuan Anda.'), findsOneWidget);
+    expect(find.text('Pengembalian uang'), findsNothing);
     await menu(t, 'Aturan');
     await tekan(t, find.text('Jadwal dan absensi'));
     await t.enterText(find.widgetWithText(TextField, 'Radius absensi (meter)'), '150');

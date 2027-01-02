@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import 'core/alerts.dart';
+import 'core/api.dart';
 
 /// Notifikasi lokal Android. Jadwalnya disimpan plugin dan dipasang lagi setelah ponsel dinyalakan ulang.
 class AndroidAlerts extends Alerts {
@@ -180,4 +182,27 @@ class _QrCameraState extends State<QrCamera> {
       ),
     ),
   );
+}
+
+/// Lokasi sekarang dari GPS. Hanya dibaca saat tombol absen ditekan, tidak pernah di latar belakang.
+Future<Fix> readLocation() async {
+  if (!await Geolocator.isLocationServiceEnabled()) {
+    throw ApiError('gps', 'Nyalakan lokasi di ponsel dulu, lalu coba lagi.');
+  }
+  var p = await Geolocator.checkPermission();
+  if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
+  if (p == LocationPermission.denied) throw ApiError('gps', 'Izin lokasi dibutuhkan untuk absen.');
+  if (p == LocationPermission.deniedForever) {
+    throw ApiError('gps', 'Izinkan lokasi lewat Pengaturan ponsel, Aplikasi, Izin.');
+  }
+  try {
+    final x = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)),
+    );
+    return (lat: x.latitude, lon: x.longitude, accuracy: x.accuracy, mocked: x.isMocked);
+  } on TimeoutException {
+    throw ApiError('gps', 'Lokasi belum ditemukan. Coba lagi di dekat jendela atau di luar ruangan.');
+  } on LocationServiceDisabledException {
+    throw ApiError('gps', 'Nyalakan lokasi di ponsel dulu, lalu coba lagi.');
+  }
 }

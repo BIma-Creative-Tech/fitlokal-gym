@@ -56,6 +56,8 @@ class AppState extends ChangeNotifier {
     void Function(bool hide)? hideScreen,
     Future<bool> Function(String url)? openLink,
     this.scanner,
+    this.selfie,
+    this.locate,
   }) : pickPhoto = pickPhoto ?? ((_) async => null),
        shareText = shareText ?? ((_) async {}),
        alerts = alerts ?? Alerts(),
@@ -78,6 +80,10 @@ class AppState extends ChangeNotifier {
 
   /// Kamera pembaca QR. Null di test.
   final Widget Function(ValueChanged<String> onCode)? scanner;
+
+  /// Foto dengan kamera depan dan lokasi ponsel, untuk absensi karyawan.
+  final Future<Uint8List?> Function()? selfie;
+  final Future<Fix> Function()? locate;
 
   final Alerts alerts;
   final PhotoBox photos;

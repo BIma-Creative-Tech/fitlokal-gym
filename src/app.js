@@ -11,6 +11,7 @@ import * as train from './training.js';
 import * as coach from './coach.js';
 import { expiring, report } from './report.js';
 import * as cal from './calendar.js';
+import * as att from './attendance.js';
 import { markRead, notices } from './notices.js';
 import * as photo from './photos.js';
 import * as otp from './otp.js';
@@ -233,6 +234,18 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   on('POST', '/my/pt', ME, ({ q, ctx, req }) => cal.bookPt(q, ctx, parse(cal.body.pt, req.body), ctx.member.id));
   on('POST', '/my/bookings/:id/cancel', ME, ({ q, ctx, req }) => cal.cancelMine(q, ctx, req.params.id));
   on('POST', '/my/bookings/:id/move', ME, ({ q, ctx, req }) => cal.moveMine(q, ctx, req.params.id, parse(cal.body.move, req.body)));
+
+  // --- absensi karyawan
+  const CREW_IN = ['admin', 'trainer'], owner = ['owner'];
+  on('GET', '/my/attendance', CREW_IN, ({ q, ctx }) => att.mine(q, ctx));
+  on('POST', '/my/attendance/in', CREW_IN, ({ q, ctx, req }) => att.checkIn(q, ctx, photoKeys, parse(att.punchBody, req.body)));
+  on('POST', '/my/attendance/out', CREW_IN, ({ q, ctx, req }) => att.checkOut(q, ctx, photoKeys, parse(att.punchBody, req.body)));
+  on('GET', '/attendance', owner, ({ q, req }) => att.list(q, q1(req, att.listQuery)));
+  on('GET', '/attendance/pending', owner, ({ q }) => att.pending(q));
+  on('POST', '/attendance/:id/decide', owner, ({ q, ctx, req }) => att.decide(q, ctx, req.params.id, parse(S.decide, req.body)));
+  on('GET', '/attendance/:id/photo/:phase', CREW, ({ q, ctx, req }) => att.photo(q, ctx, photoKeys, req.params.id, parse(z.enum(['in', 'out']), req.params.phase)));
+  on('GET', '/branches/points', owner, ({ q }) => att.points(q));
+  on('PUT', '/branches/:id/point', owner, ({ q, ctx, req }) => att.setPoint(q, ctx, req.params.id, parse(att.pointBody, req.body)));
 
   // --- makanan
   on('GET', '/foods', ANY, ({ req }) => req.query.v === foods.version ? { version: foods.version } : foods);

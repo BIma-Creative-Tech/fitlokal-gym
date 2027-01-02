@@ -15,6 +15,7 @@ import { inviteAgain, lastMessage } from './wa.js';
 import * as reward from './rewards.js';
 import { calibrate, loadFoods } from './foods.js';
 import { giveBackScan, mimeOf, takeScan } from './vision.js';
+import * as frz from './freeze.js';
 
 const id = z.uuid(), text = (n, min = 1) => z.string().trim().min(min).max(n).refine(storable, 'Ada karakter yang tidak didukung.'), day = z.iso.date(), money = z.number().int().min(0).max(1e10), pts = z.number().int().min(0).max(1e5), GOAL = z.enum(['pemula', 'kurus', 'otot', 'kuat', 'sehat']);
 const consents = z.strictObject(Object.fromEntries(mem.CONSENTS.map(k => [k, z.boolean().optional()])));
@@ -37,13 +38,13 @@ const S = {
   decide: z.strictObject({ approve: z.boolean(), note: text(300).optional() }).refine(d => d.approve || d.note, 'Isi alasan penolakan.'),
   scan: z.strictObject({ branchId: id, token: text(120).optional(), memberId: id.optional() }).refine(s => !s.token !== !s.memberId, 'Kirim kode QR atau member.'),
   cond: z.strictObject({ phase: z.enum(['in', 'out']), energy: z.number().int().min(1).max(5).optional(), sleepHours: z.number().min(0).max(24).optional(), pain: text(100).optional(), weightKg: z.number().min(20).max(350).optional() }),
-  rules: z.strictObject({ cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6), photoMax: z.number().int().min(0).max(500), otpPerDay: z.number().int().min(0).max(1e5), pointVisit: pts, streakDays: z.number().int().min(1).max(7), streakWeeks: z.number().int().min(1).max(52), pointStreak: pts, pointReferral: pts, pointDays: z.number().int().min(30).max(1095) }).partial(),
+  rules: z.strictObject({ cancelHours: z.number().int().min(0).max(72), swapPerMonth: z.number().int().min(0).max(31), quotaReturnDays: z.number().int().min(1).max(365), freeCommission: z.number().int().min(0).max(100), radius: z.number().int().min(25).max(1000), upgradeCredit: z.enum(['per_day', 'none']), scanPerDay: z.number().int().min(0).max(50), scanPerMonth: z.number().int().min(0).max(1e6), photoMax: z.number().int().min(0).max(500), otpPerDay: z.number().int().min(0).max(1e5), pointVisit: pts, streakDays: z.number().int().min(1).max(7), streakWeeks: z.number().int().min(1).max(52), pointStreak: pts, pointReferral: pts, pointDays: z.number().int().min(30).max(1095), ...frz.freezeRules }).partial(),
   photo: z.strictObject({ image: z.base64().min(100).max(950_000, 'Foto terlalu besar.') }),
   consents,
 };
 const parse = (s, v) => { const r = s.safeParse(v ?? {}); if (!r.success) { const i = r.error.issues[0]; throw new Reject(400, 'invalid', /^(Invalid|Too|Unrecognized)/.test(i.message) ? `Isian ${i.path.join('.') || 'data'} tidak valid.` : i.message, { field: i.path.join('.') }); } return r.data; };
 /** Aturan yang ditambahkan setelah gym dibuat. Nilai di database menang. */
-const RULES = { scanPerDay: 10, scanPerMonth: 3000, photoMax: 60, otpPerDay: 300, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365 };
+const RULES = { scanPerDay: 10, scanPerMonth: 3000, photoMax: 60, otpPerDay: 300, pointVisit: 20, streakDays: 1, streakWeeks: 4, pointStreak: 50, pointReferral: 150, pointDays: 365, ...frz.FREEZE_RULES };
 const WEB = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
 export async function buildApp({ db, qrSecret, now = () => new Date(), vision = null, photoKeys = [], senders = new Map(), foods = loadFoods(), cookieSecure = true, trustProxy = false, logger = false, limits = { login: 10, register: 5, all: 300, token: 1500 } }) {
@@ -162,6 +163,12 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   on('POST', '/invoices/:id/refund', STAFF, async ({ q, ctx, req }) => { await invoiceFor(q, ctx, req.params.id); return bill.requestRefund(q, ctx, req.params.id, parse(S.refund, req.body)); });
   on('GET', '/refunds', ['owner'], ({ q }) => q.rows("select r.*, i.number, m.name, a.name as requester from refund r join invoice i on i.id = r.invoice_id join member m on m.id = i.member_id join account a on a.id = r.requested_by where r.status = 'pending' order by r.requested_at"));
   on('POST', '/refunds/:id/decide', ['owner'], ({ q, ctx, req }) => bill.decideRefund(q, ctx, req.params.id, parse(S.decide, req.body)));
+  on('GET', '/members/:id/freezes', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return frz.freezes(q, req.params.id); });
+  on('GET', '/freezes', STAFF, ({ q, ctx }) => frz.pending(q, ctx.me.branches));
+  on('POST', '/members/:id/freezes', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return frz.requestFreeze(q, ctx, req.params.id, parse(frz.freezeBody, req.body)); });
+  const freezeFor = async (q, ctx, i) => { const m = await frz.memberOf(q, i); if (!m) throw new Reject(404, 'not_found', 'Freeze tidak ditemukan.'); await memberFor(q, ctx, m); };
+  on('POST', '/freezes/:id/decide', STAFF, async ({ q, ctx, req }) => { await freezeFor(q, ctx, req.params.id); return frz.decideFreeze(q, ctx, req.params.id, parse(S.decide, req.body)); });
+  on('POST', '/freezes/:id/end', STAFF, async ({ q, ctx, req }) => { await freezeFor(q, ctx, req.params.id); return frz.endFreeze(q, ctx, req.params.id); });
   on('PATCH', '/rules', ['owner'], async ({ q, ctx, req }) => { const b = parse(S.rules, req.body), r = { ...ctx.gym.rules, ...b }; await q.query('update gym set rules = $2 where id = $1', [ctx.gym.id, r]); await bill.audit(q, ctx, 'rules.update', 'gym', ctx.gym.id, { from: ctx.gym.rules, to: r }); return r; });
   on('GET', '/registrations', STAFF, ({ q, ctx, req }) => mem.registrations(q, ctx.me.branches, Math.min(1e5, Math.max(0, parseInt(req.query.offset, 10) || 0))));
   on('POST', '/registrations/:id/done', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return mem.reapplyDone(q, ctx, req.params.id); });
@@ -200,6 +207,9 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   // --- aplikasi member
   on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id), photoEpoch: await photo.photoEpoch(q, ctx.member.id) }));
   on('POST', '/my/notices/read', ME, ({ q, ctx, req }) => markRead(q, ctx, parse(z.strictObject({ upTo: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }), req.body).upTo));
+  on('GET', '/my/freezes', ME, ({ q, ctx }) => frz.freezes(q, ctx.member.id, true));
+  on('POST', '/my/freezes', ME, ({ q, ctx, req }) => frz.requestFreeze(q, ctx, ctx.member.id, parse(frz.freezeBody, req.body)));
+  on('POST', '/my/freezes/:id/cancel', ME, ({ q, ctx, req }) => frz.endFreeze(q, ctx, req.params.id));
   on('GET', '/my/qr', ME, ({ ctx }) => qrToken(qrSecret, ctx.gym.id, ctx.member.id, +ctx.now));
   on('POST', '/my/invoices', ME, ({ q, ctx, req }) => bill.createInvoice(q, ctx, { memberId: ctx.member.id, ...parse(S.invoice, req.body) }));
   // Foto perkembangan: hanya pemiliknya, selalu terenkripsi di database, dan tidak boleh disimpan di cache perantara.

@@ -183,8 +183,8 @@ class _QrCameraState extends State<QrCamera> {
           padding: const EdgeInsets.all(20),
           child: Text(
             e.errorCode == MobileScannerErrorCode.permissionDenied
-                ? 'Izinkan kamera di Pengaturan ponsel, Aplikasi, supaya bisa scan. Sementara itu, cari nama member di bawah.'
-                : 'Kamera tidak bisa dibuka. Cari nama member di bawah.',
+                ? 'Izinkan kamera di Pengaturan ponsel, Aplikasi, supaya bisa scan. Sementara itu, kodenya bisa diketik.'
+                : 'Kamera tidak bisa dibuka. Kodenya bisa diketik.',
             style: const TextStyle(color: Colors.white),
             textAlign: TextAlign.center,
           ),

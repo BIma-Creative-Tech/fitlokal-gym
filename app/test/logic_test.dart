@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app/screens/training.dart' show codeFromQr;
 import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/store.dart';
 import 'package:gym_app/core/util.dart';
@@ -48,6 +49,15 @@ class FakeApi extends Api {
 }
 
 void main() {
+  test('kode rutinitas dari QR', () {
+    expect(codeFromQr('RUTINITAS:BAGAS23456'), 'BAGAS23456');
+    expect(codeFromQr(' rutinitas:bagas-23456 '), 'BAGAS23456');
+    expect(codeFromQr('BAGAS23456'), 'BAGAS23456');
+    for (final x in ['gym.1.abc', 'RUTINITAS:BAGAS2345', 'RUTINITAS:BAGAS23451', 'https://contoh.id']) {
+      expect(codeFromQr(x), isNull, reason: x);
+    }
+  });
+
   setUp(() => now = () => t0);
 
   test('setiap gerakan punya cara dan peraga', () {

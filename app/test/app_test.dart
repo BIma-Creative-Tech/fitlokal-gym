@@ -124,6 +124,7 @@ Future<AppState> start(
   Future<Uint8List?> Function(bool)? pick,
   HealthLink? health,
   PushLink? push,
+  Widget Function(ValueChanged<String>)? scanner,
 }) async {
   final s = await open(
     t,
@@ -137,6 +138,7 @@ Future<AppState> start(
     pick: pick,
     health: health,
     push: push,
+    scanner: scanner,
   );
   await t.tap(find.text('Coba dengan data contoh'));
   await t.pumpAndSettle();
@@ -400,6 +402,41 @@ void main() {
     await t.tap(find.text('Hentikan berbagi'));
     await t.pumpAndSettle();
     await expectLater(s.readShare('RANYKDEZ22'), throwsA(isA<ApiError>()));
+    await t.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('rutinitas: QR ditampilkan saat mengirim dan bisa di-scan teman', (t) async {
+    late ValueChanged<String> lihat;
+    final s = await start(
+      t,
+      scanner: (f) {
+        lihat = f;
+        return const SizedBox();
+      },
+    );
+    await tab(t, 'Latihan');
+    await t.tap(find.text('Rutinitas'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Pakai kode'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Scan QR'));
+    await t.pumpAndSettle();
+    lihat('gym.1.abc'); // QR check-in
+    await t.pumpAndSettle();
+    expect(find.textContaining('Ini bukan QR rutinitas'), findsOneWidget);
+    lihat('RUTINITAS:BAGAS23456');
+    lihat('RUTINITAS:BAGAS23456'); // kamera melapor beberapa kali, layar hanya ditutup sekali
+    await t.pumpAndSettle();
+    expect(find.text('Dari Bagas.'), findsOneWidget);
+    await t.tap(find.text('Tambahkan'));
+    await t.pumpAndSettle();
+    final r = s.routines.singleWhere((r) => r.name == 'Kaki Coach Bagas');
+    await show(t, find.byTooltip('Pilihan ${r.name}').first);
+    await t.tap(find.byTooltip('Pilihan ${r.name}').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Kirim ke teman'));
+    await t.pumpAndSettle();
+    expect(find.bySemanticsLabel('QR rutinitas ${r.name}'), findsOneWidget);
     await t.pump(const Duration(seconds: 4));
   });
 

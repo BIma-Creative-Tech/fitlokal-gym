@@ -11,6 +11,7 @@ import 'alerts.dart';
 import 'api.dart';
 import 'health.dart';
 import 'photos.dart';
+import 'push.dart';
 import 'store.dart';
 import 'util.dart';
 
@@ -43,7 +44,9 @@ class AppState extends ChangeNotifier {
     PhotoBox? photos,
     void Function(bool hide)? hideScreen,
     HealthLink? health,
+    PushLink? push,
   }) : health = health ?? NoHealthLink(),
+       push = push ?? NoPushLink(),
        pickPhoto = pickPhoto ?? ((_) async => null),
        shareText = shareText ?? ((_) async {}),
        alerts = alerts ?? Alerts(),
@@ -68,6 +71,9 @@ class AppState extends ChangeNotifier {
   final void Function(bool hide) hideScreen;
 
   final HealthLink health;
+  final PushLink push;
+  String? _pushSent;
+  final List<StreamSubscription<Object?>> _pushSubs = [];
 
   /// Keadaan Health Connect di ponsel ini: 'ada', 'perbarui', atau 'tidak'. Lihat [HealthLink.status].
   String healthStatus = 'tidak';
@@ -294,6 +300,7 @@ class AppState extends ChangeNotifier {
         if (store!.synced) {
           _to(Phase.ready);
           unawaited(_loadHealth());
+          unawaited(_registerPush());
           unawaited(refresh());
           return;
         }
@@ -393,6 +400,7 @@ class AppState extends ChangeNotifier {
       _to(Phase.ready);
       unawaited(syncNow());
       unawaited(_loadHealth());
+      unawaited(_registerPush());
     } on ApiError catch (e) {
       if (n != session.value) return;
       notice = e.message;
@@ -470,6 +478,7 @@ class AppState extends ChangeNotifier {
       await store?.sync();
       if (consent('photo')) await photoStore?.push(my['photoEpoch']);
       await pullHealth();
+      unawaited(_registerPush());
     } on ApiError catch (e) {
       if (n == session.value) await _problem(e);
     }
@@ -534,6 +543,9 @@ class AppState extends ChangeNotifier {
     // Data Health Connect milik pemakai ponsel ini. Izinnya selalu dicabut sebelum orang lain bisa login,
     // juga bila aplikasi belum sempat membaca izinnya sejak dibuka.
     await health.revoke().timeout(const Duration(seconds: 5)).catchError((_) {});
+    // Token di server terhapus bersama sesinya. Token di Firebase juga dibuang, supaya pemakai berikutnya mendapat token baru.
+    _pushSent = null;
+    unawaited(push.forget());
     await vault.write(null);
   }
 
@@ -616,6 +628,33 @@ class AppState extends ChangeNotifier {
     );
     await put('routine', r.id, r.toJson());
     return r;
+  }
+
+  // ---- push notification
+  /// Mendaftarkan token ponsel ini ke server untuk sesi ini. Diulang setiap aplikasi dimuat ulang sampai berhasil.
+  Future<void> _registerPush() async {
+    if (_pushSubs.isEmpty) {
+      _pushSubs
+        ..add(push.refreshed.listen((t) => unawaited(_sendToken(t))))
+        ..add(
+          push.arrived.listen((_) {
+            if (phase == Phase.ready) unawaited(refreshMy());
+          }),
+        );
+    }
+    final t = await push.token().catchError((_) => null);
+    if (t != null && t != _pushSent) await _sendToken(t);
+  }
+
+  Future<void> _sendToken(String t) async {
+    if (phase != Phase.ready) return;
+    final n = session.value;
+    try {
+      await api.call('PUT', '/my/push-token', {'token': t});
+      if (n == session.value) _pushSent = t;
+    } on ApiError catch (_) {
+      // Dicoba lagi saat aplikasi dimuat ulang.
+    }
   }
 
   // ---- Health Connect
@@ -823,6 +862,9 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    for (final x in _pushSubs) {
+      unawaited(x.cancel());
+    }
     _tick?.cancel();
     _syncSoon?.cancel();
     store?.close();

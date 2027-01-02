@@ -46,3 +46,6 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Konfigurasi Firebase per gym, hanya dari secret CI.
+android/app/google-services.json

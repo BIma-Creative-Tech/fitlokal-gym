@@ -63,6 +63,7 @@ void main() {
     await a.changePassword(l['temporaryPassword'], 'password-baru-uji');
     expect(a.phase, Phase.ready);
     expect(a.membership['active'], true);
+    expect((await a.api.call('PUT', '/my/push-token', {'token': 'token-uji-ponsel-a-0123456789:x'}))['ok'], true);
     await adm.call('PUT', '/branches/$branch/equipment', {'equipment': 'Leg press', 'status': 'perbaikan'});
     await adm.call('POST', '/visits/scan', {'branchId': branch, 'token': (await a.api.call('GET', '/my/qr'))['token']});
     await a.refresh();

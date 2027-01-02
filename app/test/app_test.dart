@@ -10,6 +10,7 @@ import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/demo.dart';
 import 'package:gym_app/core/health.dart';
 import 'package:gym_app/core/photos.dart';
+import 'package:gym_app/core/push.dart';
 import 'package:gym_app/core/state.dart';
 import 'package:gym_app/core/store.dart';
 import 'package:gym_app/core/util.dart';
@@ -34,6 +35,16 @@ class GateApi extends DemoApi {
     final g = gate, r = await super.call(method, path, body);
     await g?.future;
     return r;
+  }
+}
+
+/// Server contoh yang mencatat setiap panggilan.
+class LogApi extends DemoApi {
+  final calls = <String>[];
+  @override
+  Future<dynamic> call(String method, String path, [Object? body]) {
+    calls.add('$method $path${body is Map && body['token'] != null ? ' ${body['token']}' : ''}');
+    return super.call(method, path, body);
   }
 }
 
@@ -112,6 +123,7 @@ Future<AppState> start(
   FakeAlerts? alerts,
   Future<Uint8List?> Function(bool)? pick,
   HealthLink? health,
+  PushLink? push,
 }) async {
   final s = await open(
     t,
@@ -124,6 +136,7 @@ Future<AppState> start(
     alerts: alerts,
     pick: pick,
     health: health,
+    push: push,
   );
   await t.tap(find.text('Coba dengan data contoh'));
   await t.pumpAndSettle();
@@ -142,6 +155,7 @@ Future<AppState> open(
   FakeAlerts? alerts,
   Future<Uint8List?> Function(bool)? pick,
   HealthLink? health,
+  PushLink? push,
 }) async {
   t.view.physicalSize = Size(width * 2, 844 * 2);
   t.view.devicePixelRatio = 2;
@@ -158,6 +172,7 @@ Future<AppState> open(
     pickPhoto: pick ?? (_) async => Uint8List.fromList([0xff, 0xd8, 0xff, 0xda, 0, 2, 5, 0xff, 0xd9]),
     shareText: (x) async => shared?.add(x),
     health: health,
+    push: push,
   );
   await t.pumpWidget(RepaintBoundary(child: GymApp(s, demo: true, mode: mode)));
   await s.boot();
@@ -522,6 +537,37 @@ void main() {
     await t.pumpAndSettle();
     await show(t, find.textContaining('Berat badan baru masuk'));
     expect(find.textContaining('Dibaca: langkah, berat badan'), findsOneWidget);
+  });
+
+  testWidgets('push: token didaftarkan sekali, diganti, membuka kotak pemberitahuan, dan dibuang saat keluar', (
+    t,
+  ) async {
+    final api = LogApi(), push = FakePushLink();
+    final s = await start(t, api: api, push: push);
+    await t.pump(const Duration(seconds: 1));
+    List<String> puts() => api.calls.where((c) => c.startsWith('PUT /my/push-token')).toList();
+    expect(puts(), ['PUT /my/push-token token-contoh-ponsel-0123456789']);
+    await t.runAsync(s.refresh);
+    expect(puts().length, 1, reason: 'token yang sama tidak dikirim ulang');
+    push.refresh.add('token-baru-setelah-pasang-ulang-0123');
+    await t.pump();
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    expect(puts().last, 'PUT /my/push-token token-baru-setelah-pasang-ulang-0123');
+    final my = api.calls.where((c) => c == 'GET /my').length;
+    push.arrive.add(null);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    expect(
+      api.calls.where((c) => c == 'GET /my').length,
+      my + 1,
+      reason: 'push saat aplikasi terbuka memuat ulang kotak pemberitahuan',
+    );
+    push.open.add(null);
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Pemberitahuan'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.runAsync(s.logout);
+    expect(push.forgotten, 1);
   });
 
   testWidgets('mencabut izin kesehatan menghapus ukuran badan', (t) async {

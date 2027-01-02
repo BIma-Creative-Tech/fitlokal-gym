@@ -509,7 +509,7 @@ class DemoApi extends Api {
         };
         _my['invoices'] = [i, ..._my['invoices']];
         return i;
-      case 'POST /password' || 'POST /logout':
+      case 'POST /password' || 'POST /logout' || 'PUT /my/push-token' || 'DELETE /my/push-token':
         return {'ok': true};
     }
     if (method == 'PUT' && path.endsWith('/condition')) {

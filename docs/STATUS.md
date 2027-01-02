@@ -34,14 +34,13 @@ Sudah ada dan lolos test:
 - Kirim rutinitas: member membuat kode 10 karakter untuk satu rutinitas yang sudah tersinkron, lalu membagikannya. Teman di gym yang sama memasukkan kode itu, melihat isinya, dan menambahkannya ke folder Dari kode. Isinya dibaca dari rutinitas yang tersimpan di server, jadi perubahan pengirim ikut terbaca. Gerakan sendiri yang dipakai ikut terkirim tanpa beban awal, catatan beban dan riwayat latihan tidak. Kode berhenti berlaku bila pengirim menghentikannya atau menghapus rutinitasnya. Paling banyak 50 kode per member. Belum bisa dipindai sebagai QR.
 - Bandingkan latihan: dua latihan dipilih dari Riwayat, atau dari rangkuman latihan langsung dengan latihan sebelumnya yang bernama sama. Tampil durasi, volume, jumlah set, berat badan bila ada catatan 14 hari sebelumnya, dan perubahan set terbaik di gerakan yang sama. Berjalan di ponsel tanpa internet.
 - Health Connect, hanya baca: langkah, detak jantung, berat badan, dan latihan dari aplikasi lain, 30 hari terakhir, dibaca saat aplikasi dibuka. Disambungkan dan diputuskan dari Profil. Langkah, detak jantung, dan latihan hanya disimpan di ponsel dan tampil di Progres, Badan. Berat badan masuk ke catatan ukuran badan, satu per hari, bila izin kondisi badan sudah diberikan. Izinnya dicabut saat keluar. Belum dicoba di ponsel asli, dan izin data kesehatan perlu dideklarasikan di Play Console sebelum terbit.
-
-Belum ada push notification: kejadian dari server baru terlihat saat aplikasi dibuka. Untuk mengirimnya saat aplikasi tertutup, perlu proyek Firebase.
+- Push notification lewat Firebase: setiap pemberitahuan dari gym dikirim ke ponsel member dengan teks umum per jenis. Mengetuknya membuka kotak pemberitahuan. Token ikut terhapus saat keluar. Backend butuh `FCM_CREDENTIALS_FILE`, aplikasi butuh `google-services.json` saat build. Belum dicoba dengan Firebase asli.
 
 Belum diuji: kirim WhatsApp dengan nomor asli dan dengan akun Meta asli.
 
 Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasilnya perlu dibandingkan dengan makanan yang ditimbang.
 
-Belum: push notification, QR untuk kode rutinitas, kode rutinitas dari coach, menu coach, admin, dan pemilik di aplikasi.
+Belum: QR untuk kode rutinitas, kode rutinitas dari coach, menu coach, admin, dan pemilik di aplikasi.
 
 Teks pemberitahuan privasi di aplikasi masih rancangan dan perlu diperiksa penasihat hukum sebelum dipakai.
 

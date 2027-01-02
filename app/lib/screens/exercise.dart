@@ -233,11 +233,12 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
               if (replacements(c, e).isEmpty) const Muted('Belum ada pengganti.'),
             ],
           },
-          TextButton(
-            onPressed: () => s.toggle('hidden', e.name),
-            child: Text(hid ? 'Boleh disarankan lagi' : 'Jangan sarankan gerakan ini'),
-          ),
-          if (e.customId != null)
+          if (s.viewing == null)
+            TextButton(
+              onPressed: () => s.toggle('hidden', e.name),
+              child: Text(hid ? 'Boleh disarankan lagi' : 'Jangan sarankan gerakan ini'),
+            ),
+          if (e.customId != null && s.viewing == null)
             TextButton(
               onPressed: () async {
                 if (!await confirm(

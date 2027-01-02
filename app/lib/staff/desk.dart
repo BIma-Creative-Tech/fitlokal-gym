@@ -105,7 +105,8 @@ class _ScanScreenState extends State<ScanScreen> {
   late String? _branch = AppState.read(context).branches.firstOrNull?['id'];
   final _q = TextEditingController();
   bool _busy = false;
-  String? _last;
+  String? _token, _member;
+  DateTime _seen = DateTime(0), _wait = DateTime(0);
   List<dynamic>? _found;
   Widget? _result;
   @override
@@ -114,19 +115,24 @@ class _ScanScreenState extends State<ScanScreen> {
     super.dispose();
   }
 
-  /// Kamera membaca kode yang sama berkali-kali. Kode itu baru dikirim lagi setelah berganti.
+  /// Kamera membaca kode yang sama berkali-kali, dan kode member berganti tiap 30 detik. Member yang sudah berhasil baru
+  /// diproses lagi setelah QR-nya tidak terlihat 10 detik, supaya yang baru masuk tidak langsung tercatat pulang.
   void _code(String t) {
-    if (_busy || t == _last || _branch == null) return;
-    _last = t;
-    _send({'token': t});
+    final n = now(), id = t.split('.').first, gone = n.difference(_seen).inSeconds >= 10;
+    if (t == _token || id == _member) _seen = n;
+    if (_busy || _branch == null || n.isBefore(_wait) || ((t == _token || id == _member) && !gone)) return;
+    _token = t;
+    _seen = n;
+    _send({'token': t}, id);
   }
 
-  Future<void> _send(Map<String, dynamic> who) async {
+  Future<void> _send(Map<String, dynamic> who, [String? id]) async {
     if (_busy || _branch == null) return;
     setState(() => _busy = true);
     try {
       final r = await AppState.read(context).ask('POST', '/visits/scan', {'branchId': _branch, ...who});
       if (!mounted) return;
+      _member = id;
       final ok = r['result'] == 'in' || r['result'] == 'out';
       _show(
         '${r['member']['name']}',
@@ -142,7 +148,11 @@ class _ScanScreenState extends State<ScanScreen> {
       _found = null;
       _q.clear();
     } on ApiError catch (e) {
-      if (who['token'] != null && e.offline) _last = null; // boleh dicoba lagi setelah koneksi kembali
+      if (id != null && e.offline) {
+        // Dicoba lagi otomatis setelah koneksi kembali.
+        _token = null;
+        _wait = now().add(const Duration(seconds: 3));
+      }
       if (mounted) _show('Ditolak', e.message, '', Mood.bad);
     } finally {
       if (mounted) setState(() => _busy = false);

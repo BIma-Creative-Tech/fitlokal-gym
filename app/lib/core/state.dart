@@ -38,7 +38,8 @@ class Viewed {
   final List<Exercise> exercises;
   final Set<String> unavailable;
   late final coach = Coach(exercises: exercises, workouts: workouts, prefs: prefs, unavailable: unavailable);
-  Viewed plus(Workout w) => Viewed(id, name, prefs, [w, ...workouts], exercises, unavailable);
+  Viewed plus(Workout w) =>
+      Viewed(id, name, prefs, [w, ...workouts.where((x) => x.id != w.id)], exercises, unavailable);
 }
 
 class AppState extends ChangeNotifier {
@@ -649,13 +650,11 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void setRules(Map<String, dynamic> rules) {
-    me = {
-      ...me,
-      'gym': {...me['gym'], 'rules': rules},
-    };
-    notifyListeners();
-  }
+  final _keys = <String, String>{};
+
+  /// Kunci pencatatan uang. Selama keadaan tagihannya sama, kuncinya sama, jadi mencoba lagi setelah jawaban server
+  /// hilang tidak mencatat uang dua kali.
+  String moneyKey(String what) => _keys.putIfAbsent(what, uuid);
 
   List<dynamic> get branches => me['branches'] ?? [];
 
@@ -761,10 +760,15 @@ class AppState extends ChangeNotifier {
       items: items,
     );
     if (trainee case (final id, _)?) {
-      final n = session.value;
+      final n = session.value, before = jsonEncode(w.toJson(active: true));
       await ask('PUT', '/coach/members/$id/workouts/${done.id}', done.toJson());
       if (n != session.value) return null;
       if (viewing?.id == id) viewing = viewing!.plus(done);
+      // Selama menunggu jawaban, sesi ini bisa sudah dibuang dan diganti sesi lain.
+      if (!identical(active, w)) return done;
+      if (jsonEncode(w.toJson(active: true)) != before) {
+        throw ApiError('changed', 'Ada set yang berubah saat dikirim. Tekan Selesai latihan sekali lagi.');
+      }
       trainee = null;
     } else {
       await put('workout', done.id, done.toJson());

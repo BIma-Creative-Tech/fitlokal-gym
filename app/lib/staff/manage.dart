@@ -196,20 +196,31 @@ Iterable<String> get staffRules => _rules.values.expand((g) => g.keys);
 
 class RulesScreen extends StatelessWidget {
   const RulesScreen({super.key});
+  static const _credit = {'per_day': 'Dihitung per hari', 'none': 'Tidak dihitung'};
 
-  Future<void> _edit(BuildContext context, String title, List<Field> fields) async {
+  /// Hanya yang diubah yang dikirim, supaya perubahan dari tempat lain tidak kembali ke angka lama.
+  Future<void> _edit(BuildContext context, String title, List<Field> fields, Future<void> Function() reload) async {
     final s = AppState.read(context);
-    final r = await sheet<Object>(context, (_) => FormSheet(title, fields, (v) => s.ask('PATCH', '/rules', v)));
-    if (r is! Map || !context.mounted) return;
-    s.setRules(r.cast());
-    toast(context, 'Aturan disimpan');
+    final r = await sheet<Object>(
+      context,
+      (_) => FormSheet(title, fields, (v) async {
+        final change = {
+          for (final f in fields)
+            if (v[f.key] != f.value) f.key: v[f.key],
+        };
+        return change.isEmpty ? true : await s.ask('PATCH', '/rules', change);
+      }),
+    );
+    if (!context.mounted) return;
+    if (r != null) toast(context, 'Aturan disimpan');
+    await reload();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final r = (AppState.of(context).me['gym']?['rules'] ?? const {}) as Map;
-    const credit = {'per_day': 'Dihitung per hari', 'none': 'Tidak dihitung'};
+  Widget build(BuildContext context) => Loaded((s) => s.ask('GET', '/me'), (context, d, reload) {
+    final r = d['gym']['rules'] as Map;
     return PageList(
+      onRefresh: reload,
       children: [
         const Muted('Perubahan berlaku untuk kejadian berikutnya, bukan yang sudah tercatat.'),
         for (final g in _rules.entries)
@@ -217,7 +228,7 @@ class RulesScreen extends StatelessWidget {
             title: g.key,
             onTap: () => _edit(context, g.key, [
               for (final e in g.value.entries) Field.count(e.key, e.value, value: r[e.key], required: true),
-            ]),
+            ], reload),
             action: const Icon(Icons.edit_outlined, size: 20),
             children: [
               Lines([for (final e in g.value.entries) _Rule(e.value, '${r[e.key] ?? '-'}')]),
@@ -227,14 +238,14 @@ class RulesScreen extends StatelessWidget {
         Panel(
           title: 'Upgrade paket',
           onTap: () => _edit(context, 'Upgrade paket', [
-            Field.pick('upgradeCredit', 'Sisa nilai paket lama', credit, value: r['upgradeCredit']),
-          ]),
+            Field.pick('upgradeCredit', 'Sisa nilai paket lama', _credit, value: r['upgradeCredit']),
+          ], reload),
           action: const Icon(Icons.edit_outlined, size: 20),
-          children: [_Rule('Sisa nilai paket lama', credit[r['upgradeCredit']] ?? '-')],
+          children: [_Rule('Sisa nilai paket lama', _credit[r['upgradeCredit']] ?? '-')],
         ),
       ],
     );
-  }
+  });
 }
 
 class _Rule extends StatelessWidget {

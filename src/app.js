@@ -131,8 +131,9 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   // --- member, dikelola staf
   on('GET', '/members', STAFF, async ({ q, ctx, req }) => {
     const s = `%${String(req.query.q ?? '').slice(0, 60).replace(/[\\%_]/g, '\\$&')}%`, ph = phone(req.query.q || 'x').replace(/^\+62$/, '-');
-    return q.rows(`select m.id, m.code, m.name, m.phone, m.status, m.created_at, b.name as branch, (select max(upper(during) - 1) from membership_period p where p.member_id = m.id and p.status = 'active') as until, exists (select 1 from membership_period p where p.member_id = m.id and p.status = 'active' and p.during @> $3::date) as active, exists (select 1 from invoice i where i.member_id = m.id and i.status = 'open') as owing
-      from member m join branch b on b.id = m.branch_id where ($2::uuid[] is null or m.branch_id = any($2)) and (m.name ilike $1 or m.code ilike $1 or m.phone like $4) order by m.created_at desc limit 50`, [s, ctx.me.branches, ctx.today, `%${ph}%`]);
+    const st = { active: 'where active', inactive: 'where not active', owing: 'where owing' }[req.query.status] ?? '';
+    return q.rows(`select * from (select m.id, m.code, m.name, m.phone, m.status, m.created_at, b.name as branch, (select max(upper(during) - 1) from membership_period p where p.member_id = m.id and p.status = 'active') as until, exists (select 1 from membership_period p where p.member_id = m.id and p.status = 'active' and p.during @> $3::date) as active, exists (select 1 from invoice i where i.member_id = m.id and i.status = 'open') as owing
+      from member m join branch b on b.id = m.branch_id where ($2::uuid[] is null or m.branch_id = any($2)) and (m.name ilike $1 or m.code ilike $1 or m.phone like $4)) x ${st} order by created_at desc limit 50`, [s, ctx.me.branches, ctx.today, `%${ph}%`]);
   });
   on('POST', '/members', STAFF, async ({ q, ctx, req }) => { const b = parse(S.member, req.body); ctx.mine(b.branchId); mem.checkAge(ctx, b); return mem.createMember(q, ctx, b); });
   on('DELETE', '/members/:id', STAFF, async ({ q, ctx, req }) => { await memberFor(q, ctx, req.params.id); return mem.deleteRegistration(q, ctx, req.params.id); });

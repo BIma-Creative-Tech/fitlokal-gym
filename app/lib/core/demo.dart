@@ -161,7 +161,10 @@ class DemoApi extends Api {
       'visits': [
         {
           'id': 'v0',
-          'in_at': t.subtract(const Duration(minutes: 20)).toUtc().toIso8601String(),
+          // Tidak lebih awal dari tengah malam, supaya tetap kunjungan hari ini.
+          'in_at': (t.difference(d).inMinutes < 20 ? d : t.subtract(const Duration(minutes: 20)))
+              .toUtc()
+              .toIso8601String(),
           'out_at': null,
           'estimated': false,
           'branch': 'Cabang A',

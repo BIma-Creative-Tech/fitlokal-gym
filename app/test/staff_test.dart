@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,19 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show GateApi, RecordApi, fonts, list, open, shot, show, tab;
 
+/// Menghitung permintaan. `lost`: server sudah mengerjakan, tetapi jawabannya tidak sampai.
+class CountApi extends GateApi {
+  final count = <String, int>{};
+  bool lost = false;
+  @override
+  Future<dynamic> call(String method, String path, [Object? body]) async {
+    count.update('$method $path', (n) => n + 1, ifAbsent: () => 1);
+    final r = await super.call(method, path, body);
+    if (lost) throw ApiError('offline', 'Server tidak menjawab.');
+    return r;
+  }
+}
+
 Future<AppState> masuk(
   WidgetTester t,
   String role, {
@@ -20,8 +34,9 @@ Future<AppState> masuk(
   double width = 390,
   Api? api,
   MemoryDisk? disk,
+  Widget Function(ValueChanged<String>)? scanner,
 }) async {
-  final s = await open(t, scale: scale, mode: mode, width: width, api: api, disk: disk);
+  final s = await open(t, scale: scale, mode: mode, width: width, api: api, disk: disk, scanner: scanner);
   await t.ensureVisible(find.widgetWithText(ActionChip, role));
   await t.pumpAndSettle();
   await t.tap(find.widgetWithText(ActionChip, role));
@@ -112,6 +127,58 @@ void main() {
     expect(find.byType(ScanScreen), findsOneWidget);
   });
 
+  testWidgets('QR yang tetap di depan kamera tidak langsung check-out walaupun kodenya berganti', (t) async {
+    final api = CountApi();
+    late ValueChanged<String> lihat;
+    await masuk(
+      t,
+      'Admin',
+      api: api,
+      scanner: (f) {
+        lihat = f;
+        return const SizedBox();
+      },
+    );
+    await tab(t, 'Scan');
+    await t.pumpAndSettle();
+    for (final x in ['rani.1.a', 'rani.1.a', 'rani.2.b', 'rani.3.c']) {
+      lihat(x);
+      await t.pumpAndSettle();
+    }
+    expect(api.count['POST /visits/scan'], 1);
+    expect(find.text('Check-in berhasil'), findsOneWidget);
+    lihat('lain.1.a');
+    await t.pumpAndSettle();
+    expect(api.count['POST /visits/scan'], 2);
+  });
+
+  testWidgets('pembayaran yang jawabannya hilang tidak tercatat dua kali', (t) async {
+    final api = CountApi();
+    await masuk(t, 'Admin', api: api);
+    await tab(t, 'Member');
+    await t.pumpAndSettle();
+    await tekan(t, find.text('Bagas Pratama'));
+    Future<void> bayar() async {
+      await tekan(t, find.text('Terima bayar'));
+      await t.enterText(find.widgetWithText(TextField, 'Nominal'), '100.000');
+      await tekan(t, find.text('Catat pembayaran'));
+    }
+
+    // Server mencatat, tetapi jawabannya hilang, dan halaman juga gagal dimuat ulang.
+    api.lost = true;
+    await bayar();
+    expect(find.text('Server tidak menjawab.'), findsOneWidget);
+    await mundur(t);
+    await bayar();
+    await mundur(t);
+    api.lost = false;
+    await bayar();
+    expect(find.textContaining('sisa Rp250.000'), findsOneWidget);
+    await bayar();
+    expect(find.textContaining('sisa Rp150.000'), findsOneWidget, reason: 'pembayaran berikutnya tetap bisa');
+    await t.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('admin tidak melihat menu pemilik', (t) async {
     await masuk(t, 'Admin');
     await tab(t, 'Menu');
@@ -124,7 +191,8 @@ void main() {
   });
 
   testWidgets('pemilik: setujui pengembalian dan ubah aturan', (t) async {
-    final api = RecordApi(), s = await masuk(t, 'Pemilik', api: api);
+    final api = RecordApi();
+    await masuk(t, 'Pemilik', api: api);
     await tab(t, 'Setujui');
     await t.pumpAndSettle();
     await tekan(t, find.text('Tolak'));
@@ -139,7 +207,7 @@ void main() {
     await tekan(t, find.text('Jadwal dan absensi'));
     await t.enterText(find.widgetWithText(TextField, 'Radius absensi (meter)'), '150');
     await tekan(t, find.text('Simpan'));
-    expect(s.me['gym']['rules']['radius'], 150);
+    expect(api.sent['PATCH /rules'], {'radius': 150}, reason: 'hanya yang diubah');
     expect(find.text('150'), findsNWidgets(2)); // radius, dan poin mengajak teman
     await t.pump(const Duration(seconds: 5));
   });
@@ -187,6 +255,48 @@ void main() {
     expect(find.text('Hapus latihan'), findsNothing);
     final path = api.sent.keys.singleWhere((k) => k.contains('/workouts/'));
     expect(path, startsWith('PUT /coach/members/demo/workouts/'));
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('coach: jawaban hilang, set ditambah, dan keluar dari layar saat mengirim', (t) async {
+    final api = CountApi(), s = await masuk(t, 'Coach', api: api);
+    await tekan(t, find.text('Rani Puspita'));
+    await tekan(t, find.text('Mulai sesi'));
+    await tekan(t, find.text('Badan atas ringan').last);
+    s.active!.items.first.sets.first.done = true;
+    api.lost = true;
+    await t.runAsync(() => expectLater(s.finishWorkout(), throwsA(isA<ApiError>())));
+    api.lost = false;
+    s.active!.items.first.sets[1].done = true;
+    final id = s.active!.id;
+    await t.runAsync(s.finishWorkout);
+    expect(s.viewing!.workouts.where((w) => w.id == id).single.items.first.sets.length, 2);
+
+    // Layar sudah ditutup saat jawaban datang: beranda tidak boleh ikut terganti.
+    await t.pumpAndSettle();
+    await mundur(t);
+    await tekan(t, find.text('Mulai sesi'));
+    await tekan(t, find.text('Badan atas ringan').last);
+    await t.tap(find.byTooltip('Set 1 selesai').first);
+    await t.pump();
+    await t.tap(find.text('Lewati'));
+    await t.pumpAndSettle();
+    await show(t, find.text('Selesai latihan'));
+    await t.tap(find.text('Selesai latihan'));
+    await t.pumpAndSettle();
+    final gate = api.gate = Completer<void>();
+    await t.tap(find.text('Selesai'));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.binding.handlePopRoute();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.binding.handlePopRoute();
+    await t.pump(const Duration(milliseconds: 400));
+    api.gate = null;
+    gate.complete();
+    await t.pumpAndSettle();
+    expect(s.active, isNull);
+    expect(find.text('Latihan selesai'), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
     await t.pump(const Duration(seconds: 5));
   });
 

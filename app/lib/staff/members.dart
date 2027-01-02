@@ -20,7 +20,7 @@ class MembersScreen extends StatefulWidget {
 }
 
 class _MembersScreenState extends State<MembersScreen> {
-  String _q = '', _filter = 'Semua';
+  String _q = '', _filter = 'all';
   Timer? _wait;
   @override
   void dispose() {
@@ -42,59 +42,50 @@ class _MembersScreenState extends State<MembersScreen> {
         ),
       ),
       Expanded(
-        child: Loaded(key: ValueKey(_q), (s) => s.ask('GET', '/members?q=${Uri.encodeQueryComponent(_q)}'), (
-          context,
-          d,
-          reload,
-        ) {
-          final l = (d as List).where(
-            (x) => switch (_filter) {
-              'Aktif' => x['active'] == true,
-              'Tidak aktif' => x['active'] != true,
-              'Ada tagihan' => x['owing'] == true,
-              _ => true,
-            },
-          );
-          return PageList(
-            onRefresh: reload,
-            children: [
-              Choice(
-                {
-                  for (final x in ['Semua', 'Aktif', 'Tidak aktif', 'Ada tagihan']) x: x,
-                },
-                _filter,
-                (v) => setState(() => _filter = v),
-              ),
-              FilledButton.icon(
-                onPressed: () => newMember(context, reload),
-                icon: const Icon(Icons.add),
-                label: const Text('Member baru'),
-              ),
-              Panel(
-                children: [
-                  Lines([
-                    for (final x in l)
-                      PersonLine(
-                        '${x['name']}',
-                        '${x['code']} · ${x['branch']}',
-                        pills: [
-                          x['active'] == true
-                              ? Pill('Sampai ${tglIso(x['until'])}', Mood.good)
-                              : Pill(
-                                  x['status'] == 'registered' ? 'Baru mendaftar' : 'Tidak aktif',
-                                  x['status'] == 'registered' ? Mood.plain : Mood.bad,
-                                ),
-                          if (x['owing'] == true) const Pill('Ada tagihan', Mood.warn),
-                        ],
-                        onTap: () => openMember(context, x['id'], reload),
-                      ),
-                  ], empty: 'Tidak ada member yang cocok.'),
-                ],
-              ),
-              if (d.length == 50) const Muted('Menampilkan 50 member terbaru. Pakai pencarian untuk yang lain.'),
-            ],
-          );
-        }),
+        child: Loaded(
+          key: ValueKey('$_q|$_filter'),
+          (s) => s.ask('GET', '/members?q=${Uri.encodeQueryComponent(_q)}&status=$_filter'),
+          (context, d, reload) {
+            final l = d as List;
+            return PageList(
+              onRefresh: reload,
+              children: [
+                Choice(
+                  const {'all': 'Semua', 'active': 'Aktif', 'inactive': 'Tidak aktif', 'owing': 'Ada tagihan'},
+                  _filter,
+                  (v) => setState(() => _filter = v),
+                ),
+                FilledButton.icon(
+                  onPressed: () => newMember(context, reload),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Member baru'),
+                ),
+                Panel(
+                  children: [
+                    Lines([
+                      for (final x in l)
+                        PersonLine(
+                          '${x['name']}',
+                          '${x['code']} · ${x['branch']}',
+                          pills: [
+                            x['active'] == true
+                                ? Pill('Sampai ${tglIso(x['until'])}', Mood.good)
+                                : Pill(
+                                    x['status'] == 'registered' ? 'Baru mendaftar' : 'Tidak aktif',
+                                    x['status'] == 'registered' ? Mood.plain : Mood.bad,
+                                  ),
+                            if (x['owing'] == true) const Pill('Ada tagihan', Mood.warn),
+                          ],
+                          onTap: () => openMember(context, x['id'], reload),
+                        ),
+                    ], empty: 'Tidak ada member yang cocok.'),
+                  ],
+                ),
+                if (l.length == 50) const Muted('Menampilkan 50 member terbaru. Pakai pencarian untuk yang lain.'),
+              ],
+            );
+          },
+        ),
       ),
     ],
   );
@@ -177,8 +168,8 @@ class _Detail extends StatelessWidget {
   String get _id => d['member']['id'];
 
   Future<void> _done(BuildContext context, Object? r, String text) async {
-    if (r == null || !context.mounted) return;
-    toast(context, text);
+    if (!context.mounted) return;
+    if (r != null) toast(context, text);
     await reload();
   }
 
@@ -211,7 +202,7 @@ class _Detail extends StatelessWidget {
           }, value: l.any((c) => c['id'] == now?['id']) ? now['id'] : null),
         ],
         (v) => s.ask('PUT', '/members/$_id/coach', v),
-        top: const [Muted('Coach bisa melihat catatan latihan setelah member mengizinkannya di aplikasi.')],
+        top: const [Muted('Coach hanya bisa melihat catatan latihan selama member mengizinkannya di aplikasi.')],
       ),
     );
     if (context.mounted) await _done(context, r, 'Coach disimpan');

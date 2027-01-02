@@ -76,6 +76,7 @@ class DemoStaff {
     },
   ];
   final _inside = <String, String>{};
+  final _paid = <String>{};
   late final _staff = <Map<String, dynamic>>[
     for (final (id, user, name, role, b) in const [
       ('c1', 'coach.arga', 'Coach Arga', 'trainer', ['Cabang A']),
@@ -210,9 +211,18 @@ class DemoStaff {
         ];
       case ('GET', ['members']):
         return [
-          for (final m in _mine)
-            if ('${m['name']} ${m['code']} ${m['phone']}'.toLowerCase().contains(q)) _row(m),
-        ];
+              for (final m in _mine)
+                if ('${m['name']} ${m['code']} ${m['phone']}'.toLowerCase().contains(q)) _row(m),
+            ]
+            .where(
+              (m) => switch (u.queryParameters['status']) {
+                'active' => m['active'] == true,
+                'inactive' => m['active'] != true,
+                'owing' => m['owing'] == true,
+                _ => true,
+              },
+            )
+            .toList();
       case ('GET', ['frontdesk', 'search']):
         return [
           for (final m in _members)
@@ -280,6 +290,7 @@ class DemoStaff {
         final i = _invoices.firstWhere((x) => x['id'] == id);
         if (what == 'void') return i..['status'] = 'void';
         if (what == 'refund') return {'id': 'r2', 'status': 'pending'};
+        if (!_paid.add('${b['key']}')) return {'invoice': i, 'duplicate': true};
         final paid = (i['paid'] as int) + (b['amount'] as int);
         if (paid > i['amount']) throw ApiError('too_much', 'Nominal melebihi sisa tagihan.', 422);
         i['paid'] = paid;

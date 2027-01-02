@@ -66,14 +66,18 @@ Future<Object?> sellPackage(BuildContext context, Map d) async {
 class InvoiceLine extends StatelessWidget {
   const InvoiceLine(this.i, this.onDone, {super.key});
   final Map i;
+
+  /// Dipanggil setiap lembar tertutup, juga tanpa hasil, karena server bisa sudah mencatatnya.
   final Future<void> Function(Object? r, String text) onDone;
   num get _paid => i['paid'] ?? 0;
   num get _left => i['amount'] - _paid;
 
   Future<void> _pay(BuildContext context) async {
-    final r = await takePayment(context, i['id'], '${i['snapshot']['name']}', _left);
-    if (r is! Map) return;
-    await onDone(r, r['invoice']['status'] == 'paid' ? 'Lunas, paket sudah aktif' : 'Pembayaran sebagian dicatat');
+    final r = await takePayment(context, i['id'], '${i['snapshot']['name']}', _paid, _left);
+    await onDone(
+      r,
+      r is Map && r['invoice']['status'] == 'paid' ? 'Lunas, paket sudah aktif' : 'Pembayaran sebagian dicatat',
+    );
   }
 
   Future<void> _void(BuildContext context) async {
@@ -82,7 +86,7 @@ class InvoiceLine extends StatelessWidget {
       context,
       (_) => FormSheet(
         'Batalkan ${i['number']}',
-        const [Field.text('reason', 'Alasan', required: true, caps: TextCapitalization.sentences)],
+        const [Field.text('reason', 'Alasan', required: true, min: 5, caps: TextCapitalization.sentences)],
         (v) => s.ask('POST', '/invoices/${i['id']}/void', v),
         yes: 'Batalkan tagihan',
       ),
@@ -91,7 +95,7 @@ class InvoiceLine extends StatelessWidget {
   }
 
   Future<void> _refund(BuildContext context) async {
-    final s = AppState.read(context), key = uuid(), paid = i['status'] == 'paid';
+    final s = AppState.read(context), key = s.moneyKey('lebih|${i['id']}'), paid = i['status'] == 'paid';
     bool extra(Map v) => paid && v['reason'] != 'wrong_package';
     final r = await sheet<Object>(
       context,
@@ -104,7 +108,7 @@ class InvoiceLine extends StatelessWidget {
             Field.pick('method', 'Diterima lewat', methods, value: 'cash', show: extra),
             Field.text('reference', 'Nomor referensi', show: (v) => extra(v) && v['method'] != 'cash'),
           ],
-          const Field.text('note', 'Penjelasan dan bukti', required: true, caps: TextCapitalization.sentences),
+          const Field.text('note', 'Penjelasan dan bukti', required: true, min: 5, caps: TextCapitalization.sentences),
         ],
         (v) => s.ask('POST', '/invoices/${i['id']}/refund', {
           'reason': v['reason'],
@@ -151,9 +155,10 @@ class InvoiceLine extends StatelessWidget {
   }
 }
 
-/// Kunci dibuat sekali per lembar, jadi tekan dua kali atau jawaban yang hilang tidak mencatat pembayaran dua kali.
-Future<Object?> takePayment(BuildContext context, String invoice, String name, num left) {
-  final s = AppState.read(context), key = uuid();
+/// Kuncinya mengikuti tagihan dan jumlah yang sudah dibayar. Lembar yang dibuka lagi setelah jawaban server hilang
+/// memakai kunci yang sama, sampai halaman menampilkan pembayaran itu.
+Future<Object?> takePayment(BuildContext context, String invoice, String name, num paid, num left) {
+  final s = AppState.read(context), key = s.moneyKey('bayar|$invoice|$paid');
   return sheet<Object>(
     context,
     (_) => FormSheet(

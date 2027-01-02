@@ -11,7 +11,7 @@ export async function setCoach(q, ctx, id, coachId) {
   const m = await lockMember(q, id), c = coachId ? (await coaches(q, ctx.me.branches)).find(x => x.id === coachId) : null;
   if (coachId && !c) throw new Reject(404, 'not_found', 'Coach tidak ditemukan di cabang Anda.'); if (m.coach_id === coachId) return { coach: c };
   await q.query('update member set coach_id = $2 where id = $1', [id, coachId]); await audit(q, ctx, 'member.coach', 'member', id, { from: m.coach_id, to: coachId });
-  await tell(q, ctx, id, 'training', c ? `Coach Anda: ${c.name}` : 'Anda tidak didampingi coach lagi', c ? 'Coach baru bisa melihat catatan latihan Anda setelah Anda mengizinkannya di Profil, Izin data pribadi.' : 'Catatan latihan Anda tidak bisa dilihat coach sebelumnya.');
+  await tell(q, ctx, id, 'training', c ? `Coach Anda: ${c.name}` : 'Anda tidak didampingi coach lagi', c ? await hasConsent(q, id, 'trainer') ? 'Sesuai izin Anda, coach ini sekarang bisa melihat catatan latihan Anda. Izinnya bisa dimatikan di Profil, Izin data pribadi.' : 'Coach baru bisa melihat catatan latihan Anda setelah Anda mengizinkannya di Profil, Izin data pribadi.' : 'Catatan latihan Anda tidak bisa dilihat coach sebelumnya.');
   return { coach: c };
 }
 
@@ -50,11 +50,12 @@ export async function removeRoutine(q, ctx, id, docId) {
   await allowed(q, ctx, id); const r = await q.one("update training_doc set data = null, deleted = true, updated_at = $3, rev = nextval('training_rev') where member_id = $1 and kind = 'routine' and id = $2 and not deleted and data->>'folder' = $4 returning 1", [id, docId, ctx.now, FOLDER]);
   if (!r) throw new Reject(404, 'not_found', 'Rutinitas tidak ditemukan.'); await audit(q, ctx, 'coach.routine_removed', 'member', id, { routine: docId }); return { ok: true };
 }
-/** Latihan yang dicatat coach. Nama coach diisi server. Kiriman ulang dengan id yang sama tidak menambah catatan. */
+/** Latihan yang dicatat coach. Nama coach diisi server. Kiriman ulang dari coach yang sama memperbarui isinya, karena jawaban pertama bisa hilang di jalan. */
 export async function saveWorkout(q, ctx, id, docId, data) {
   await allowed(q, ctx, id); if (Date.parse(data.endedAt) > +ctx.now + 3e5) throw new Reject(422, 'bad_time', 'Waktu latihan ada di masa depan. Cek jam di ponsel Anda.');
-  if (await q.one("select 1 from training_doc where member_id = $1 and kind = 'workout' and id = $2", [id, docId])) return { ok: true, duplicate: true };
-  await put(q, ctx, id, 'workout', docId, { ...data, coach: ctx.me.name }); await audit(q, ctx, 'coach.workout', 'member', id, { workout: docId });
+  const old = await q.one("select data, deleted from training_doc where member_id = $1 and kind = 'workout' and id = $2", [id, docId]), next = { ...data, coach: ctx.me.name, coachId: ctx.me.id };
+  if (old?.deleted) return { ok: true, duplicate: true }; if (old && (old.data.coachId !== ctx.me.id || +ctx.now - Date.parse(old.data.endedAt) > 864e5)) throw new Reject(409, 'exists', 'Latihan ini sudah tersimpan dan tidak bisa diubah lagi.');
+  await put(q, ctx, id, 'workout', docId, next); if (old) { await audit(q, ctx, 'coach.workout_updated', 'member', id, { workout: docId }); return { ok: true, duplicate: true }; } await audit(q, ctx, 'coach.workout', 'member', id, { workout: docId });
   await tell(q, ctx, id, 'training', 'Latihan Anda sudah dicatat', `${data.name} bersama ${ctx.me.name}. Lihat di Progres, Riwayat.`); return { ok: true };
 }
 const put = (q, ctx, id, kind, docId, data) => q.query("insert into training_doc (gym_id, member_id, kind, id, data, deleted, updated_at) values ($1,$2,$3,$4,$5,false,$6) on conflict (gym_id, member_id, kind, id) do update set data = excluded.data, updated_at = greatest(training_doc.updated_at, excluded.updated_at), rev = nextval('training_rev')", [ctx.gym.id, id, kind, docId, data, ctx.now]);

@@ -90,34 +90,40 @@ class Field {
     this.type,
     this.required = false,
     this.caps = TextCapitalization.none,
+    this.min = 0,
     this.show,
   }) : options = null,
        kind = 'text';
   const Field.count(this.key, this.label, {this.value, this.help, this.required = false, this.show})
-    : options = null,
+    : min = 0,
+      options = null,
       kind = 'count',
       type = TextInputType.number,
       caps = TextCapitalization.none;
   const Field.decimal(this.key, this.label, {this.value, this.help, this.required = false, this.show})
-    : options = null,
+    : min = 0,
+      options = null,
       kind = 'decimal',
       type = const TextInputType.numberWithOptions(decimal: true),
       caps = TextCapitalization.none;
 
   /// Diketik tanggal-bulan-tahun, lebih cepat daripada kalender untuk tanggal lahir.
   const Field.date(this.key, this.label, {this.value, this.help, this.required = false, this.show})
-    : options = null,
+    : min = 0,
+      options = null,
       kind = 'date',
       type = TextInputType.datetime,
       caps = TextCapitalization.none;
   const Field.pick(this.key, this.label, Map<String?, String> this.options, {this.value, this.show})
-    : kind = 'pick',
+    : min = 0,
+      kind = 'pick',
       type = null,
       caps = TextCapitalization.none,
       required = false,
       help = null;
   const Field.check(this.key, this.label, {this.value = false, this.help, this.show})
-    : options = null,
+    : min = 0,
+      options = null,
       kind = 'check',
       type = null,
       caps = TextCapitalization.none,
@@ -128,6 +134,9 @@ class Field {
   final TextInputType? type;
   final TextCapitalization caps;
   final bool required;
+
+  /// Jumlah huruf minimal. Hanya untuk teks.
+  final int min;
   final Map<String?, String>? options;
   final bool Function(Map<String, dynamic> v)? show;
 }
@@ -199,6 +208,9 @@ class _FormSheetState extends State<FormSheet> {
         'date' => parseDate(t),
         _ => t,
       };
+      if (x is String && x.length < f.min) {
+        return setState(() => _error = '${f.label} minimal ${f.min} huruf.');
+      }
       if (x == null || x is num && x < 0) return setState(() => _error = '${f.label} belum benar.');
       out[f.key] = x;
     }

@@ -149,7 +149,7 @@ export async function editEvent(q, ctx, i, b) {
     if (moved || swapped) await tell(q, ctx, k.member_id, 'schedule', moved ? `${name} dipindah` : `Coach ${e.kind === 'pt' ? 'PT' : name} diganti`, `${when(ctx, s.start)}${coach ? ` bersama ${coach}` : ''}. Bila tidak cocok, batalkan di Jadwal. Kuota Anda kembali.`);
   }
   if (released && e.kind === 'pt') await q.query("update event set status = 'cancelled', cancel_reason = 'Member punya jadwal lain' where id = $1", [i]);
-  if (moved) for (const w of await q.rows('select member_id from waitlist where event_id = $1', [i])) await tell(q, ctx, w.member_id, 'schedule', `${name} dipindah`, `Jadwal baru ${when(ctx, s.start)}. Anda masih di daftar tunggu.`);
+  if (moved) for (const w of await q.rows('update waitlist set told = null where event_id = $1 returning member_id', [i])) await tell(q, ctx, w.member_id, 'schedule', `${name} dipindah`, `Jadwal baru ${when(ctx, s.start)}. Anda masih di daftar tunggu.`);
   await audit(q, ctx, 'event.update', 'event', i, b); await fillSeats(q, ctx, i); return { ok: true, told: moved || swapped ? people.length : 0, released, warnings: await warnings(q, ctx, [i]) };
 }
 /** Gym yang membatalkan: semua kuota kembali tanpa melihat batas waktu. */
@@ -200,11 +200,16 @@ async function book(q, ctx, e, memberId, from = null) {
   if (l && !from) await q.query("insert into quota_entry (gym_id, member_id, invoice_id, kind, delta, reason, cause_id, lot, at) values ($1,$2,$3,$4,-1,'booking',$5,$6,$7)", [ctx.gym.id, m.id, l.invoice_id, l.kind, k.id, l.lot, ctx.now]);
   await audit(q, ctx, from ? 'booking.move' : 'booking.create', 'booking', k.id, { eventId: e.id, memberId: m.id, quota: l?.kind ?? null });
   await q.query('delete from waitlist where event_id = $1 and member_id = $2', [e.id, m.id]);
+  // Kelas penuh lagi: bila nanti ada tempat kosong, yang menunggu diberi tahu lagi.
+  if ((await active(q, e.id)).length >= e.capacity) await q.query("update waitlist set told = null where event_id = $1 and told = 'open'", [e.id]);
   if (ctx.auto) await tell(q, ctx, m.id, 'schedule', `Anda dapat tempat di ${e.name}`, `${when(ctx, e.start)}.${l ? ' 1 kuota kelas terpakai.' : ''} Bila tidak jadi ikut, batalkan paling lambat ${ctx.gym.rules.cancelHours} jam sebelumnya.`);
   else if (!ctx.member) await tell(q, ctx, m.id, 'schedule', `${e.name} sudah dijadwalkan`, `${when(ctx, e.start)}. Lihat di Jadwal.`);
   return k;
 }
-export async function bookClass(q, ctx, eventId, memberId) { const e = await lockEvent(q, eventId); if (!ctx.member) mineEvent(ctx, e); if (e.kind !== 'class') throw new Reject(404, 'not_found', 'Kelas tidak ditemukan.'); return { id: (await book(q, ctx, e, memberId)).id }; }
+export async function bookClass(q, ctx, eventId, memberId) { const e = await lockEvent(q, eventId); if (!ctx.member) mineEvent(ctx, e); if (e.kind !== 'class') throw new Reject(404, 'not_found', 'Kelas tidak ditemukan.');
+  // Tempat yang baru kosong milik yang menunggu lebih dulu, bukan yang kebetulan membuka kalender.
+  await fillSeats(q, ctx, eventId); const mine = (await active(q, eventId)).find(k => k.member_id === memberId && !k.by_member && k.status === 'booked' && +k.created_at === +ctx.now); return { id: (mine ?? await book(q, ctx, e, memberId)).id };
+}
 /** Member hanya bisa memilih jam kosong di jam kerja. Staf boleh di luar itu, dengan peringatan. */
 async function newPt(q, ctx, b) {
   const t = await trainerOf(q, b.trainerId, [b.branchId]); await q.query('select 1 from account where id = $1 for share', [t.id]); // jam kerjanya tidak berubah selama sesi ini disimpan
@@ -235,7 +240,7 @@ export async function moveMine(q, ctx, i, b) {
   if (!inTime(ctx, e, k)) throw new Reject(409, 'late', `Tukar hari paling lambat ${ctx.gym.rules.cancelHours} jam sebelum jadwal.`); if ((e.kind === 'pt') !== !b.eventId) throw new Reject(422, 'other_kind', 'Sesi PT hanya bisa ditukar dengan sesi PT, dan kelas dengan kelas.');
   const used = await movesUsed(q, ctx, ctx.member.id); if (!free && used >= ctx.gym.rules.swapPerMonth) throw new Reject(409, 'swap_limit', `Tukar hari maksimal ${ctx.gym.rules.swapPerMonth} kali sebulan. Batalkan saja, kuotanya kembali.`);
   await close(q, ctx, k, 'moved', false); await dropPt(q, e, 'Dipindah member'); const to = b.eventId ? await lockEvent(q, b.eventId) : await newPt(q, ctx, b); if (b.eventId && to.kind !== 'class') throw new Reject(404, 'not_found', 'Kelas tidak ditemukan.');
-  const n = await book(q, ctx, to, ctx.member.id, k); await fillSeats(q, ctx, e.id); return { id: n.id, left: free ? undefined : ctx.gym.rules.swapPerMonth - used - 1 };
+  if (b.eventId) { await q.query('delete from waitlist where event_id = $1 and member_id = $2', [to.id, ctx.member.id]); await fillSeats(q, ctx, to.id); } const n = await book(q, ctx, to, ctx.member.id, k); await fillSeats(q, ctx, e.id); return { id: n.id, left: free ? undefined : ctx.gym.rules.swapPerMonth - used - 1 };
 }
 /** Tukar hari karena gym mengubah jadwal tidak dihitung. */
 const movesUsed = async (q, ctx, memberId) => (await q.one("select count(*)::int as n from booking k join booking o on o.id = k.moved_from join event e on e.id = o.event_id where k.member_id = $1 and k.by_member and (k.created_at at time zone $2)::date >= date_trunc('month', $3::date)::date and not (e.moved_at is not null and e.moved_at >= o.created_at and e.moved_at <= k.created_at)", [memberId, TZ(ctx), ctx.today])).n;
@@ -256,7 +261,8 @@ export async function mark(q, ctx, i, { status }) {
   await q.query('update booking set status = $2, closed_at = $3, closed_by = $4, review = null, reviewed_at = null, reviewed_by = null, review_note = null, rating = null, rating_note = null, decision_note = null, asked_at = $5 where id = $1', [i, status, status === 'booked' ? null : ctx.now, status === 'booked' ? null : ctx.actorId, ask ? ctx.now : k.review ? null : k.asked_at]); await audit(q, ctx, 'booking.mark', 'booking', i, { from: k.status, to: status, review: k.review ?? undefined }); return { ok: true };
 }
 // ---- daftar tunggu
-const MAX_WAIT = 5;
+/** Pemesanan otomatis berhenti sekian jam sebelum batas pembatalan, supaya member masih sempat membatalkan tanpa kehilangan kuota. */
+export const MAX_WAIT = 5, GRACE_HOURS = 2;
 const clashing = (q, memberId, e) => q.one(`select 1 from booking where member_id = $1 and ${LIVE} and during && ${RANGE(2, 3)}`, [memberId, e.start, e.ends]);
 /** Semua syarat memesan diperiksa saat mendaftar, supaya member tahu dari awal kalau tidak bisa ikut. */
 export async function joinWait(q, ctx, eventId) {
@@ -266,17 +272,21 @@ export async function joinWait(q, ctx, eventId) {
   if ((await q.one('select count(*)::int as n from waitlist w join event e on e.id = w.event_id where w.member_id = $1 and w.event_id <> $2 and lower(e.during) > $3', [id, eventId, ctx.now])).n >= MAX_WAIT) throw new Reject(409, 'too_many', `Paling banyak ${MAX_WAIT} daftar tunggu sekaligus.`);
   await q.query('insert into waitlist (gym_id, event_id, member_id, created_at) values ($1,$2,$3,$4) on conflict do nothing', [ctx.gym.id, eventId, id, ctx.now]); return { ok: true };
 }
-export async function leaveWait(q, ctx, eventId) { await q.query('delete from waitlist where event_id = $1 and member_id = $2', [eventId, ctx.member.id]); return { ok: true }; }
+/** Jadwalnya dikunci, supaya keluar dan mendapat tempat tidak terjadi bersamaan. Yang sudah dipesankan harus tahu, karena kuotanya terpakai. */
+export async function leaveWait(q, ctx, eventId) {
+  await lockEvent(q, eventId); const r = await q.rows('delete from waitlist where event_id = $1 and member_id = $2 returning 1 as x', [eventId, ctx.member.id]);
+  if (!r.length && (await active(q, eventId)).some(k => k.member_id === ctx.member.id)) throw new Reject(409, 'booked', 'Anda sudah mendapat tempat di kelas ini. Bila tidak jadi ikut, batalkan dari Jadwal.'); return { ok: true };
+}
 /**
  * Mengisi tempat kosong dari daftar tunggu, sesuai urutan. Yang syaratnya belum terpenuhi dilewati dan tetap menunggu.
- * Lewat batas pembatalan tidak ada yang dipesankan otomatis, karena kuotanya langsung hangus bila batal. Semua yang menunggu diberi tahu dan boleh berebut.
+ * Mendekati dan setelah batas pembatalan tidak ada yang dipesankan otomatis. Semua yang menunggu diberi tahu dan boleh berebut.
  */
 export async function fillSeats(q, ctx, eventId) {
   const e = await lockEvent(q, eventId); if (e.kind !== 'class' || e.status !== 'planned' || e.start <= ctx.now) return 0; let left = e.capacity - (await active(q, eventId)).length, n = 0; if (left <= 0) return 0;
-  const sys = { ...ctx, member: null, actorId: null, auto: true }, date = localDate(e.start, TZ(ctx)), late = e.start - ctx.now < ctx.gym.rules.cancelHours * 36e5;
+  const sys = { ...ctx, member: null, actorId: null, auto: true }, date = localDate(e.start, TZ(ctx)), cancel = ctx.gym.rules.cancelHours * 36e5, late = e.start - ctx.now < cancel + GRACE_HOURS * 36e5, lost = e.start - ctx.now < cancel;
   for (const w of await q.rows('select * from waitlist where event_id = $1 order by created_at, member_id', [eventId])) {
     if (left <= 0) break;
-    if (late) { if (w.told !== 'open') { await tell(q, sys, w.member_id, 'schedule', `Ada tempat kosong di ${e.name}`, `${when(ctx, e.start)}. Siapa cepat, dia dapat. Kuota hangus bila dibatalkan, karena batas waktunya sudah lewat.`); await told(q, w, 'open'); } continue; }
+    if (late) { if (w.told !== 'open') { await tell(q, sys, w.member_id, 'schedule', `Ada tempat kosong di ${e.name}`, `${when(ctx, e.start)}. Siapa cepat, dia dapat.${lost ? ' Batas pembatalannya sudah lewat, jadi kuota hangus bila dibatalkan.' : ''}`); await told(q, w, 'open'); } continue; }
     await lockMember(q, w.member_id); let no = await whyNot(q, w.member_id, date); if (!no && await clashing(q, w.member_id, e)) no = new Reject(409, 'clash', 'Anda punya jadwal lain di jam itu.');
     if (!no) try { await pick(q, sys, w.member_id, e, date); } catch (x) { if (!(x instanceof Reject)) throw x; no = x; }
     if (no) { if (w.told !== 'skip') { await tell(q, sys, w.member_id, 'schedule', `Giliran Anda di ${e.name} terlewat`, `${when(ctx, e.start)}. ${no.message} Anda tetap di daftar tunggu.`); await told(q, w, 'skip'); } continue; }

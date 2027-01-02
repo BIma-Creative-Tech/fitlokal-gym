@@ -406,7 +406,7 @@ void main() {
     expect(phone.toConfirm, isEmpty);
     expect(await adm.ask('GET', '/sessions/review'), isA<List>());
     final nilai = await tr.ask('GET', '/ratings');
-    expect([nilai['days'], nilai['coaches'], nilai['latest']], [90, isEmpty, isEmpty]);
+    expect([nilai['days'], nilai['block'], nilai['coaches'], nilai['latest']], [90, 5, isEmpty, isEmpty]);
 
     // Gaji: skema, potongan, persetujuan, lalu slip dengan password.
     final month = isoDay(now()).substring(0, 7);

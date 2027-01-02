@@ -211,7 +211,10 @@ class DemoCalendar {
         return {
           'days': 90,
           'coaches': [
-            if (l.isNotEmpty)
+            // Coach melihat angka yang hanya berubah per lima penilaian.
+            if (role == 'trainer')
+              {'id': 'c1', 'name': 'Coach Arga', 'n': 15, 'avg': 4.7}
+            else if (l.isNotEmpty)
               {
                 'id': 'c1',
                 'name': 'Coach Arga',

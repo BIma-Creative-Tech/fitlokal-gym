@@ -24,7 +24,7 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('amount')), '50.000');
     await t.enterText(find.byKey(const ValueKey('reason')), 'Terlambat');
     await tekan(t, find.text('Simpan'));
-    expect(api.sent['POST /payroll/adjust'], {
+    expect({...api.sent['POST /payroll/adjust'] as Map}..remove('key'), {
       'accountId': 'c1',
       'month': '2027-01',
       'amount': -50000,

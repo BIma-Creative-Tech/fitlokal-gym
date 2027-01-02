@@ -21,9 +21,10 @@ async function tryPassword(q, gymId, a, password, now, o) {
   await q.query('insert into login_fail (gym_id, account_id, origin, failed, locked_until) values ($1,$2,$3,$4,$5) on conflict (gym_id, account_id, origin) do update set failed = excluded.failed, locked_until = excluded.locked_until', [gymId, a.id, o, lock ? 0 : n, lock ? new Date(+now + LOCK_MS) : null]); return 'bad';
 }
 /** Untuk bagian yang diminta password lagi walaupun sudah login. Hasilnya dikembalikan, supaya hitungan gagal tidak ikut dibatalkan bersama transaksinya. */
-export async function confirmPassword(q, ctx, password, origin) {
-  const a = await q.one('select * from account where id = $1 for update', [ctx.actorId]), r = await tryPassword(q, ctx.gym.id, a, password, ctx.now, sha(String(origin)));
-  return r === 'ok' ? null : () => { throw r === 'locked' ? new Reject(429, 'locked', 'Sudah 5 kali salah. Coba lagi 15 menit lagi.') : new Reject(422, 'bad_password', 'Password salah.'); };
+export async function confirmPassword(q, ctx, password, wrong = 'Password salah.') {
+  // Dihitung per akun, bukan per IP, supaya pindah jaringan tidak memberi percobaan baru. Login tidak ikut terkunci.
+  const a = await q.one('select * from account where id = $1 for update', [ctx.actorId]), r = await tryPassword(q, ctx.gym.id, a, password, ctx.now, 'sudah-login');
+  return r === 'ok' ? null : () => { throw r === 'locked' ? new Reject(429, 'locked', 'Sudah 5 kali salah. Coba lagi 15 menit lagi.') : new Reject(422, 'bad_password', wrong); };
 }
 
 export async function login(db, gym, username, password, now, origin) {
@@ -55,9 +56,7 @@ export async function loadSession(q, token, now) {
   return a;
 }
 export async function changePassword(q, ctx, token, { current, next }) {
-  const a = await q.one('select * from account where id = $1 for update', [ctx.actorId]);
-  if (!await checkPassword(current, a.password_hash)) throw new Reject(422, 'bad_password', 'Password sekarang salah.');
-  if (current === next) throw new Reject(422, 'same_password', 'Password baru harus berbeda.');
-  await q.query('update account set password_hash = $2, must_change = false, temp_expires_at = null where id = $1', [a.id, await hashPassword(next)]);
-  await q.query('delete from session where account_id = $1 and token_hash <> $2', [a.id, sha(token)]); await audit(q, ctx, 'account.password', 'account', a.id);
+  if (current === next) throw new Reject(422, 'same_password', 'Password baru harus berbeda.'); const no = await confirmPassword(q, ctx, current, 'Password sekarang salah.'); if (no) return no;
+  await q.query('update account set password_hash = $2, must_change = false, temp_expires_at = null where id = $1', [ctx.actorId, await hashPassword(next)]);
+  await q.query('delete from session where account_id = $1 and token_hash <> $2', [ctx.actorId, sha(token)]); await audit(q, ctx, 'account.password', 'account', ctx.actorId); return null;
 }

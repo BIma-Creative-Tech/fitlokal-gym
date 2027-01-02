@@ -1,11 +1,12 @@
 -- Gaji per bulan. Dihitung dari absensi dan sesi PT, lalu disetujui pemilik. Setelah disetujui, angkanya disimpan di slip dan tidak dihitung lagi.
+-- Skema berlaku mulai bulan `starts` sampai ada yang lebih baru, jadi kenaikan gaji tidak mengubah bulan lama yang belum disetujui.
 create table pay_scheme (
-  gym_id uuid not null, account_id uuid not null, base bigint not null default 0 check (base >= 0), daily bigint not null default 0 check (daily >= 0), per_session bigint not null default 0 check (per_session >= 0), updated_at timestamptz not null,
-  primary key (gym_id, account_id), foreign key (gym_id, account_id) references account
+  gym_id uuid not null, account_id uuid not null, starts date not null check (extract(day from starts) = 1), base bigint not null default 0 check (base >= 0), daily bigint not null default 0 check (daily >= 0), per_session bigint not null default 0 check (per_session >= 0), updated_at timestamptz not null,
+  primary key (gym_id, account_id, starts), foreign key (gym_id, account_id) references account
 );
 create table pay_adjust (
-  gym_id uuid not null, id uuid not null default gen_random_uuid(), account_id uuid not null, month date not null check (extract(day from month) = 1), amount bigint not null check (amount <> 0), reason text not null, created_by uuid not null, created_at timestamptz not null,
-  primary key (gym_id, id), foreign key (gym_id, account_id) references account
+  gym_id uuid not null, id uuid not null default gen_random_uuid(), account_id uuid not null, month date not null check (extract(day from month) = 1), amount bigint not null check (amount <> 0), reason text not null, key text not null, created_by uuid not null, created_at timestamptz not null,
+  primary key (gym_id, id), unique (gym_id, account_id, key), foreign key (gym_id, account_id) references account
 );
 create index on pay_adjust (gym_id, account_id, month);
 create table payslip (

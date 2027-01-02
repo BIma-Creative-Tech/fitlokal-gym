@@ -1,6 +1,7 @@
 import { Reject, hashPassword, phone, tempPassword } from './util.js';
 import { audit, lockMember, nextNumber } from './billing.js';
 import { wipeHealth } from './training.js';
+import { addReferral, findReferrer } from './rewards.js';
 export const CONSENTS = ['health', 'trainer', 'photo', 'scan_ai', 'promo'];
 export const hasConsent = async (q, id, kind) => !!(await q.one('select granted from consent where member_id = $1 and kind = $2 order by id desc limit 1', [id, kind]))?.granted;
 export async function setConsents(q, ctx, id, c) { for (const [k, v] of Object.entries(c)) await q.query('insert into consent (gym_id, member_id, kind, granted, recorded_by, at) values ($1,$2,$3,$4,$5,$6)', [ctx.gym.id, id, k, v, ctx.actorId, ctx.now]); if (c.health === false) { await q.query('delete from member_health where member_id = $1', [id]); await q.query('update visit set condition = null where member_id = $1 and condition is not null', [id]); await wipeHealth(q, id, ctx.now); } }
@@ -8,12 +9,13 @@ export async function setConsents(q, ctx, id, c) { for (const [k, v] of Object.e
 export async function createMember(q, ctx, d) {
   const ph = phone(d.phone); if (!/^\+[0-9]{9,15}$/.test(ph)) throw new Reject(422, 'bad_phone', 'Nomor WhatsApp tidak valid.');
   if (!await q.one('select 1 from branch where id = $1 and active', [d.branchId])) throw new Reject(404, 'not_found', 'Cabang tidak ditemukan.');
-  if (await q.one('select 1 from member where phone = $1', [ph])) throw new Reject(409, 'phone_used', 'Nomor WhatsApp ini sudah terdaftar.');
+  const ref = d.referralCode ? await findReferrer(q, d.referralCode) : null; // dicek sebelum nomor, supaya jawabannya tidak membocorkan nomor yang terdaftar
+  if (await q.one('select 1 from member where phone = $1', [ph])) throw new Reject(409, 'phone_used', 'Nomor WhatsApp ini sudah terdaftar.' + (ref ? ' Reward ajakan hanya untuk teman yang belum pernah terdaftar.' : ''));
   const code = ctx.gym.member_prefix + String(await nextNumber(q, ctx.gym.id, 'member')).padStart(5, '0');
   const m = await q.one('insert into member (gym_id, code, name, phone, email, born, sex, address, emergency_name, emergency_phone, branch_id, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *', [ctx.gym.id, code, d.name, ph, d.email ?? null, d.born ?? null, d.sex ?? null, d.address ?? null, d.emergencyName ?? null, d.emergencyPhone ?? null, d.branchId, ctx.now]);
   await setConsents(q, ctx, m.id, { privacy: true, ...d.consents });
   if (d.consents?.health && d.health) await q.query('insert into member_health (gym_id, member_id, height_cm, weight_kg, injury, updated_at) values ($1,$2,$3,$4,$5,$6)', [ctx.gym.id, m.id, d.health.heightCm ?? null, d.health.weightKg ?? null, d.health.injury ?? null, ctx.now]);
-  await audit(q, ctx, 'member.create', 'member', m.id, { code }); return m;
+  await audit(q, ctx, 'member.create', 'member', m.id, { code }); if (ref) await addReferral(q, ctx, m.id, ref); return m;
 }
 
 /** Membuat atau mengganti login member. Password sementara hanya dikembalikan sekali dan tidak disimpan. */

@@ -54,6 +54,7 @@ Future<void> main() async {
       );
       return f?.readAsBytes();
     },
+    shareText: (t) => const MethodChannel('gym/bagikan').invokeMethod('teks', t),
   );
   state.onRestDone = () => HapticFeedback.vibrate();
   runApp(GymApp(state, demo: _demo));

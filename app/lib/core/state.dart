@@ -35,7 +35,9 @@ class AppState extends ChangeNotifier {
     required this.library,
     required this.gym,
     Future<Uint8List?> Function(bool camera)? pickPhoto,
-  }) : pickPhoto = pickPhoto ?? ((_) async => null);
+    Future<void> Function(String text)? shareText,
+  }) : pickPhoto = pickPhoto ?? ((_) async => null),
+       shareText = shareText ?? ((_) async {});
   final Api api;
   final Disk disk;
   final Vault vault;
@@ -43,6 +45,9 @@ class AppState extends ChangeNotifier {
 
   /// Mengambil foto dari kamera atau galeri, sudah diperkecil.
   final Future<Uint8List?> Function(bool camera) pickPhoto;
+
+  /// Membuka pilihan aplikasi untuk mengirim teks.
+  final Future<void> Function(String text) shareText;
 
   /// Kode gym dari build. Kosong berarti member mengisinya saat login.
   final String gym;
@@ -68,6 +73,7 @@ class AppState extends ChangeNotifier {
 
   Map<String, dynamic> get member => my['member'] ?? {};
   Map<String, dynamic> get membership => my['membership'] ?? {'active': false, 'until': null, 'periods': []};
+  Map<String, dynamic>? get rewards => my['rewards'];
   List<dynamic> get visits => my['visits'] ?? [];
   List<dynamic> get invoices => my['invoices'] ?? [];
   Map<String, dynamic>? get openVisit => visits

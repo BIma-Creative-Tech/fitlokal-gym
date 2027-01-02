@@ -125,6 +125,49 @@ class DemoApi extends Api {
             'condition': null,
           },
       ],
+      'rewards': {
+        'points': 340,
+        'expiring': null,
+        'streak': {
+          'weeks': 5,
+          'thisWeek': 1,
+          'safe': true,
+          'bonusIn': 3,
+          'recent': [
+            for (final (i, n) in [2, 0, 1, 2, 3, 2, 2, 1].indexed)
+              {
+                'week': isoDay(DateTime(d.year, d.month, d.day - (d.weekday - 1) - 7 * (7 - i))),
+                'days': n,
+                'ok': n > 0,
+              },
+          ],
+        },
+        'history': [
+          for (final (i, (x, n, why)) in [
+            (0, 20, 'visit'),
+            (2, 20, 'visit'),
+            (5, 50, 'streak'),
+            (5, 20, 'visit'),
+            (9, 150, 'referral'),
+            (10, 20, 'visit'),
+          ].indexed)
+            {
+              'id': 9 - i,
+              'delta': n,
+              'reason': why,
+              'at': at(-x, 17).toUtc().toIso8601String(),
+              'expires_on': isoDay(d.add(Duration(days: 365 - x))),
+            },
+        ],
+        'referral': {
+          'code': 'RANI7K2M',
+          'friends': [
+            {'id': 'r2', 'name': 'Sinta', 'status': 'pending', 'points': 0},
+            {'id': 'r1', 'name': 'Budi', 'status': 'rewarded', 'points': 150},
+          ],
+        },
+        'rules': {'visit': 20, 'streakDays': 1, 'streakWeeks': 4, 'streak': 50, 'referral': 150, 'days': 365},
+      },
     };
     void doc(String kind, Map<String, dynamic> data, [String? id]) =>
         _put({'kind': kind, 'id': id ?? uuid(), 'data': data, 'updatedAt': t.toUtc().toIso8601String()});

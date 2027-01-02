@@ -14,6 +14,7 @@ import 'package:gym_app/main.dart';
 import 'package:gym_app/screens/exercise.dart';
 import 'package:gym_app/screens/logger.dart';
 import 'package:gym_app/screens/nutrition.dart';
+import 'package:gym_app/screens/rewards.dart';
 import 'package:gym_app/training/models.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -58,6 +59,7 @@ Future<AppState> start(
   double width = 390,
   Api? api,
   MemoryDisk? disk,
+  List<String>? shared,
 }) async {
   t.view.physicalSize = Size(width * 2, 844 * 2);
   t.view.devicePixelRatio = 2;
@@ -71,6 +73,7 @@ Future<AppState> start(
     library: Library.parse(File('assets/gerakan.json').readAsStringSync()),
     gym: 'contoh',
     pickPhoto: (_) async => Uint8List.fromList([0xff, 0xd8, 0xff, 0xda, 0, 2, 5, 0xff, 0xd9]),
+    shareText: (x) async => shared?.add(x),
   );
   await t.pumpWidget(RepaintBoundary(child: GymApp(s, demo: true, mode: mode)));
   await s.boot();
@@ -342,6 +345,30 @@ void main() {
     again.dispose();
   });
 
+  test('ajakan streak mengikuti keadaan minggu ini', () {
+    String hint(int weeks, int days, {int need = 1, bool safe = false}) =>
+        streakHint({'weeks': weeks, 'thisWeek': days, 'safe': safe, 'bonusIn': 2}, {'streakDays': need, 'streak': 50});
+    expect(hint(0, 0), contains('memulai streak'));
+    expect(hint(3, 1, need: 2), startsWith('Datang 1 hari lagi'));
+    expect(hint(3, 1, need: 2, safe: true), contains('50 poin 2 minggu lagi'), reason: 'aturan naik di tengah minggu');
+  });
+
+  testWidgets('reward: streak, riwayat poin, dan membagikan kode', (t) async {
+    final shared = <String>[];
+    await start(t, shared: shared);
+    await show(t, find.text('Streak 5 minggu'));
+    await t.tap(find.text('Streak 5 minggu'));
+    await t.pumpAndSettle();
+    expect(find.text('340 poin'), findsOneWidget);
+    await show(t, find.text('Bagikan'));
+    await t.tap(find.text('Bagikan'));
+    await t.pumpAndSettle();
+    expect(shared.single, 'Ayo latihan bareng di Gym Contoh. Sebut kode RANI7K2M saat mendaftar.');
+    await show(t, find.text('Budi'));
+    expect(find.text('+150 poin untuk Anda'), findsOneWidget);
+    await show(t, find.text('Bonus streak'));
+  });
+
   testWidgets('ubah kondisi badan mempertahankan isian lama', (t) async {
     final s = await start(t);
     final id = s.openVisit!['id'];
@@ -432,6 +459,14 @@ void main() {
       await t.tap(find.byTooltip('Profil'));
       await t.pumpAndSettle();
       await shot(t, '$name-profil');
+      await t.tap(find.text('Reward dan ajak teman'));
+      await t.pumpAndSettle();
+      await shot(t, '$name-reward');
+      await t.drag(list, const Offset(0, -2000));
+      await t.pumpAndSettle();
+      await shot(t, '$name-reward2');
+      await t.pageBack();
+      await t.pumpAndSettle();
       await t.tap(find.text('Perpanjang atau bayar sekaligus'));
       await t.pumpAndSettle();
       await shot(t, '$name-perpanjang');

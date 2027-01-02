@@ -128,7 +128,7 @@ class EventCard extends StatelessWidget {
     final (bar, icon) = switch (e['kind']) {
       'class' => (t.blue, Icons.groups_outlined),
       'pt' => (t.green, Icons.fitness_center),
-      _ => (t.muted, Icons.block),
+      _ => (t.muted, e['leave'] == true ? Icons.event_available_outlined : Icons.block),
     };
     final sub = [
       if (e['trainer'] != null && !'${e['name']}'.contains('${e['trainer']}')) e['trainer'],

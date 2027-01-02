@@ -85,6 +85,7 @@ class DemoCalendar {
     'capacity': capacity,
     'status': 'planned',
     'cancel_reason': null,
+    'leave': false,
     'series_id': series,
   };
   Map<String, dynamic> _book(Map e, String m, String? kind) => {
@@ -157,6 +158,107 @@ class DemoCalendar {
     return e;
   }
 
+  // ---- cuti
+  late final _leaves = <Map<String, dynamic>>[
+    _leave('c2', 'Coach Nia', _at(9, 0), _at(11, 0), 'Acara keluarga'),
+    _leave('s1', 'Dewi Lestari', _at(5, 0), _at(6, 0), 'Keperluan keluarga'),
+    _leave('c1', 'Coach Arga', _at(-20, 0), _at(-19, 0), 'Sakit')..['status'] = 'approved',
+  ];
+  Map<String, dynamic> _leave(String id, String name, DateTime a, DateTime b, String why, {bool full = true}) => {
+    'id': uuid(),
+    'account_id': id,
+    'name': name,
+    'role': id.startsWith('c') ? 'trainer' : 'admin',
+    'start': a.toUtc().toIso8601String(),
+    'ends': b.toUtc().toIso8601String(),
+    'full_day': full,
+    'reason': why,
+    'status': 'pending',
+    'note': null,
+    'plan': <Map>[],
+    'branches': [if (id == 'c2') ..._branch.values else 'Cabang A'],
+  };
+  List<Map<String, dynamic>> _hit(Object id, String a, String b) => [
+    for (final e in _events)
+      if (e['trainer_id'] == id &&
+          e['status'] == 'planned' &&
+          e['kind'] != 'block' &&
+          _start(e).isAfter(now()) &&
+          _start(e).isBefore(DateTime.parse(b).toLocal()) &&
+          DateTime.parse(e['ends']).isAfter(DateTime.parse(a)))
+        {
+          ..._view(e),
+          'coaches': [
+            for (final c in _coach.entries)
+              if (c.key != id &&
+                  !_busy(_start(e), DateTime.parse(e['ends']).toLocal(), (x) => x['trainer_id'] == c.key))
+                {'id': c.key, 'name': c.value, 'inside': c.key == 'c1'},
+          ],
+        },
+  ]..sort((a, b) => '${a['start']}'.compareTo(b['start']));
+
+  (DateTime, DateTime) _span(Map b) => b['start'] == null
+      ? (
+          _time({'date': b['from'], 'start': '0:0'}),
+          _time({'date': b['to'], 'start': '0:0'}).add(const Duration(days: 1)),
+        )
+      : (_time({'date': b['from'], 'start': b['start']}), _time({'date': b['from'], 'start': b['end']}));
+
+  Object? _leaveAnswer(String method, List<String> p, Map b, String role) {
+    final me = role == 'trainer' ? 'c1' : 's1', own = role == 'owner';
+    switch ((method, p)) {
+      case ('GET', ['my', 'leaves']):
+        return _leaves.where((x) => x['account_id'] == me).toList().reversed.toList();
+      case ('POST', ['my', 'leaves', 'check']):
+        final (x, y) = _span(b);
+        if (!y.isAfter(now())) throw ApiError('past', 'Waktu cuti sudah lewat.', 422);
+        return {'events': _hit(me, x.toUtc().toIso8601String(), y.toUtc().toIso8601String())};
+      case ('POST', ['my', 'leaves']):
+        final (x, y) = _span(b);
+        final l = _leave(me, _coach[me] ?? 'Dewi Lestari', x, y, b['reason'], full: b['start'] == null)
+          ..['plan'] = b['plan'] ?? <Map>[];
+        _leaves.add(l);
+        return {'id': l['id'], 'status': 'pending'};
+      case ('GET', ['leaves', 'pending']) when own:
+        return [
+          for (final x in _leaves)
+            if (x['status'] == 'pending') {...x, 'events': _hit(x['account_id'], x['start'], x['ends'])},
+        ];
+      case ('GET', ['leaves']) when own:
+        return _leaves.where((x) => x['status'] != 'pending').toList();
+      case ('POST', ['leaves', final id, 'cancel']):
+        _leaves.firstWhere((x) => x['id'] == id)['status'] = 'cancelled';
+        for (final e in _events.where((e) => e['leave_id'] == id)) {
+          e['status'] = 'cancelled';
+        }
+        return {'ok': true};
+      case ('POST', ['leaves', final id, 'decide']) when own:
+        final l = _leaves.firstWhere((x) => x['id'] == id);
+        if (b['approve'] != true) {
+          l
+            ..['status'] = 'rejected'
+            ..['note'] = b['note'];
+          return {'ok': true, 'changed': 0, 'warnings': []};
+        }
+        for (final x in b['plan'] as List? ?? const []) {
+          x['action'] == 'cancel'
+              ? answer('POST', '/events/${x['eventId']}/cancel', {'reason': 'Coach sedang cuti.'}, role)
+              : answer('PATCH', '/events/${x['eventId']}', {...x as Map}, role);
+        }
+        l['status'] = 'approved';
+        if (l['role'] == 'trainer') {
+          final a = DateTime.parse(l['start']).toLocal(), z = DateTime.parse(l['ends']).toLocal();
+          _events.add(
+            _event('block', 'Cuti', a, l['account_id'], 'cabang-a', minutes: z.difference(a).inMinutes)
+              ..['leave'] = true
+              ..['leave_id'] = id,
+          );
+        }
+        return {'ok': true, 'changed': 0, 'warnings': []};
+    }
+    return null;
+  }
+
   static const _rules = {
     'cancelHours': 5,
     'swapLeft': 2,
@@ -171,6 +273,7 @@ class DemoCalendar {
   /// Null bila alamatnya bukan milik kalender.
   Object? answer(String method, String path, Map b, String role) {
     final u = Uri.parse(path), p = u.pathSegments, q = u.queryParameters;
+    if (_leaveAnswer(method, p, b, role) case final r?) return r;
     List<Map<String, dynamic>> range(bool Function(Map e) ok) => [
       for (final e in _events)
         if (e['status'] == 'planned' &&

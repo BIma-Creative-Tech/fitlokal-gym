@@ -116,7 +116,10 @@ void main() {
 
   testWidgets('pemilik memeriksa dari Persetujuan dan mengatur titik cabang', (t) async {
     final api = RecordApi();
-    await masuk(t, 'Pemilik', api: api);
+    final s = await masuk(t, 'Pemilik', api: api);
+    for (final x in await s.ask('GET', '/leaves/pending') as List) {
+      await s.ask('POST', '/leaves/${x['id']}/decide', {'approve': false, 'note': 'Uji'}); // supaya absensi di atas
+    }
     await tab(t, 'Setujui');
     await t.pumpAndSettle();
     expect(find.text('Absensi perlu dicek'), findsNWidgets(2));

@@ -213,6 +213,7 @@ void main() {
     await masuk(t, 'Pemilik', api: api);
     await tab(t, 'Setujui');
     await t.pumpAndSettle();
+    await show(t, find.text('Pengembalian uang'));
     await tekan(t, find.text('Tolak'));
     await tekan(t, find.widgetWithText(FilledButton, 'Tolak').last);
     expect(find.text('Isi alasan dulu.'), findsOneWidget);

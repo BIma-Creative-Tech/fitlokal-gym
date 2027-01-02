@@ -114,7 +114,7 @@ class _StaffCalendarState extends State<StaffCalendar> {
                   if (e['kind'] == 'class') seats(e),
                   if (e['kind'] == 'pt' && endOf(e).isBefore(gymNow())) const Pill('Selesai'),
                 ],
-                onTap: () => _open<void>(context, EventPage(e['id'])).then((_) => reload()),
+                onTap: e['leave'] == true ? null : () => _open<void>(context, EventPage(e['id'])).then((_) => reload()),
               ),
           ],
         );

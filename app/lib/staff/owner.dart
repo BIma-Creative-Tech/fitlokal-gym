@@ -7,6 +7,7 @@ import '../core/widgets.dart';
 import 'billing.dart';
 import 'attendance.dart';
 import 'common.dart';
+import 'leave.dart';
 import 'shell.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -40,12 +41,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
       s.ask('GET', '/report?days=$_days${_branch == null ? '' : '&branchId=$_branch'}'),
       s.ask('GET', '/refunds'),
       s.ask('GET', '/summary'),
+      s.ask('GET', '/leaves/pending'),
+      s.ask('GET', '/attendance/pending'),
     ]),
     (context, d, reload) {
       final r = d[0] as Map, refunds = d[1] as List, sum = d[2] as List, m = r['members'] as Map;
       final daily = r['daily'] as List, total = daily.fold<num>(0, (a, x) => a + x['amount']);
       final prev = r['previous'] as num, s = AppState.of(context);
       final diff = prev == 0 ? null : ((total - prev) / prev * 100).round();
+      final waiting = [
+        if (refunds.isNotEmpty) '${refunds.length} pengembalian ${rp(refunds.fold<num>(0, (a, x) => a + x['amount']))}',
+        if ((d[3] as List).isNotEmpty) '${d[3].length} cuti',
+        if ((d[4] as List).isNotEmpty) '${d[4].length} absensi',
+      ];
       Widget split(String title, List l, Map<String, String> names) => Panel(
         title: title,
         children: [
@@ -101,14 +109,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ],
           ),
-          if (refunds.isNotEmpty)
+          if (waiting.isNotEmpty)
             Panel(
               onTap: () => StaffShell.go(context, 'setuju'),
               color: context.tone.warnBg,
               children: [
                 Line(
-                  '${refunds.length} pengembalian menunggu persetujuan',
-                  rp(refunds.fold<num>(0, (a, x) => a + x['amount'])),
+                  'Menunggu persetujuan Anda',
+                  waiting.join(', '),
                   leading: Icon(Icons.task_alt, color: context.tone.warn),
                   trailing: const Icon(Icons.chevron_right),
                 ),
@@ -183,49 +191,48 @@ class ApprovalsScreen extends StatelessWidget {
   }
 
   @override
-  Widget build(
-    BuildContext context,
-  ) => Loaded((s) => Future.wait([s.ask('GET', '/refunds'), s.ask('GET', '/attendance/pending')]), (
-    context,
-    all,
-    reload,
-  ) {
-    final d = all[0] as List, wait = all[1] as List;
-    return PageList(
-      onRefresh: reload,
-      children: [
-        if (d.isEmpty && wait.isEmpty) const Muted('Tidak ada yang menunggu persetujuan Anda.'),
-        for (final x in wait) AttendanceReviewCard(x, reload),
-        for (final x in d)
-          Panel(
-            title: 'Pengembalian uang',
-            action: Text(rp(x['amount']), style: context.text.titleMedium),
-            children: [
-              Text('${x['name']}', style: context.text.titleSmall),
-              Muted(
-                '${x['number']} · ${reasons[x['reason']]} · ${x['scope'] == 'full' ? 'seluruh tagihan' : 'kelebihan saja'}\nDiajukan ${x['requester']}, ${tgl(DateTime.parse(x['requested_at']).toLocal(), year: true)}',
-              ),
-              Text('${x['note']}'),
-              Row(
-                spacing: 10,
-                children: [
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => _decide(context, x, true, reload),
-                      child: const Text('Setujui'),
+  Widget build(BuildContext context) => Loaded(
+    (s) =>
+        Future.wait([s.ask('GET', '/refunds'), s.ask('GET', '/attendance/pending'), s.ask('GET', '/leaves/pending')]),
+    (context, all, reload) {
+      final d = all[0] as List, wait = all[1] as List, leaves = all[2] as List;
+      return PageList(
+        onRefresh: reload,
+        children: [
+          if (d.isEmpty && wait.isEmpty && leaves.isEmpty) const Muted('Tidak ada yang menunggu persetujuan Anda.'),
+          for (final x in leaves) LeaveReviewCard(x, reload),
+          for (final x in wait) AttendanceReviewCard(x, reload),
+          for (final x in d)
+            Panel(
+              title: 'Pengembalian uang',
+              action: Text(rp(x['amount']), style: context.text.titleMedium),
+              children: [
+                Text('${x['name']}', style: context.text.titleSmall),
+                Muted(
+                  '${x['number']} · ${reasons[x['reason']]} · ${x['scope'] == 'full' ? 'seluruh tagihan' : 'kelebihan saja'}\nDiajukan ${x['requester']}, ${tgl(DateTime.parse(x['requested_at']).toLocal(), year: true)}',
+                ),
+                Text('${x['note']}'),
+                Row(
+                  spacing: 10,
+                  children: [
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () => _decide(context, x, true, reload),
+                        child: const Text('Setujui'),
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => _decide(context, x, false, reload),
-                      child: const Text('Tolak'),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => _decide(context, x, false, reload),
+                        child: const Text('Tolak'),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-      ],
-    );
-  });
+                  ],
+                ),
+              ],
+            ),
+        ],
+      );
+    },
+  );
 }

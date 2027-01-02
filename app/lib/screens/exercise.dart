@@ -100,11 +100,12 @@ class _ExerciseBrowserState extends State<ExerciseBrowser> {
         Row(
           children: [
             Expanded(child: Muted('${l.length} gerakan')),
-            TextButton.icon(
-              onPressed: () => sheet(context, (_) => const CustomExerciseForm()),
-              icon: const Icon(Icons.add),
-              label: const Text('Gerakan sendiri'),
-            ),
+            if (s.viewing == null)
+              TextButton.icon(
+                onPressed: () => sheet(context, (_) => const CustomExerciseForm()),
+                icon: const Icon(Icons.add),
+                label: const Text('Gerakan sendiri'),
+              ),
           ],
         ),
         if (l.isEmpty) const Muted('Tidak ditemukan. Ubah filter atau buat gerakan sendiri.'),
@@ -151,11 +152,12 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
       appBar: AppBar(
         title: Text(e.name),
         actions: [
-          IconButton(
-            tooltip: fav ? 'Hapus dari favorit' : 'Jadikan favorit',
-            icon: Icon(fav ? Icons.star : Icons.star_border, color: fav ? context.tone.orange : null),
-            onPressed: () => s.toggle('favorites', e.name),
-          ),
+          if (s.viewing == null)
+            IconButton(
+              tooltip: fav ? 'Hapus dari favorit' : 'Jadikan favorit',
+              icon: Icon(fav ? Icons.star : Icons.star_border, color: fav ? context.tone.orange : null),
+              onPressed: () => s.toggle('favorites', e.name),
+            ),
         ],
       ),
       body: PageList(
@@ -164,7 +166,10 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
             '${e.muscle}${e.helpers.isEmpty ? '' : ', dibantu ${e.helpers.join(', ').toLowerCase()}'} · ${e.equipment}',
           ),
           if (risk != null) Note('Hati-hati untuk $risk. Tanyakan dulu ke coach.'),
-          if (!c.available(e)) Note('${e.equipment} tidak tersedia di ${s.branchName}. Lihat gerakan pengganti.'),
+          if (!c.available(e))
+            Note(
+              '${e.equipment} tidak tersedia di ${s.viewing == null ? s.branchName : 'cabang member'}. Lihat gerakan pengganti.',
+            ),
           Segments(
             const {'cara': 'Cara', 'riwayat': 'Riwayat', 'ganti': 'Pengganti'},
             _tab,
@@ -228,11 +233,12 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
               if (replacements(c, e).isEmpty) const Muted('Belum ada pengganti.'),
             ],
           },
-          TextButton(
-            onPressed: () => s.toggle('hidden', e.name),
-            child: Text(hid ? 'Boleh disarankan lagi' : 'Jangan sarankan gerakan ini'),
-          ),
-          if (e.customId != null)
+          if (s.viewing == null)
+            TextButton(
+              onPressed: () => s.toggle('hidden', e.name),
+              child: Text(hid ? 'Boleh disarankan lagi' : 'Jangan sarankan gerakan ini'),
+            ),
+          if (e.customId != null && s.viewing == null)
             TextButton(
               onPressed: () async {
                 if (!await confirm(

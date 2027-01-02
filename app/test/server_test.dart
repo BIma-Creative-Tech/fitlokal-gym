@@ -407,6 +407,31 @@ void main() {
     expect(await adm.ask('GET', '/sessions/review'), isA<List>());
     final nilai = await tr.ask('GET', '/ratings');
     expect([nilai['days'], nilai['block'], nilai['coaches'], nilai['latest']], [90, 5, isEmpty, isEmpty]);
+
+    // Gaji: skema, potongan, persetujuan, lalu slip dengan password.
+    final month = isoDay(now()).substring(0, 7);
+    await own.ask('PUT', '/payroll/${coach['id']}/scheme', {
+      'month': month,
+      'base': 2000000,
+      'daily': 50000,
+      'perSession': 100000,
+    });
+    Future<Map> gaji() async =>
+        ((await own.ask('GET', '/payroll?month=$month'))['people'] as List).firstWhere((x) => x['id'] == coach['id']);
+    final awal = await gaji();
+    expect([awal['days'], awal['approved'], awal['total']], [1, false, 2050000]);
+    final potong = {
+      'accountId': coach['id'],
+      'month': month,
+      'amount': -50000,
+      'reason': 'Uji potongan',
+      'key': uuid(),
+    };
+    await own.ask('POST', '/payroll/adjust', potong);
+    await own.ask('POST', '/payroll/approve', {'accountId': coach['id'], 'month': month, 'total': 2000000});
+    expect((await gaji())['approved'], true);
+    final slip = (await tr.ask('POST', '/my/payslips', {'password': 'contoh-password'}) as List).single;
+    expect([slip['month'], slip['total'], slip['adjust'].single['amount']], [month, 2000000, -50000]);
     for (final id in [c['ids'][0]]) {
       await adm.ask('POST', '/events/$id/cancel', {'reason': 'Selesai diuji', 'series': false});
     }

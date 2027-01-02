@@ -309,10 +309,79 @@ class DemoStaff {
     return null;
   }
 
+  // ---- gaji
+  final _schemes = <String, Map<String, dynamic>>{
+    'c1': {'base': 2500000, 'daily': 50000, 'per_session': 100000},
+    's1': {'base': 4000000, 'daily': 40000, 'per_session': 0},
+  };
+  final _adjusts = <Map<String, dynamic>>[];
+  late final _slips = <Map<String, dynamic>>[
+    for (final (id, name, role) in const [('c1', 'Coach Arga', 'trainer'), ('s1', 'Dewi Lestari', 'admin')])
+      {..._pay(id, name, role, _month(-1)), 'approved': true, 'approved_at': _ago(const Duration(days: 5))},
+  ];
+  String _month(int d) => isoDay(DateTime(_today.year, _today.month + d)).substring(0, 7);
+  Map<String, dynamic> _pay(String id, String name, String role, String month) {
+    final s = _schemes[id] ?? const {'base': 0, 'daily': 0, 'per_session': 0}, old = month != _month(0);
+    final days = s['daily'] == 0 ? 0 : (old ? 24 : 4), sessions = id == 'c1' ? (old ? 21 : 2) : 0;
+    final free = id == 'c1' ? 1 : 0, perFree = s['per_session']! * (_rules['freeCommission'] as int) ~/ 100;
+    final adjust = _adjusts.where((j) => j['who'] == id && j['month'] == month).toList();
+    return {
+      ...{'id': id, 'name': name, 'role': role, 'month': month, 'has_scheme': _schemes.containsKey(id), ...s},
+      ...{'days': days, 'sessions': sessions, 'free_sessions': free, 'per_free': perFree, 'adjust': adjust},
+      ...{'days_open': old ? 0 : 1, 'sessions_open': id == 'c1' && !old ? 2 : 0, 'approved': false},
+      'total':
+          s['base']! +
+          days * s['daily']! +
+          sessions * s['per_session']! +
+          free * perFree +
+          adjust.fold<int>(0, (a, j) => a + j['amount'] as int),
+    };
+  }
+
+  Map<String, dynamic> _recap(String month) => {
+    'month': month,
+    'running': month == _month(0),
+    'people': [
+      for (final (id, name, role) in const [
+        ('c1', 'Coach Arga', 'trainer'),
+        ('c2', 'Coach Nia', 'trainer'),
+        ('s1', 'Dewi Lestari', 'admin'),
+      ])
+        _slips.where((x) => x['id'] == id && x['month'] == month).firstOrNull ?? _pay(id, name, role, month),
+    ],
+  };
+  Object? _payroll(String method, List<String> p, Map b, String? month) {
+    switch ((method, p)) {
+      case ('GET', ['payroll']) when _own:
+        return _recap(month!);
+      case ('PUT', ['payroll', final id, 'scheme']) when _own:
+        _schemes[id] = {'base': b['base'], 'daily': b['daily'], 'per_session': b['perSession']};
+        return {'ok': true};
+      case ('POST', ['payroll', 'adjust']) when _own:
+        _adjusts.add({'id': uuid(), 'who': b['accountId'], ...b});
+        return {'id': _adjusts.last['id']};
+      case ('DELETE', ['payroll', 'adjust', final id]) when _own:
+        _adjusts.removeWhere((j) => j['id'] == id);
+        return {'ok': true};
+      case ('POST', ['payroll', 'approve']) when _own:
+        final x = (_recap(b['month'])['people'] as List).firstWhere((x) => x['id'] == b['accountId']);
+        _slips.add({...x, 'approved': true, 'approved_at': now().toUtc().toIso8601String()});
+        return {'id': uuid()};
+      case ('POST', ['my', 'payslips']):
+        final me = role == 'trainer' ? 'c1' : 's1';
+        return [
+          for (final x in _slips.reversed)
+            if (x['id'] == me) x,
+        ];
+    }
+    return null;
+  }
+
   Object? answer(String method, String path, Map b) {
     final u = Uri.parse(path), p = u.pathSegments, q = (u.queryParameters['q'] ?? '').toLowerCase();
     if (method == 'GET' && path == '/packages') return packages;
     if (_attendance(method, p, b) case final r?) return r;
+    if (_payroll(method, p, b, u.queryParameters['month']) case final r?) return r;
     if (calendar.answer(method, path, b, role) case final r?) return r;
     final open = _invoices.where((i) => _own || i['branch'] == 'Cabang A');
     switch ((method, p)) {

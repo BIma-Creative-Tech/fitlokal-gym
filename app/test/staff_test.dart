@@ -204,6 +204,11 @@ void main() {
     for (final x in ['Dashboard', 'Persetujuan', 'Karyawan', 'Aturan']) {
       expect(find.text(x), findsNothing);
     }
+    await t.scrollUntilVisible(
+      find.text('Penjualan'),
+      200,
+      scrollable: find.descendant(of: find.byType(Drawer), matching: find.byType(Scrollable)).first,
+    );
     await tekan(t, find.text('Penjualan'));
     expect(find.text('Paket dan harga').hitTestable(), findsNothing, reason: 'kelompok bisa dilipat');
   });

@@ -212,7 +212,7 @@ export async function bookPt(q, ctx, b, memberId) { const e = await newPt(q, ctx
 
 /** Pemesanan dan jadwalnya, dikunci dari jadwal dulu, lalu member. Freeze, refund, dan upgrade terpaksa sebaliknya. Bila keduanya saling menunggu, `db.gym` mengulang yang kalah. */
 export async function lockBooking(q, i) {
-  const a = await q.one('select event_id, member_id from booking where id = $1', [i]); if (!a) throw new Reject(404, 'not_found', 'Pemesanan tidak ditemukan.'); const e = await lockEvent(q, a.event_id); await lockMember(q, a.member_id); return { e, k: await q.one('select * from booking where id = $1', [i]) };
+  const a = await q.one('select event_id, member_id from booking where id = $1', [i]); if (!a) throw new Reject(404, 'not_found', 'Pemesanan tidak ditemukan.'); const e = await lockEvent(q, a.event_id); await lockMember(q, a.member_id); return { e, k: await q.one('select * from booking where id = $1 for update', [i]) };
 }
 const open = k => { if (k.status !== 'booked') throw new Reject(409, 'closed', 'Pemesanan ini sudah selesai atau dibatalkan.'); };
 const movedAfter = (e, k) => !!e.moved_at && e.moved_at >= k.created_at;
@@ -246,7 +246,7 @@ export async function cancelByStaff(q, ctx, i, { giveBack }) {
 /** Hadir atau tidak datang. Bisa dibetulkan sampai 7 hari. Kuota sudah terpotong sejak memesan. */
 export async function mark(q, ctx, i, { status }) {
   const { e, k } = await lockBooking(q, i); mineEvent(ctx, e); if (['cancelled', 'moved'].includes(k.status)) throw new Reject(409, 'closed', 'Pemesanan ini sudah dibatalkan.'); if (e.start > ctx.now) throw new Reject(409, 'not_started', 'Kehadiran dicatat setelah jadwal mulai.'); if (ctx.now - e.ends > 7 * 864e5) throw new Reject(409, 'too_late', 'Kehadiran hanya bisa diubah sampai 7 hari setelah jadwal.');
-  if (status === k.status) return { ok: true };
+  if (status === k.status) return { ok: true }; if (k.payslip_id) throw new Reject(409, 'paid', 'Sesi ini sudah masuk slip gaji. Koreksinya dicatat sebagai bonus atau potongan di gaji berikutnya.');
   if (k.review === 'disputed' && ctx.me.role !== 'trainer') throw new Reject(409, 'disputed', 'Member membantah sesi ini. Putuskan di menu Sesi PT dan nilai.');
   if (k.review && ctx.me.role === 'trainer') throw new Reject(409, 'answered', 'Sesi ini sudah dijawab member atau diputuskan. Hubungi admin untuk mengubahnya.');
   const ask = status === 'attended' && e.kind === 'pt' && (!k.asked_at || k.review); if (ask) await tell(q, ctx, k.member_id, 'schedule', 'Konfirmasi sesi PT', `${e.name}, ${when(ctx, e.start)}. Buka Beranda untuk mengonfirmasi dan memberi nilai.`);

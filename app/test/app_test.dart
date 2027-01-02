@@ -366,15 +366,15 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Kirim ke teman'));
     await t.pumpAndSettle();
-    expect(find.text('RANIK-ODE22'), findsOneWidget);
+    expect(find.text('RANYK-DEZ22'), findsOneWidget);
     await t.tap(find.text('Bagikan'));
     await t.pumpAndSettle();
-    expect(shared.single, contains('RANIK-ODE22'));
-    final sent = await s.readShare('RANIKODE22');
+    expect(shared.single, contains('RANYK-DEZ22'));
+    final sent = await s.readShare('RANYKDEZ22');
     expect([for (final e in sent['exercises']) e['name']], ['Lompat kotak']);
     await t.tap(find.text('Hentikan berbagi'));
     await t.pumpAndSettle();
-    await expectLater(s.readShare('RANIKODE22'), throwsA(isA<ApiError>()));
+    await expectLater(s.readShare('RANYKDEZ22'), throwsA(isA<ApiError>()));
     await t.pump(const Duration(seconds: 4));
   });
 

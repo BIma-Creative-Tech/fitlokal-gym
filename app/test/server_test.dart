@@ -197,11 +197,15 @@ void main() {
       name: 'Kiriman',
       items: [RoutineItem('Gerakan saya', 3, 10, 60), RoutineItem('Plank', 2, 30)],
     );
+    await a.put('routine', sent.id, sent.toJson());
     final code = await a.shareRoutine(sent);
     expect(await a.shareRoutine(sent), code, reason: 'kirim ulang memakai kode yang sama');
+    await expectLater(a.shareRoutine(Routine(id: uuid(), name: 'Belum ada', items: [])), throwsA(isA<ApiError>()));
     final got = await b.readShare('${code.substring(0, 5).toLowerCase()}-${code.substring(5)}');
     expect([got['by'], got['mine'], got['items'][0]['rest']], ['Uji', true, 60]);
-    expect([for (final e in got['exercises']) e['name']], ['Gerakan saya']);
+    expect(got['exercises'], [
+      {'name': 'Gerakan saya', 'equipment': 'Dumbbell', 'muscle': 'Dada', 'pattern': 'bench'},
+    ]);
     await b.addShared(got);
     expect(b.routines.singleWhere((r) => r.folder == AppState.sharedFolder).items.length, 2);
     await a.stopShare(code);

@@ -570,24 +570,11 @@ class AppState extends ChangeNotifier {
   /// Folder untuk rutinitas yang ditambahkan dari kode teman atau coach.
   static const sharedFolder = 'Dari kode';
 
-  /// Membuat kode untuk rutinitas ini, atau memperbarui isinya bila sudah pernah dikirim. Kodenya tetap sama.
-  /// Gerakan sendiri yang dipakai ikut terkirim. Catatan beban dan riwayat latihan tidak.
+  /// Kode untuk rutinitas ini. Rutinitasnya disinkronkan dulu, karena server membagikan versi yang tersimpan di sana.
+  /// Teman selalu mendapat isi terbaru. Gerakan sendiri yang dipakai ikut, catatan beban dan riwayat latihan tidak.
   Future<String> shareRoutine(Routine r) async {
-    final own = {for (final d in _open.of('exercise')) d.data!['name'] as String: d.data!};
-    final used = {for (final x in r.items) x.exercise};
-    final res = await api.call('POST', '/my/routine-shares', {
-      'routineId': r.id,
-      'name': r.name,
-      'items': [for (final x in r.items) x.toJson()],
-      'exercises': [
-        for (final n in used)
-          if (own[n] case final e?)
-            {
-              for (final k in const ['name', 'equipment', 'muscle', 'pattern', 'startKg']) k: ?e[k],
-            },
-      ],
-    });
-    return res['code'];
+    await syncNow();
+    return (await api.call('POST', '/my/routine-shares', {'routineId': r.id}))['code'];
   }
 
   Future<Map<String, dynamic>> readShare(String code) async =>
@@ -597,9 +584,9 @@ class AppState extends ChangeNotifier {
 
   /// Menyimpan salinan rutinitas dari kode. Gerakan sendiri pengirim ditambahkan bila namanya belum ada di ponsel ini.
   Future<Routine> addShared(Map<String, dynamic> share) async {
-    final known = {for (final e in coach.exercises) e.name};
+    final known = {for (final e in coach.exercises) e.name.toLowerCase()};
     for (final e in share['exercises'] as List) {
-      if (known.add(e['name'])) await put('exercise', uuid(), {...e as Map<String, dynamic>});
+      if (known.add('${e['name']}'.toLowerCase())) await put('exercise', uuid(), {...e as Map<String, dynamic>});
     }
     final r = Routine(
       id: uuid(),

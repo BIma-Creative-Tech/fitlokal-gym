@@ -334,29 +334,48 @@ class DemoApi extends Api {
         {'exercise': 'Lompat kotak', 'sets': 3, 'reps': 8},
       ],
       'exercises': [
-        {'name': 'Lompat kotak', 'equipment': 'Tanpa alat', 'muscle': 'Paha depan', 'pattern': 'squat', 'startKg': 0},
+        {'name': 'Lompat kotak', 'equipment': 'Tanpa alat', 'muscle': 'Paha depan', 'pattern': 'squat'},
       ],
     },
   };
 
+  /// Seperti server: isi dibaca dari rutinitas yang tersimpan, gerakan sendiri ikut tanpa beban awal.
+  final _mine = <String, String>{};
   Object? _share(String method, String? code, Map b) {
     if (method == 'POST') {
-      final old = _shares.entries.where((e) => e.value['routineId'] == b['routineId']).firstOrNull?.key;
-      final k = old ?? 'RANIKODE${_shares.length + 21}';
-      _shares[k] = {...b.cast<String, dynamic>(), 'by': 'Rani', 'mine': true};
-      return {'code': k, 'updatedAt': now().toIso8601String()};
+      if (_docs['routine:${b['routineId']}']?['data'] == null) {
+        throw ApiError('not_synced', 'Rutinitas ini belum tersimpan di server.', 404);
+      }
+      final k =
+          _mine.entries.where((e) => e.value == b['routineId']).firstOrNull?.key ?? 'RANYKDEZ${_mine.length + 22}';
+      _mine[k] = b['routineId'];
+      return {'code': k};
     }
-    if (code == null) return [];
-    final k = Uri.decodeComponent(code).toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
-    final r = _shares[k];
+    final k = Uri.decodeComponent(code ?? '').toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
+    final own = _docs['routine:${_mine[k]}']?['data'] as Map?;
+    final r = own == null
+        ? _shares[k]
+        : {
+            'by': 'Rani',
+            'mine': true,
+            'name': own['name'],
+            'items': own['items'],
+            'exercises': [
+              for (final d in _docs.values)
+                if (d['kind'] == 'exercise' &&
+                    d['data'] != null &&
+                    (own['items'] as List).any((x) => x['exercise'] == d['data']['name']))
+                  {...d['data'] as Map}..remove('startKg'),
+            ],
+          };
     if (r == null) {
       throw ApiError('not_found', 'Kode rutinitas tidak ditemukan. Di versi contoh, coba BAGAS-23456.', 404);
     }
     if (method == 'DELETE') {
-      _shares.remove(k);
+      _mine.remove(k);
       return {'ok': true};
     }
-    return {'code': k, 'mine': false, ...r}..remove('routineId');
+    return {'code': k, 'mine': false, ...r};
   }
 
   /// Lewat JSON, supaya bentuk datanya sama persis dengan jawaban server asli.

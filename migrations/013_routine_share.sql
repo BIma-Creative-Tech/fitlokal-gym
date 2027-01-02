@@ -1,8 +1,8 @@
--- Rutinitas yang dibagikan lewat kode. Isinya salinan saat dikirim: nama, gerakan, set, repetisi, istirahat, dan gerakan sendiri
--- yang dipakai. Catatan beban dan riwayat latihan tidak ikut. Satu rutinitas punya satu kode; mengirim lagi memperbarui isinya.
+-- Kode untuk membagikan satu rutinitas ke member lain di gym yang sama. Tabel ini hanya memetakan kode ke rutinitas.
+-- Isinya dibaca langsung dari training_doc saat kode dipakai, jadi teman selalu mendapat versi terbaru dan rutinitas
+-- yang sudah dihapus tidak bisa dibaca. Catatan beban dan riwayat latihan tidak ikut.
 create table routine_share (
-  gym_id uuid not null, code text not null check (code ~ '^[A-Z2-9]{10}$'), member_id uuid not null, routine_id uuid not null,
-  data jsonb not null, created_at timestamptz not null, updated_at timestamptz not null,
+  gym_id uuid not null, code text not null check (code ~ '^[A-Z2-9]{10}$'), member_id uuid not null, routine_id uuid not null, created_at timestamptz not null,
   primary key (gym_id, code), unique (gym_id, member_id, routine_id),
   foreign key (gym_id, member_id) references member on delete cascade
 );

@@ -211,7 +211,6 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   on('GET', '/my/freezes', ME, ({ q, ctx }) => frz.freezes(q, ctx.member.id, true));
   on('POST', '/my/freezes', ME, ({ q, ctx, req }) => frz.requestFreeze(q, ctx, ctx.member.id, parse(frz.freezeBody, req.body)));
   on('POST', '/my/freezes/:id/cancel', ME, ({ q, ctx, req }) => frz.endFreeze(q, ctx, req.params.id));
-  on('GET', '/my/routine-shares', ME, ({ q, ctx }) => share.myShares(q, ctx));
   on('POST', '/my/routine-shares', ME, ({ q, ctx, req }) => share.shareRoutine(q, ctx, parse(share.shareBody, req.body)));
   on('GET', '/my/routine-shares/:code', ME, ({ q, ctx, req }) => share.readShare(q, ctx, req.params.code));
   on('DELETE', '/my/routine-shares/:code', ME, ({ q, ctx, req }) => share.stopShare(q, ctx, req.params.code));

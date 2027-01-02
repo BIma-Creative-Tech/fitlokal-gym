@@ -500,7 +500,9 @@ Future<void> sendRoutine(BuildContext context, Routine r) async {
           ),
         ],
       ),
-      const Muted('Bila rutinitas ini diubah, kirim lagi supaya teman mendapat isi terbaru. Kodenya tetap sama.'),
+      const Muted(
+        'Teman yang memakai kode ini setelah Anda mengubah rutinitasnya mendapat isi terbaru. Kode berhenti berlaku bila rutinitas ini dihapus.',
+      ),
       BusyButton('Hentikan berbagi', () async {
         await s.stopShare(code);
         if (c.mounted) Navigator.pop(c);
@@ -537,12 +539,13 @@ class _UseCodeState extends State<UseCode> {
     }
     try {
       final r = await AppState.of(context).readShare(k);
+      if (!mounted) return;
       setState(() {
         _share = r;
         _error = null;
       });
     } on ApiError catch (e) {
-      if (e.offline) rethrow;
+      if (e.offline || !mounted) rethrow;
       setState(() => _error = e.message);
     }
   }

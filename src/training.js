@@ -9,7 +9,7 @@ const PATTERNS = ['squat', 'legpress', 'lunge', 'hinge', 'thrust', 'calf', 'benc
 const text = (n, min = 1) => z.string().trim().min(min).max(n).refine(storable, 'Ada karakter yang tidak didukung.'), num = (a, b) => z.number().min(a).max(b), int = (a, b) => z.number().int().min(a).max(b), cm = num(10, 250).optional();
 const exercise = text(40), name = text(40), rest = int(0, 900).optional(), days = z.array(int(0, 6)).max(7).default([]);
 const set = z.strictObject({ type: z.enum(['N', 'P', 'D', 'G']).default('N'), kg: num(0, 600).default(0), reps: int(0, 3600), rir: int(0, 10).optional() });
-export const KINDS = {
+const KINDS = {
   workout: z.strictObject({
     name, startedAt: z.iso.datetime(), endedAt: z.iso.datetime(), outside: z.boolean().default(false), light: z.boolean().default(false),
     items: z.array(z.strictObject({ exercise, unit: z.enum(['repetisi', 'detik', 'menit']), note: text(120).optional(), superset: z.boolean().default(false), sets: z.array(set).min(1).max(40) })).min(1).max(40),
@@ -71,7 +71,7 @@ export async function sync(q, ctx, { since, changes, healthEpoch: known }) {
       on conflict (gym_id, member_id, kind, id) do update set data = excluded.data, deleted = excluded.deleted, updated_at = excluded.updated_at, rev = nextval('training_rev')
       where training_doc.updated_at < excluded.updated_at returning 1`, [ctx.gym.id, mId, d.kind, d.id, body, d.deleted, at]);
     if (!saved) lost.push(d.id); // server punya versi yang lebih baru, kirim balik supaya ponsel ikut
-    else if (d.kind === 'routine' && d.deleted) await q.query('delete from routine_share where member_id = $1 and routine_id = $2', [mId, d.id]); // rutinitas dihapus, kodenya ikut berhenti
+    else if (d.kind === 'routine' && d.deleted) await q.query('delete from routine_share where member_id = $1 and routine_id = $2', [mId, d.id]); // kodenya tidak dipakai lagi (membaca kode juga memeriksa rutinitasnya)
   }
   const COLS = 'select kind, id, data, deleted, updated_at as "updatedAt", rev from training_doc where member_id = $1';
   const docs = await q.rows(COLS + ' and rev > $2 order by rev limit $3', [mId, since, PAGE]), old = lost.length ? await q.rows(COLS + ' and rev <= $2 and id = any($3)', [mId, since, lost]) : [];

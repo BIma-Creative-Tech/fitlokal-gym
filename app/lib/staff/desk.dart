@@ -151,6 +151,7 @@ class _ScanScreenState extends State<ScanScreen> {
       if (id != null && e.offline) {
         // Dicoba lagi otomatis setelah koneksi kembali.
         _token = null;
+        if (_member == id) _member = null;
         _wait = now().add(const Duration(seconds: 3));
       }
       if (mounted) _show('Ditolak', e.message, '', Mood.bad);

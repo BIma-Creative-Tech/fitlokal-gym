@@ -656,6 +656,9 @@ class AppState extends ChangeNotifier {
   /// hilang tidak mencatat uang dua kali.
   String moneyKey(String what) => _keys.putIfAbsent(what, uuid);
 
+  /// Dipanggil setelah server pasti menjawab berhasil, supaya kejadian berikutnya punya kunci baru.
+  void moneyDone(String what) => _keys.remove(what);
+
   List<dynamic> get branches => me['branches'] ?? [];
 
   /// Membuka data latihan member untuk layar gerakan, rutinitas, dan pencatatan.
@@ -761,7 +764,12 @@ class AppState extends ChangeNotifier {
     );
     if (trainee case (final id, _)?) {
       final n = session.value, before = jsonEncode(w.toJson(active: true));
-      await ask('PUT', '/coach/members/$id/workouts/${done.id}', done.toJson());
+      try {
+        await ask('PUT', '/coach/members/$id/workouts/${done.id}', done.toJson());
+      } on ApiError catch (e) {
+        // Kiriman pertama sudah tersimpan, hanya jawabannya yang hilang, dan batas mengubahnya sudah lewat.
+        if (e.code != 'exists') rethrow;
+      }
       if (n != session.value) return null;
       if (viewing?.id == id) viewing = viewing!.plus(done);
       // Selama menunggu jawaban, sesi ini bisa sudah dibuang dan diganti sesi lain.

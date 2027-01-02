@@ -64,7 +64,12 @@ class _LoggerScreenState extends State<LoggerScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppState.of(context), w = s.active;
-    if (w == null) return const Scaffold(body: SizedBox());
+    if (w == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('Sesi sudah selesai.')),
+      );
+    }
     final sets = [for (final x in w.items) ...x.sets], done = sets.where((x) => x.done).length;
     final vol = w.items
         .where((x) => x.unit == 'repetisi')

@@ -76,7 +76,11 @@ class InvoiceLine extends StatelessWidget {
     final r = await takePayment(context, i['id'], '${i['snapshot']['name']}', _paid, _left);
     await onDone(
       r,
-      r is Map && r['invoice']['status'] == 'paid' ? 'Lunas, paket sudah aktif' : 'Pembayaran sebagian dicatat',
+      r is Map && r['duplicate'] == true
+          ? 'Pembayaran ini sudah tercatat sebelumnya'
+          : r is Map && r['invoice']['status'] == 'paid'
+          ? 'Lunas, paket sudah aktif'
+          : 'Pembayaran sebagian dicatat',
     );
   }
 
@@ -126,6 +130,7 @@ class InvoiceLine extends StatelessWidget {
         ],
       ),
     );
+    if (r != null) s.moneyDone('lebih|${i['id']}');
     await onDone(r, 'Diajukan ke pemilik');
   }
 

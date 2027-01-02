@@ -322,6 +322,43 @@ class DemoApi extends Api {
     'rev': ++_rev,
   };
 
+  /// Kode rutinitas. Di versi contoh ada satu kode dari coach, dan kode yang dibuat sendiri hanya berlaku di ponsel ini.
+  static const demoShare = 'BAGAS23456';
+  final _shares = <String, Map<String, dynamic>>{
+    demoShare: {
+      'name': 'Kaki Coach Bagas',
+      'by': 'Bagas',
+      'items': [
+        {'exercise': 'Leg press', 'sets': 3, 'reps': 12, 'rest': 90},
+        {'exercise': 'Romanian deadlift', 'sets': 3, 'reps': 10},
+        {'exercise': 'Lompat kotak', 'sets': 3, 'reps': 8},
+      ],
+      'exercises': [
+        {'name': 'Lompat kotak', 'equipment': 'Tanpa alat', 'muscle': 'Paha depan', 'pattern': 'squat', 'startKg': 0},
+      ],
+    },
+  };
+
+  Object? _share(String method, String? code, Map b) {
+    if (method == 'POST') {
+      final old = _shares.entries.where((e) => e.value['routineId'] == b['routineId']).firstOrNull?.key;
+      final k = old ?? 'RANIKODE${_shares.length + 21}';
+      _shares[k] = {...b.cast<String, dynamic>(), 'by': 'Rani', 'mine': true};
+      return {'code': k, 'updatedAt': now().toIso8601String()};
+    }
+    if (code == null) return [];
+    final k = Uri.decodeComponent(code).toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
+    final r = _shares[k];
+    if (r == null) {
+      throw ApiError('not_found', 'Kode rutinitas tidak ditemukan. Di versi contoh, coba BAGAS-23456.', 404);
+    }
+    if (method == 'DELETE') {
+      _shares.remove(k);
+      return {'ok': true};
+    }
+    return {'code': k, 'mine': false, ...r}..remove('routineId');
+  }
+
   /// Lewat JSON, supaya bentuk datanya sama persis dengan jawaban server asli.
   @override
   Future<dynamic> call(String method, String path, [Object? body]) async =>
@@ -329,6 +366,7 @@ class DemoApi extends Api {
 
   Object? _answer(String method, String path, Object? body) {
     final b = body as Map? ?? const {};
+    if (path.startsWith('/my/routine-shares')) return _share(method, path.split('/').skip(3).firstOrNull, b);
     switch ('$method $path') {
       case 'POST /login':
         return {'token': 'demo', 'role': 'member'};

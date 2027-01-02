@@ -191,6 +191,22 @@ void main() {
     expect(b.invoices.where((i) => i['status'] == 'open').single['amount'], 1050000);
     expect(b.openVisit!['condition']['in']['energy'], 4);
 
+    // Rutinitas dikirim lewat kode, lengkap dengan gerakan sendiri yang dipakai. Catatan beban tidak ikut.
+    final sent = Routine(
+      id: uuid(),
+      name: 'Kiriman',
+      items: [RoutineItem('Gerakan saya', 3, 10, 60), RoutineItem('Plank', 2, 30)],
+    );
+    final code = await a.shareRoutine(sent);
+    expect(await a.shareRoutine(sent), code, reason: 'kirim ulang memakai kode yang sama');
+    final got = await b.readShare('${code.substring(0, 5).toLowerCase()}-${code.substring(5)}');
+    expect([got['by'], got['mine'], got['items'][0]['rest']], ['Uji', true, 60]);
+    expect([for (final e in got['exercises']) e['name']], ['Gerakan saya']);
+    await b.addShared(got);
+    expect(b.routines.singleWhere((r) => r.folder == AppState.sharedFolder).items.length, 2);
+    await a.stopShare(code);
+    await expectLater(b.readShare(code), throwsA(isA<ApiError>()));
+
     // A mencatat saat offline, lalu izin dicabut di B. Tidak ada data kesehatan yang tertinggal di A.
     await a.setPrefs({'heightCm': 170, 'level': 3});
     await a.put('measure', uuid(), {'on': '2027-01-05', 'weight': 67});

@@ -567,6 +567,50 @@ class AppState extends ChangeNotifier {
     _soon();
   }
 
+  /// Folder untuk rutinitas yang ditambahkan dari kode teman atau coach.
+  static const sharedFolder = 'Dari kode';
+
+  /// Membuat kode untuk rutinitas ini, atau memperbarui isinya bila sudah pernah dikirim. Kodenya tetap sama.
+  /// Gerakan sendiri yang dipakai ikut terkirim. Catatan beban dan riwayat latihan tidak.
+  Future<String> shareRoutine(Routine r) async {
+    final own = {for (final d in _open.of('exercise')) d.data!['name'] as String: d.data!};
+    final used = {for (final x in r.items) x.exercise};
+    final res = await api.call('POST', '/my/routine-shares', {
+      'routineId': r.id,
+      'name': r.name,
+      'items': [for (final x in r.items) x.toJson()],
+      'exercises': [
+        for (final n in used)
+          if (own[n] case final e?)
+            {
+              for (final k in const ['name', 'equipment', 'muscle', 'pattern', 'startKg']) k: ?e[k],
+            },
+      ],
+    });
+    return res['code'];
+  }
+
+  Future<Map<String, dynamic>> readShare(String code) async =>
+      (await api.call('GET', '/my/routine-shares/${Uri.encodeComponent(code.trim())}') as Map).cast();
+
+  Future<void> stopShare(String code) => api.call('DELETE', '/my/routine-shares/$code');
+
+  /// Menyimpan salinan rutinitas dari kode. Gerakan sendiri pengirim ditambahkan bila namanya belum ada di ponsel ini.
+  Future<Routine> addShared(Map<String, dynamic> share) async {
+    final known = {for (final e in coach.exercises) e.name};
+    for (final e in share['exercises'] as List) {
+      if (known.add(e['name'])) await put('exercise', uuid(), {...e as Map<String, dynamic>});
+    }
+    final r = Routine(
+      id: uuid(),
+      name: share['name'],
+      folder: sharedFolder,
+      items: [for (final x in share['items']) RoutineItem(x['exercise'], x['sets'], x['reps'], x['rest'])],
+    );
+    await put('routine', r.id, r.toJson());
+    return r;
+  }
+
   Future<void> setPrefs(Map<String, dynamic> change) async {
     final c = {
       for (final e in change.entries)

@@ -16,6 +16,7 @@ import * as reward from './rewards.js';
 import { calibrate, loadFoods } from './foods.js';
 import { giveBackScan, mimeOf, takeScan } from './vision.js';
 import * as frz from './freeze.js';
+import * as share from './shares.js';
 
 const id = z.uuid(), text = (n, min = 1) => z.string().trim().min(min).max(n).refine(storable, 'Ada karakter yang tidak didukung.'), day = z.iso.date(), money = z.number().int().min(0).max(1e10), pts = z.number().int().min(0).max(1e5), GOAL = z.enum(['pemula', 'kurus', 'otot', 'kuat', 'sehat']);
 const consents = z.strictObject(Object.fromEntries(mem.CONSENTS.map(k => [k, z.boolean().optional()])));
@@ -210,6 +211,10 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   on('GET', '/my/freezes', ME, ({ q, ctx }) => frz.freezes(q, ctx.member.id, true));
   on('POST', '/my/freezes', ME, ({ q, ctx, req }) => frz.requestFreeze(q, ctx, ctx.member.id, parse(frz.freezeBody, req.body)));
   on('POST', '/my/freezes/:id/cancel', ME, ({ q, ctx, req }) => frz.endFreeze(q, ctx, req.params.id));
+  on('GET', '/my/routine-shares', ME, ({ q, ctx }) => share.myShares(q, ctx));
+  on('POST', '/my/routine-shares', ME, ({ q, ctx, req }) => share.shareRoutine(q, ctx, parse(share.shareBody, req.body)));
+  on('GET', '/my/routine-shares/:code', ME, ({ q, ctx, req }) => share.readShare(q, ctx, req.params.code));
+  on('DELETE', '/my/routine-shares/:code', ME, ({ q, ctx, req }) => share.stopShare(q, ctx, req.params.code));
   on('GET', '/my/qr', ME, ({ ctx }) => qrToken(qrSecret, ctx.gym.id, ctx.member.id, +ctx.now));
   on('POST', '/my/invoices', ME, ({ q, ctx, req }) => bill.createInvoice(q, ctx, { memberId: ctx.member.id, ...parse(S.invoice, req.body) }));
   // Foto perkembangan: hanya pemiliknya, selalu terenkripsi di database, dan tidak boleh disimpan di cache perantara.

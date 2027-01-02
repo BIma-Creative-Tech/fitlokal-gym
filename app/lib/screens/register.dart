@@ -26,6 +26,10 @@ class PrivacyNotice extends StatelessWidget {
       'Foto perkembangan',
       'Hanya setelah Anda mengizinkan. Disimpan terenkripsi, tanpa menu untuk staf gym. Bila gym membuat ulang password Anda, foto terkunci sampai Anda memasukkan PIN foto. PIN tersimpan teracak dan tetap ada walaupun izin foto dicabut',
     ),
+    Line(
+      'Health Connect',
+      'Hanya setelah Anda menyambungkannya. Aplikasi membaca langkah, detak jantung, berat badan, dan latihan 30 hari terakhir saat dibuka. Langkah, detak jantung, dan latihan hanya disimpan di ponsel. Berat badan masuk ke catatan ukuran badan bila Anda mengizinkan data kondisi badan. Tidak ada yang ditulis ke Health Connect, dan izinnya dicabut saat Anda keluar',
+    ),
     Line('Hak Anda', 'Melihat, memperbaiki, mencabut izin, dan meminta data dihapus lewat admin gym'),
   ]);
 }

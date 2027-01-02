@@ -33,6 +33,7 @@ Sudah ada dan lolos test:
 - Freeze: member mengajukan dari aplikasi dan admin cabangnya menyetujui, atau staf langsung mencatatnya. Selama freeze, member tidak bisa masuk. Masa aktif yang berjalan diperpanjang, perpanjangan yang sudah dibayar di muka ikut bergeser, dan kuota kelas ikut berlaku lebih lama. Freeze bisa dihentikan lebih awal dan sisa harinya dikembalikan. Upgrade dan pengembalian uang menunggu freeze selesai. Lama freeze, jatah per tahun, dan batas pengajuan ke depan diatur pemilik di Aturan. Belum ada layarnya di aplikasi dan web admin.
 - Kirim rutinitas: member membuat kode 10 karakter untuk satu rutinitas yang sudah tersinkron, lalu membagikannya. Teman di gym yang sama memasukkan kode itu, melihat isinya, dan menambahkannya ke folder Dari kode. Isinya dibaca dari rutinitas yang tersimpan di server, jadi perubahan pengirim ikut terbaca. Gerakan sendiri yang dipakai ikut terkirim tanpa beban awal, catatan beban dan riwayat latihan tidak. Kode berhenti berlaku bila pengirim menghentikannya atau menghapus rutinitasnya. Paling banyak 50 kode per member. Belum bisa dipindai sebagai QR.
 - Bandingkan latihan: dua latihan dipilih dari Riwayat, atau dari rangkuman latihan langsung dengan latihan sebelumnya yang bernama sama. Tampil durasi, volume, jumlah set, berat badan bila ada catatan 14 hari sebelumnya, dan perubahan set terbaik di gerakan yang sama. Berjalan di ponsel tanpa internet.
+- Health Connect, hanya baca: langkah, detak jantung, berat badan, dan latihan dari aplikasi lain, 30 hari terakhir, dibaca saat aplikasi dibuka. Disambungkan dan diputuskan dari Profil. Langkah, detak jantung, dan latihan hanya disimpan di ponsel dan tampil di Progres, Badan. Berat badan masuk ke catatan ukuran badan, satu per hari, bila izin kondisi badan sudah diberikan. Izinnya dicabut saat keluar. Belum dicoba di ponsel asli, dan izin data kesehatan perlu dideklarasikan di Play Console sebelum terbit.
 
 Menu staf di aplikasi yang sama, tampil sesuai peran setelah login:
 - Admin: ringkasan hari ini, scan QR dengan kamera atau cari nama, member (input, ubah, tagihan, pembayaran, pembatalan, salah bayar, login, kode ajakan, coach), pendaftaran, membership yang hampir habis dengan pesan WhatsApp, paket, dan alat.
@@ -49,7 +50,7 @@ Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasil
 
 Belum diuji: kamera scan dan tombol WhatsApp di ponsel asli.
 
-Belum: push notification, QR untuk kode rutinitas, kode rutinitas dari coach, Health Connect.
+Belum: push notification, QR untuk kode rutinitas, kode rutinitas dari coach.
 
 Teks pemberitahuan privasi di aplikasi masih rancangan dan perlu diperiksa penasihat hukum sebelum dipakai.
 

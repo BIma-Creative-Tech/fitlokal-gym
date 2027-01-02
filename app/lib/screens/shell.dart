@@ -11,6 +11,7 @@ import 'notices.dart';
 import 'nutrition.dart';
 import 'profile.dart';
 import 'progress.dart';
+import 'register.dart' show PrivacyNotice;
 import 'training.dart';
 
 class Shell extends StatefulWidget {
@@ -29,6 +30,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     final s = AppState.read(context);
     unawaited(s.checkAlerts());
+    unawaited(_privacy(s));
     if (s.photoLost) {
       s.photoLost = false;
       s.lostPhoto = null;
@@ -36,6 +38,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         (_) => toast(context, 'Foto terakhir belum tersimpan karena ponsel menutup aplikasi. Silakan ambil lagi.'),
       );
     }
+  }
+
+  /// Health Connect membuka aplikasi ini untuk menampilkan cara data kesehatan dipakai.
+  Future<void> _privacy(AppState s) async {
+    if (!await s.health.openedForPrivacy().catchError((_) => false) || !mounted) return;
+    await sheet<void>(context, (_) => const SheetBody('Pemberitahuan privasi', [PrivacyNotice()]));
   }
 
   @override
@@ -51,6 +59,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) return;
     s.background(false);
     unawaited(s.checkAlerts());
+    unawaited(_privacy(s)); // aplikasi yang sudah terbuka bisa dibuka lagi dari Health Connect
     unawaited(s.refresh());
   }
 

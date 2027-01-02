@@ -46,3 +46,10 @@ test('pengaturan dari dua ponsel digabung per field', async t => {
   await w.sync(tok, 0, p({ goal: 'otot', favorites: ['Plank'], rir: true }, '2027-01-04T02:00:00Z')); const r = await w.sync(tok, 0, p({ level: 2, rir: null }, '2027-01-04T01:00:00Z'));
   assert.deepEqual(r.docs[0].data, { goal: 'otot', favorites: ['Plank'], level: 2 }); eq((await w.sync(tok, 0, p({ aneh: 1 }, '2027-01-04T02:00:00Z'))).rejected[0].error, 'invalid');
 });
+test('batas impor Health Connect disimpan di pengaturan dan ikut terhapus saat izin kesehatan dicabut', async t => {
+  const w = await dunia(t), tok = await w.member('081211112222'), p = x => ({ kind: 'prefs', id: U(0), updatedAt: new Date(+w.clock.t).toISOString(), data: x });
+  eq((await w.sync(tok, 0, p({ healthUpTo: '2027-01-03T13:00:00Z' }))).docs[0].data.healthUpTo, undefined, 'tanpa izin tidak disimpan');
+  await w.call(tok, 'PATCH', '/my/consents', { health: true }); w.plus(1000);
+  eq((await w.sync(tok, 0, p({ healthUpTo: '2027-01-03T13:00:00Z', goal: 'otot' }))).docs[0].data.healthUpTo, '2027-01-03T13:00:00Z');
+  w.plus(6e4); await w.call(tok, 'PATCH', '/my/consents', { health: false }); assert.deepEqual((await w.sync(tok, 0)).docs[0].data, { goal: 'otot' });
+});

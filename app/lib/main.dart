@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'core/api.dart';
 import 'core/demo.dart';
+import 'core/health.dart';
 import 'core/photos.dart';
 import 'core/state.dart';
 import 'core/store.dart';
@@ -92,6 +93,7 @@ Future<void> main() async {
     },
     scanner: QrCamera.new,
     hideScreen: (hide) => const MethodChannel('gym/layar').invokeMethod('rahasia', hide),
+    health: _demo ? FakeHealthLink() : AndroidHealthLink(),
   );
   state.onRestDone = () => HapticFeedback.vibrate();
   if (Platform.isAndroid) {

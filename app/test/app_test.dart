@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app/core/alerts.dart';
 import 'package:gym_app/core/api.dart';
 import 'package:gym_app/core/demo.dart';
+import 'package:gym_app/core/health.dart';
 import 'package:gym_app/core/photos.dart';
 import 'package:gym_app/core/state.dart';
 import 'package:gym_app/core/store.dart';
@@ -110,6 +111,7 @@ Future<AppState> start(
   List<String>? shared,
   FakeAlerts? alerts,
   Future<Uint8List?> Function(bool)? pick,
+  HealthLink? health,
 }) async {
   final s = await open(
     t,
@@ -121,6 +123,7 @@ Future<AppState> start(
     shared: shared,
     alerts: alerts,
     pick: pick,
+    health: health,
   );
   await t.tap(find.text('Coba dengan data contoh'));
   await t.pumpAndSettle();
@@ -138,6 +141,7 @@ Future<AppState> open(
   List<String>? shared,
   FakeAlerts? alerts,
   Future<Uint8List?> Function(bool)? pick,
+  HealthLink? health,
   Widget Function(ValueChanged<String>)? scanner,
   Future<Fix?> Function()? locate,
 }) async {
@@ -155,6 +159,7 @@ Future<AppState> open(
     alerts: alerts,
     pickPhoto: pick ?? (_) async => Uint8List.fromList([0xff, 0xd8, 0xff, 0xda, 0, 2, 5, 0xff, 0xd9]),
     shareText: (x) async => shared?.add(x),
+    health: health,
     scanner: scanner,
     selfie: () async => Uint8List.fromList([0xff, 0xd8, 0xff, 0xd9]),
     locate: locate ?? () async => (lat: -6.2, lon: 106.8, accuracy: 12.0, mocked: false),
@@ -416,6 +421,112 @@ void main() {
     expect(find.text('Romanian deadlift'), findsOneWidget);
     expect(find.text('+2,5 kg'), findsWidgets);
     expect(find.text('+5 kg'), findsWidgets, reason: 'hip thrust naik 5 kg');
+  });
+
+  testWidgets('Health Connect: sambungkan, berat masuk sekali, putuskan, dan izin dicabut saat keluar', (t) async {
+    final hc = FakeHealthLink();
+    final s = await start(t, health: hc);
+    final y = DateTime(now().year, now().month, now().day - 1);
+    final before = s.measures.length;
+    await tab(t, 'Progres');
+    await t.tap(find.text('Badan'));
+    await t.pumpAndSettle();
+    await show(t, find.text('Sambungkan Health Connect'));
+    await t.tap(find.text('Sambungkan Health Connect'));
+    await t.pumpAndSettle();
+    await show(t, find.text('Dari Health Connect'));
+    expect(find.text('4.200 langkah'), findsOneWidget);
+    expect(find.textContaining('Saat istirahat 62 bpm'), findsOneWidget);
+    await show(t, find.text('Lari'));
+    expect(find.textContaining('34 menit'), findsOneWidget);
+    await shot(t, '08-health-connect');
+    // Dua timbangan di hari yang sama menjadi satu catatan, yang terakhir.
+    final imported = s.measures.where((m) => isoDay(m.on) == isoDay(y)).toList();
+    expect([imported.length, imported.single.values['weight']], [1, 62.4]);
+    expect(s.measures.length, before + 1);
+    await t.runAsync(s.pullHealth);
+    expect(s.measures.length, before + 1, reason: 'dibaca ulang tidak menggandakan');
+    // Catatan yang dihapus member tidak muncul lagi, juga setelah penghapusannya tersinkron.
+    await t.runAsync(() => s.remove('measure', imported.single.id));
+    await t.runAsync(s.syncNow);
+    expect(s.store!.get('measure', imported.single.id), isNull);
+    await t.runAsync(s.pullHealth);
+    expect(s.measures.length, before);
+    expect(s.prefs.j['healthUpTo'], isNotNull);
+    expect(hc.reads, 3);
+
+    await t.tap(find.byTooltip('Profil'));
+    await t.pumpAndSettle();
+    await show(t, find.text('Putuskan'));
+    expect(find.textContaining('Dibaca: langkah, detak jantung, berat badan, latihan'), findsOneWidget);
+    await t.tap(find.text('Putuskan'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('Putuskan').last);
+    await t.pumpAndSettle();
+    expect([s.healthGranted, s.healthData], [<String>{}, null]);
+    expect(await hc.granted(), isEmpty);
+    expect(find.text('Sambungkan'), findsOneWidget);
+
+    await t.tap(find.text('Sambungkan'));
+    await t.pumpAndSettle();
+    expect(s.healthData, isNotNull);
+    await t.runAsync(s.logout);
+    await t.pumpAndSettle();
+    expect(await hc.granted(), isEmpty, reason: 'pemakai ponsel berikutnya tidak bisa membaca data ini');
+    expect(s.healthData, isNull);
+  });
+
+  testWidgets('Health Connect: dibuka ulang dari sesi tersimpan tetap membaca, dan keluar tetap mencabut izin', (
+    t,
+  ) async {
+    final hc = FakeHealthLink(), disk = MemoryDisk(), api = DemoApi();
+    final s = await start(t, health: hc, disk: disk, api: api);
+    await t.runAsync(s.connectHealth);
+    await t.runAsync(s.syncNow);
+    final n = hc.reads;
+    AppState reopen() => AppState(
+      api: api,
+      disk: disk,
+      vault: MemoryVault()..value = 'demo',
+      library: Library.parse(File('assets/gerakan.json').readAsStringSync()),
+      gym: 'contoh',
+      health: hc,
+    );
+    final again = reopen();
+    await t.runAsync(() async {
+      await again.boot();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await again.pullHealth();
+    });
+    expect([again.phase, again.healthStatus, again.healthGranted.length], [Phase.ready, 'ada', 4]);
+    expect(again.healthData!.steps, isNotEmpty);
+    expect(hc.reads, greaterThan(n));
+    expect(again.measures.where((m) => m.values['weight'] == 62.4).length, 1, reason: 'tidak diimpor dua kali');
+    await t.runAsync(again.logout);
+    expect(await hc.granted(), isEmpty);
+    again.dispose();
+  });
+
+  testWidgets('Health Connect tanpa izin kondisi badan: berat tidak disimpan, dan dibuka dari Health Connect', (
+    t,
+  ) async {
+    final hc = FakeHealthLink(allow: {'berat', 'langkah'})..privacy = true;
+    final s = await start(t, health: hc);
+    expect(find.text('Pemberitahuan privasi'), findsOneWidget);
+    expect(find.text('Health Connect'), findsWidgets);
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    await t.runAsync(() => s.setConsent('health', false));
+    await t.runAsync(s.connectHealth);
+    await t.pumpAndSettle();
+    expect(s.measures, isEmpty);
+    expect(s.healthData!.weights.length, 2);
+    expect(s.healthData!.resting, isEmpty);
+    await t.tap(find.byTooltip('Profil'));
+    await t.pumpAndSettle();
+    await show(t, find.textContaining('Berat badan baru masuk'));
+    expect(find.textContaining('Dibaca: langkah, berat badan'), findsOneWidget);
   });
 
   testWidgets('mencabut izin kesehatan menghapus ukuran badan', (t) async {

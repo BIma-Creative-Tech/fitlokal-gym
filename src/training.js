@@ -23,7 +23,7 @@ export const KINDS = {
     goal: z.enum(['otot', 'kuat', 'kurus', 'sehat']).optional(), level: int(1, 3).optional(), heightCm: num(80, 250).optional(), injury: z.array(z.enum(['lutut', 'punggung', 'bahu'])).max(3).optional(),
     rir: z.boolean().optional(), autoRest: z.boolean().optional(), restCompound: rest, restIsolation: rest, favorites: z.array(exercise).max(200).optional(), hidden: z.array(exercise).max(200).optional(),
     nutrition: z.strictObject({ kcal: int(800, 8000), protein: int(0, 500), carbs: int(0, 2000), fat: int(0, 400), manual: z.boolean().default(false) }).optional(),
-    welcomed: z.boolean().optional(), targetKg: num(20, 350).optional(),
+    welcomed: z.boolean().optional(), targetKg: num(20, 350).optional(), healthUpTo: z.iso.datetime().optional(), // batas berat badan dari Health Connect yang sudah diproses
     quiz: z.strictObject({ on: z.iso.date(), goal: z.enum(['kurus', 'otot', 'sehat', 'pulih']), obstacle: z.enum(['waktu', 'bingung', 'bosan', 'makan']), cardio: z.enum(['ya', 'sedikit', 'tidak']), time: z.enum(['pagi', 'siang', 'malam', 'bebas']), days: int(2, 5), minutes: int(30, 90), priority: z.enum(MUSCLES).optional() }).optional(),
     remind: z.strictObject({ workout: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), due: z.boolean(), booking: z.boolean().optional(), rest: z.boolean() }).optional(),
     plan: z.strictObject({ startedOn: z.iso.date(), weeks: int(2, 16), progressive: z.boolean(), deload: z.boolean() }).optional(),
@@ -32,7 +32,7 @@ export const KINDS = {
 /** Pengaturan dikirim per field. Null berarti field itu dihapus, dan field yang tidak dikirim tidak berubah. */
 const PREFS_PATCH = z.strictObject(Object.fromEntries(Object.entries(KINDS.prefs.shape).map(([k, v]) => [k, v.nullable()])));
 /** Data kesehatan, hanya disimpan setelah member mengizinkan dan dihapus saat izinnya dicabut. */
-const HEALTH_PREFS = ['heightCm', 'injury', 'nutrition', 'targetKg'], HEALTH_KINDS = ['measure', 'food', 'water'];
+const HEALTH_PREFS = ['heightCm', 'injury', 'nutrition', 'targetKg', 'healthUpTo'], HEALTH_KINDS = ['measure', 'food', 'water'];
 const change = z.strictObject({ kind: z.enum(Object.keys(KINDS)), id: z.uuid(), updatedAt: z.iso.datetime(), deleted: z.boolean().default(false), data: z.unknown().optional() });
 export const syncBody = z.strictObject({ since: int(0, Number.MAX_SAFE_INTEGER).default(0), changes: z.array(z.unknown()).max(100).default([]), healthEpoch: int(0, Number.MAX_SAFE_INTEGER).default(0) });
 const PAGE = 500;

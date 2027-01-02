@@ -383,6 +383,41 @@ void main() {
     await t.pump(const Duration(seconds: 4));
   });
 
+  testWidgets('bandingkan latihan dari rangkuman dan dari riwayat', (t) async {
+    final s = await start(t);
+    final last = s.workouts.first;
+    await tab(t, 'Progres');
+    await t.tap(find.text('Riwayat'));
+    await t.pumpAndSettle();
+    await show(t, find.text('Bandingkan latihan'));
+    await t.tap(find.text('Bandingkan latihan'));
+    await t.pumpAndSettle();
+    expect(last.name, 'Badan atas');
+    expect(find.text('Lat pulldown'), findsOneWidget);
+    expect(find.text('+2,5 kg'), findsWidgets);
+    expect(find.text('+5 detik'), findsOneWidget);
+    await shot(t, '07-bandingkan');
+    // Memilih latihan lain sebagai latihan lama: tidak ada gerakan yang sama.
+    await t.tap(find.byType(DropdownButtonFormField<String>).first);
+    await t.pumpAndSettle();
+    final other = s.workouts.firstWhere((w) => w.name == 'Badan bawah');
+    await t.tap(find.text('${tgl(other.start, year: true)} · Badan bawah').last);
+    await t.pumpAndSettle();
+    expect(find.text('Tidak ada gerakan yang sama di kedua latihan.'), findsOneWidget);
+    expect(find.textContaining('Hanya di latihan baru: Lat pulldown'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    // Dari rangkuman latihan: langsung dibandingkan dengan latihan sebelumnya yang bernama sama.
+    await t.tap(find.textContaining('Badan bawah').first);
+    await t.pumpAndSettle();
+    await show(t, find.text('Bandingkan dengan latihan sebelumnya'));
+    await t.tap(find.text('Bandingkan dengan latihan sebelumnya'));
+    await t.pumpAndSettle();
+    expect(find.text('Romanian deadlift'), findsOneWidget);
+    expect(find.text('+2,5 kg'), findsWidgets);
+    expect(find.text('+5 kg'), findsWidgets, reason: 'hip thrust naik 5 kg');
+  });
+
   testWidgets('mencabut izin kesehatan menghapus ukuran badan', (t) async {
     final s = await start(t);
     expect(s.measures, isNotEmpty);
@@ -913,6 +948,14 @@ void main() {
         await t.drag(list, const Offset(0, 2000));
         await t.pumpAndSettle();
       }
+      await show(t, find.text('Bandingkan latihan'));
+      await t.tap(find.text('Bandingkan latihan'));
+      await t.pumpAndSettle();
+      await shot(t, '$name-bandingkan');
+      await t.drag(list, const Offset(0, -900));
+      await t.pumpAndSettle();
+      await t.pageBack();
+      await t.pumpAndSettle();
       await tab(t, 'Nutrisi');
       await shot(t, '$name-nutrisi');
       await t.drag(list, const Offset(0, -900));

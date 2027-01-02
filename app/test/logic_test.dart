@@ -146,6 +146,38 @@ void main() {
     });
   });
 
+  test('bandingkan dua latihan: urutan, gerakan yang sama, dan set terbaik', () {
+    final a = w(9, 'Leg press', [(60, 10), (70, 8), (70, 6)]), b = w(2, 'Leg press', [(70, 10), (75, 6)]);
+    b.items.addAll([
+      WorkItem(
+        exercise: 'Leg press',
+        sets: [
+          SetRow(kg: 75, reps: 8, done: true),
+          SetRow(type: 'P', kg: 100, reps: 1),
+        ],
+      ),
+      WorkItem(exercise: 'Plank', unit: 'detik', sets: [SetRow(reps: 45)]),
+    ]);
+    a.items.add(WorkItem(exercise: 'Calf raise', sets: [SetRow(kg: 20, reps: 12)]));
+    final d = WorkoutDiff(b, a);
+    expect([d.old.id, d.neu.id], [a.id, b.id], reason: 'yang lebih dulu selalu latihan lama');
+    final x = d.same.single;
+    expect([x.old.length, x.neu.length], [3, 3], reason: 'dua baris digabung, pemanasan tidak dihitung');
+    expect([x.oldBest!.kg, x.oldBest!.reps, x.newBest!.kg, x.newBest!.reps], [70, 8, 75, 8]);
+    expect([x.kgChange, x.repsChange], [5, 0]);
+    expect(
+      [d.onlyOld, d.onlyNew],
+      [
+        ['Calf raise'],
+        ['Plank'],
+      ],
+    );
+    final c = w(5, 'Leg press', [(65, 10)])..name = 'Lain';
+    expect(WorkoutDiff.previous([b, c, a], b)!.id, a.id, reason: 'nama yang sama didahulukan');
+    expect(WorkoutDiff.previous([b, c], b)!.id, c.id);
+    expect(WorkoutDiff.previous([b, c, a], a), isNull);
+  });
+
   test('perkiraan 1RM dan rekor', () {
     expect(oneRm(100, 1), 100);
     expect(oneRm(100, 10), closeTo(133.3, .1));

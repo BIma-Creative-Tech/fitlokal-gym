@@ -407,3 +407,61 @@ double? bodyFat({required String? sex, required double? height, required Map<Str
       : 495 / (1.0324 - .19077 * lg(w - n) + .15456 * lg(height)) - 450;
   return x > 2 && x < 65 ? x : null;
 }
+
+/// Satu gerakan di dua latihan. Bila gerakan yang sama dicatat dua kali dalam satu latihan, set-nya digabung.
+class ExerciseDiff {
+  ExerciseDiff(this.exercise, this.unit, this.old, this.neu);
+  final String exercise, unit;
+  final List<SetRow> old, neu;
+
+  /// Set terbaik: beban terberat, lalu jumlah terbanyak. Untuk detik dan menit, jumlah terbanyak saja.
+  static SetRow? best(List<SetRow> l) =>
+      l.fold<SetRow?>(null, (a, s) => a == null || s.kg > a.kg || (s.kg == a.kg && s.reps > a.reps) ? s : a);
+  SetRow? get oldBest => best(old);
+  SetRow? get newBest => best(neu);
+  double get kgChange => (newBest?.kg ?? 0) - (oldBest?.kg ?? 0);
+  int get repsChange => (newBest?.reps ?? 0) - (oldBest?.reps ?? 0);
+  double volumeOf(List<SetRow> l) => unit == 'repetisi' ? l.fold(0.0, (a, s) => a + s.kg * s.reps) : 0;
+}
+
+/// Dua latihan dibandingkan. Yang lebih dulu selalu menjadi latihan lama, apa pun urutan pilihannya.
+class WorkoutDiff {
+  factory WorkoutDiff(Workout a, Workout b) {
+    final (old, neu) = a.start.isAfter(b.start) ? (b, a) : (a, b);
+    Map<String, (String, List<SetRow>)> group(Workout w) {
+      final m = <String, (String, List<SetRow>)>{};
+      for (final x in w.items) {
+        (m[x.exercise] ??= (x.unit, <SetRow>[])).$2.addAll(x.work);
+      }
+      return m;
+    }
+
+    final o = group(old), n = group(neu);
+    return WorkoutDiff._(
+      old,
+      neu,
+      [
+        for (final e in n.entries)
+          if (o[e.key] case final p? when p.$1 == e.value.$1) ExerciseDiff(e.key, e.value.$1, p.$2, e.value.$2),
+      ],
+      [
+        for (final k in o.keys)
+          if (!n.containsKey(k)) k,
+      ],
+      [
+        for (final k in n.keys)
+          if (!o.containsKey(k)) k,
+      ],
+    );
+  }
+  WorkoutDiff._(this.old, this.neu, this.same, this.onlyOld, this.onlyNew);
+  final Workout old, neu;
+  final List<ExerciseDiff> same;
+  final List<String> onlyOld, onlyNew;
+
+  /// Pasangan bawaan untuk latihan ini: latihan sebelumnya dengan nama yang sama, atau latihan tepat sebelumnya.
+  static Workout? previous(List<Workout> all, Workout w) {
+    final before = all.where((x) => x.start.isBefore(w.start)).toList()..sort((a, b) => b.start.compareTo(a.start));
+    return before.where((x) => x.name == w.name).firstOrNull ?? before.firstOrNull;
+  }
+}

@@ -19,9 +19,9 @@ android {
     }
 
     defaultConfig {
-        // Setiap gym punya build sendiri: APP_ID dan APP_NAME diisi saat build.
+        // Setiap gym punya build sendiri: APP_ID dan APP_LABEL diisi saat build. Jangan pakai APP_NAME, karena gradlew menimpanya dengan "Gradle".
         applicationId = System.getenv("APP_ID") ?: "tech.bimacreative.gym"
-        manifestPlaceholders["appLabel"] = System.getenv("APP_NAME") ?: "Gym"
+        manifestPlaceholders["appLabel"] = System.getenv("APP_LABEL") ?: "Gym"
         minSdk = 26
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION

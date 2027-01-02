@@ -30,6 +30,7 @@ Sudah ada dan lolos test:
 - Kotak pemberitahuan: tagihan baru, pembayaran, pembatalan, pengembalian uang, dan poin dari ajakan atau streak.
 - Pengingat yang dijadwalkan di ponsel dan jalan tanpa internet: jadwal latihan, masa aktif (7, 3, 1, dan 0 hari), tagihan jatuh tempo, dan hitung mundur istirahat di layar kunci.
 - Foto perkembangan dengan perbandingan, untuk usia 18 tahun ke atas dan setelah member mengizinkan. Foto dienkripsi di API sebelum masuk database, ikut pindah saat ganti ponsel, dan hanya bisa dibuka pemiliknya. Bila staf membuat ulang password member, foto terkunci sampai PIN foto dimasukkan. PIN yang lupa dipulihkan dengan kode WhatsApp. Mencabut izin menghapus semuanya. Di ponsel, layarnya tidak bisa di-screenshot.
+- Freeze: member mengajukan dari aplikasi dan admin cabangnya menyetujui, atau staf langsung mencatatnya. Selama freeze, member tidak bisa masuk. Masa aktif yang berjalan diperpanjang, perpanjangan yang sudah dibayar di muka ikut bergeser, dan kuota kelas ikut berlaku lebih lama. Freeze bisa dihentikan lebih awal dan sisa harinya dikembalikan. Upgrade dan pengembalian uang menunggu freeze selesai. Lama freeze, jatah per tahun, dan batas pengajuan ke depan diatur pemilik di Aturan. Belum ada layarnya di aplikasi dan web admin.
 
 Menu staf di aplikasi yang sama, tampil sesuai peran setelah login:
 - Admin: ringkasan hari ini, scan QR dengan kamera atau cari nama, member (input, ubah, tagihan, pembayaran, pembatalan, salah bayar, login, kode ajakan, coach), pendaftaran, membership yang hampir habis dengan pesan WhatsApp, paket, dan alat.
@@ -46,7 +47,7 @@ Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasil
 
 Belum diuji: kamera scan dan tombol WhatsApp di ponsel asli.
 
-Belum: push notification, freeze, kirim rutinitas ke teman, bandingkan latihan, Health Connect. Kalender, cuti, absensi, dan gaji di menu staf menunggu M3.
+Belum: push notification, kirim rutinitas ke teman, bandingkan latihan, Health Connect. Kalender, cuti, absensi, dan gaji di menu staf menunggu M3.
 
 Teks pemberitahuan privasi di aplikasi masih rancangan dan perlu diperiksa penasihat hukum sebelum dipakai.
 

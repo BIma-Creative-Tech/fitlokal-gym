@@ -21,7 +21,7 @@ Sudah ada dan lolos test:
 - Pencatatan set dengan jenis set, RIR, superset, pemanasan, piringan, timer istirahat, catatan, dan ganti gerakan. Tetap berjalan tanpa internet.
 - Saran beban, latihan cepat, rencana 4 sampai 8 minggu dengan minggu ringan, rutinitas, 35 gerakan, dan gerakan sendiri.
 - Pemulihan otot, perkiraan 1RM, volume, set per otot, rekor, laporan, berat dan ukuran badan, dan salin CSV.
-- Alat per cabang lewat API, belum ada layarnya di web admin.
+- Alat per cabang, diatur admin dan pemilik dari aplikasi. Belum ada layarnya di web admin.
 - Nutrisi: target harian dari rumus Mifflin-St Jeor atau diisi sendiri, catatan per waktu makan, daftar makanan, makanan sendiri, air minum, dan grafik 14 hari. Tetap berjalan tanpa internet.
 - Scan makanan: foto diperkecil dan lokasinya dihapus di ponsel, dinilai layanan AI, lalu diperiksa member sebelum disimpan. Foto tidak disimpan di server. Jatah per member dan per gym diatur pemilik di Aturan.
 - Streak mingguan, poin dari kunjungan, bonus streak, dan ajakan teman. Reward ajakan keluar setelah pembayaran pertama teman lunas, dan ditarik bila pembayaran itu dikembalikan. Besar poin, syarat streak, dan masa berlaku diatur pemilik.
@@ -32,17 +32,26 @@ Sudah ada dan lolos test:
 - Foto perkembangan dengan perbandingan, untuk usia 18 tahun ke atas dan setelah member mengizinkan. Foto dienkripsi di API sebelum masuk database, ikut pindah saat ganti ponsel, dan hanya bisa dibuka pemiliknya. Bila staf membuat ulang password member, foto terkunci sampai PIN foto dimasukkan. PIN yang lupa dipulihkan dengan kode WhatsApp. Mencabut izin menghapus semuanya. Di ponsel, layarnya tidak bisa di-screenshot.
 - Freeze: member mengajukan dari aplikasi dan admin cabangnya menyetujui, atau staf langsung mencatatnya. Selama freeze, member tidak bisa masuk. Masa aktif yang berjalan diperpanjang, perpanjangan yang sudah dibayar di muka ikut bergeser, dan kuota kelas ikut berlaku lebih lama. Freeze bisa dihentikan lebih awal dan sisa harinya dikembalikan. Upgrade dan pengembalian uang menunggu freeze selesai. Lama freeze, jatah per tahun, dan batas pengajuan ke depan diatur pemilik di Aturan. Belum ada layarnya di aplikasi dan web admin.
 
+Menu staf di aplikasi yang sama, tampil sesuai peran setelah login:
+- Admin: ringkasan hari ini, scan QR dengan kamera atau cari nama, member (input, ubah, tagihan, pembayaran, pembatalan, salah bayar, login, kode ajakan, coach), pendaftaran, membership yang hampir habis dengan pesan WhatsApp, paket, dan alat.
+- Pemilik: semua menu admin untuk semua cabang, ditambah dashboard dengan filter waktu dan cabang, persetujuan pengembalian, akun karyawan, dan aturan.
+- Coach: member yang didampingi, kondisi hari ini, pemulihan otot, berat badan, riwayat, menyusun program, dan mencatat sesi bersama member. Sesi yang belum selesai tersimpan di ponsel coach.
+- Coach ditunjuk admin. Catatan latihan baru terbuka setelah member mengizinkannya, dan tertutup lagi saat izin dicabut atau coach diganti. Ukuran badan, cedera, dan kondisi perlu izin data kesehatan juga. Catatan makan dan foto tidak pernah terlihat coach.
+- Coach hanya bisa mengubah rutinitas di folder Coach. Rutinitas buatan member tidak tersentuh.
+
 Belum ada push notification: kejadian dari server baru terlihat saat aplikasi dibuka. Untuk mengirimnya saat aplikasi tertutup, perlu proyek Firebase.
 
 Belum diuji: kirim WhatsApp dengan nomor asli dan dengan akun Meta asli.
 
 Belum diuji: scan dengan layanan AI asli. Test memakai jawaban tiruan, dan hasilnya perlu dibandingkan dengan makanan yang ditimbang.
 
-Belum: push notification, kirim rutinitas ke teman, bandingkan latihan, Health Connect, menu coach, admin, dan pemilik di aplikasi.
+Belum diuji: kamera scan dan tombol WhatsApp di ponsel asli.
+
+Belum: push notification, kirim rutinitas ke teman, bandingkan latihan, Health Connect. Kalender, cuti, absensi, dan gaji di menu staf menunggu M3.
 
 Teks pemberitahuan privasi di aplikasi masih rancangan dan perlu diperiksa penasihat hukum sebelum dipakai.
 
 ## Berikutnya
 - M2: sisa di atas.
 - M3: kalender bersama, kelas, PT, absensi, gaji.
-- M4: dashboard pemilik, toko, voucher, penawaran, tukar poin, badge, challenge antar cabang.
+- M4: dashboard pemilik yang lebih lengkap, toko, voucher, penawaran, tukar poin, badge, challenge antar cabang.

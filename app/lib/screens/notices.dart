@@ -22,6 +22,8 @@ class _NoticeScreenState extends State<NoticeScreen> {
     'payment': Icons.check_circle_outline,
     'refund': Icons.undo,
     'reward': Icons.emoji_events_outlined,
+    'account': Icons.person_outline,
+    'training': Icons.fitness_center,
   };
 
   /// Yang belum dibaca saat layar dibuka tetap bertanda, walaupun di server sudah dicatat terbaca.

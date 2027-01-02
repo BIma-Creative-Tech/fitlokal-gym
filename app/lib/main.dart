@@ -17,6 +17,7 @@ import 'device.dart';
 import 'screens/account.dart';
 import 'screens/shell.dart';
 import 'screens/welcome.dart';
+import 'staff/shell.dart';
 import 'training/models.dart';
 
 const _demo = bool.fromEnvironment('DEMO');
@@ -71,6 +72,14 @@ Future<void> main() async {
     shareText: (t) => const MethodChannel('gym/bagikan').invokeMethod('teks', t),
     alerts: AndroidAlerts(),
     photos: _demo ? MemoryPhotoBox() : FilePhotoBox(dir),
+    openLink: (url) async {
+      try {
+        return await const MethodChannel('gym/tautan').invokeMethod<bool>('buka', url) ?? false;
+      } on PlatformException {
+        return false;
+      }
+    },
+    scanner: QrCamera.new,
     hideScreen: (hide) => const MethodChannel('gym/layar').invokeMethod('rahasia', hide),
   );
   state.onRestDone = () => HapticFeedback.vibrate();
@@ -105,7 +114,7 @@ class GymApp extends StatelessWidget {
             Phase.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
             Phase.login => LoginScreen(demo: demo),
             Phase.changePassword => const Scaffold(body: SafeArea(child: PasswordForm(first: true))),
-            Phase.otherRole => const OtherRoleScreen(),
+            Phase.staff => const StaffShell(),
             Phase.ready => AppState.of(c).prefs.welcomed ? const Shell() : const WelcomeScreen(),
           },
         ),

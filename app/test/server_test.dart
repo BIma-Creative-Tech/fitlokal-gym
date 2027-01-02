@@ -12,6 +12,7 @@ import 'package:gym_app/core/store.dart';
 import 'package:gym_app/core/util.dart';
 import 'package:gym_app/nutrition/logic.dart';
 import 'package:gym_app/screens/notices.dart';
+import 'package:gym_app/staff/manage.dart';
 import 'package:gym_app/training/models.dart';
 import 'package:gym_app/training/quiz.dart';
 
@@ -224,4 +225,91 @@ void main() {
     a.dispose();
     b.dispose();
   }, skip: url == null ? 'SERVER belum diisi' : false);
+
+  test('admin, coach, dan pemilik memakai backend asli', () async {
+    HttpOverrides.global = null;
+    final lib = Library.parse(File('assets/gerakan.json').readAsStringSync());
+    Future<AppState> login(String user, String password, [MemoryDisk? disk]) async {
+      final s = AppState(
+        api: HttpApi(url!),
+        disk: disk ?? MemoryDisk(),
+        vault: MemoryVault(),
+        library: lib,
+        gym: 'contoh',
+      );
+      await s.login('contoh', user, password);
+      return s;
+    }
+
+    final adm = await login('dewi.admin', 'contoh-password'), own = await login('pemilik', 'contoh-password');
+    final tr = await login('coach.arga', 'contoh-password');
+    expect([adm.phase, own.phase, tr.phase], List.filled(3, Phase.staff));
+    expect(own.branches.length, greaterThan(1));
+
+    // Semua alamat yang dibuka layar staf ada di server untuk peran itu.
+    const both = ['summary', 'registrations?offset=0', 'invoices?status=paid', 'expiring', 'members?q=a', 'packages'];
+    for (final (s, l) in [
+      (adm, [...both, 'equipment', 'coaches']),
+      (own, [...both, 'equipment', 'coaches', 'report?days=90', 'refunds', 'staff']),
+      (tr, ['coach/members', 'equipment']),
+    ]) {
+      for (final p in l) {
+        await s.ask('GET', '/$p');
+      }
+    }
+    final rules = (own.me['gym']['rules'] as Map).cast<String, dynamic>();
+    for (final k in staffRules) {
+      expect(rules.containsKey(k), true, reason: k);
+    }
+    expect((await own.ask('PATCH', '/rules', {'radius': rules['radius']}))['radius'], rules['radius']);
+
+    final m = await adm.ask('POST', '/members', {
+      'name': 'Uji Coach',
+      'phone': '0814${DateTime.now().millisecondsSinceEpoch % 100000000}'.padRight(12, '0'),
+      'branchId': adm.branches.first['id'],
+      'born': '1998-05-12',
+      'privacyAccepted': true,
+      'consents': {'health': true},
+      'health': {'heightCm': 165, 'injury': 'lutut'},
+    });
+    final pkg = (await adm.ask('GET', '/packages')).firstWhere((p) => p['kind'] == 'membership');
+    final inv = await adm.ask('POST', '/members/${m['id']}/invoices', {
+      'packageId': pkg['id'],
+      'qty': 1,
+      'upgrade': false,
+    });
+    final pay = await adm.ask('POST', '/invoices/${inv['id']}/payments', {
+      'amount': inv['amount'],
+      'method': 'cash',
+      'key': uuid(),
+    });
+    expect(pay['invoice']['status'], 'paid');
+    await adm.ask('PUT', '/members/${m['id']}/coach', {'coachId': (await adm.ask('GET', '/coaches'))[0]['id']});
+    final d = await adm.ask('GET', '/members/${m['id']}');
+    expect([d['coach']['name'], d['membership']['active']], ['Coach Arga', true]);
+
+    final l = await adm.ask('POST', '/members/${m['id']}/login');
+    final phone = await login(l['username'], l['temporaryPassword']);
+    await phone.changePassword(l['temporaryPassword'], 'password-baru-uji');
+    expect((await tr.trainingOf(m['id']))['allowed'], false);
+    await phone.setConsent('trainer', true);
+
+    // Bentuk rutinitas dan latihan dari aplikasi diterima server, lalu sampai di ponsel member.
+    final v = tr.view(await tr.trainingOf(m['id']));
+    for (final r in v.coach.composePlan(days: 3, minutes: 45)) {
+      await tr.ask('PUT', '/coach/members/${v.id}/routines/${r.id}', r.toJson());
+    }
+    tr.startSession(tr.coach.start('Sesi bersama', [RoutineItem('Lat pulldown', 3, 10)]));
+    for (final x in tr.active!.items.first.sets) {
+      x
+        ..kg = 20
+        ..done = true;
+    }
+    expect(await tr.finishWorkout(), isNotNull);
+    expect([tr.active, tr.trainee, tr.coach.workouts.length], [null, null, 1]);
+    await phone.refresh();
+    expect([phone.routines.length, phone.routines.first.folder], [3, 'Coach']);
+    expect(phone.workouts.single.coach, 'Coach Arga');
+    expect(phone.my['coach']['name'], 'Coach Arga');
+  }, skip: url == null ? 'Isi SERVER untuk menjalankan' : false);
 }

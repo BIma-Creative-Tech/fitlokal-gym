@@ -9,7 +9,7 @@ const PATTERNS = ['squat', 'legpress', 'lunge', 'hinge', 'thrust', 'calf', 'benc
 const text = (n, min = 1) => z.string().trim().min(min).max(n).refine(storable, 'Ada karakter yang tidak didukung.'), num = (a, b) => z.number().min(a).max(b), int = (a, b) => z.number().int().min(a).max(b), cm = num(10, 250).optional();
 const exercise = text(40), name = text(40), rest = int(0, 900).optional(), days = z.array(int(0, 6)).max(7).default([]);
 const set = z.strictObject({ type: z.enum(['N', 'P', 'D', 'G']).default('N'), kg: num(0, 600).default(0), reps: int(0, 3600), rir: int(0, 10).optional() });
-const KINDS = {
+export const KINDS = {
   workout: z.strictObject({
     name, startedAt: z.iso.datetime(), endedAt: z.iso.datetime(), outside: z.boolean().default(false), light: z.boolean().default(false),
     items: z.array(z.strictObject({ exercise, unit: z.enum(['repetisi', 'detik', 'menit']), note: text(120).optional(), superset: z.boolean().default(false), sets: z.array(set).min(1).max(40) })).min(1).max(40),

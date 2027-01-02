@@ -70,6 +70,36 @@ void main() {
     expect(find.text('Dibatalkan'), findsOneWidget);
   });
 
+  testWidgets('admin menyetujui pengajuan', (t) async {
+    final api = RecordApi();
+    await masuk(t, 'Admin', api: api);
+    await menu(t, 'Freeze member');
+    await tekan(t, find.text('Setujui'));
+    await tekan(t, find.text('Ya, setujui'));
+    expect(api.sent['POST /freezes/f1/decide'], {'approve': true});
+    expect(find.text('Tidak ada pengajuan freeze.'), findsOneWidget);
+  });
+
+  testWidgets('admin menghentikan freeze yang sedang berjalan', (t) async {
+    final api = RecordApi();
+    await masuk(t, 'Admin', api: api);
+    await tab(t, 'Member');
+    await t.pumpAndSettle();
+    await show(t, find.text('Bagas Pratama'));
+    await tekan(t, find.text('Bagas Pratama'));
+    await show(t, find.text('Freeze'));
+    await tekan(t, find.text('Freeze'));
+    await tekan(t, find.text('Freeze membership'));
+    await t.enterText(find.byKey(const ValueKey('reason')), 'Sakit');
+    await tekan(t, find.text('Freeze sekarang')); // tanggal bawaannya hari ini
+    expect(find.text('Sedang freeze'), findsOneWidget);
+    await tekan(t, find.text('Hentikan sekarang'));
+    expect(find.textContaining('aktif lagi hari ini'), findsOneWidget);
+    await tekan(t, find.text('Hentikan'));
+    expect(api.sent.keys.where((k) => k.startsWith('POST /freezes/') && k.endsWith('/end')), hasLength(1));
+    expect(find.text('Sedang freeze'), findsNothing);
+  });
+
   for (final (name, scale, mode, width) in const [
     ('kecil', 1.6, ThemeMode.light, 320.0),
     ('gelap', 1.0, ThemeMode.dark, 390.0),

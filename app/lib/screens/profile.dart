@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../core/util.dart';
 import '../core/widgets.dart';
 import 'account.dart';
+import 'freeze.dart';
 import 'notices.dart';
 import 'quiz.dart';
 import 'register.dart';
@@ -14,7 +15,7 @@ const consentTexts = {
   'health': ('Kondisi badan dan makan', 'Energi, tidur, nyeri, berat, ukuran badan, dan catatan makan'),
   'photo': ('Foto perkembangan', 'Disimpan terenkripsi di server dan dilindungi PIN Anda'),
   'scan_ai': ('Scan makanan dengan AI', 'Foto makanan dikirim ke layanan AI dan tidak disimpan'),
-  'trainer': ('Trainer boleh melihat progres', 'Hanya trainer yang mendampingi Anda'),
+  'trainer': ('Coach boleh melihat latihan', 'Hanya coach yang mendampingi Anda. Catatan makan dan foto tidak ikut'),
   'promo': ('Promosi lewat WhatsApp dan email', 'Tagihan dan jadwal tetap dikirim'),
 };
 
@@ -49,12 +50,28 @@ class ProfileScreen extends StatelessWidget {
                   ),
                 ),
                 trailing: Pill(
-                  ms['active'] == true ? 'Aktif' : 'Tidak aktif',
+                  ms['active'] == true
+                      ? 'Aktif'
+                      : ms['frozen'] == true
+                      ? 'Freeze'
+                      : 'Tidak aktif',
                   ms['active'] == true ? Mood.good : Mood.warn,
                 ),
               ),
             ],
           ),
+          if (s.my['coach'] case final c?)
+            Panel(
+              children: [
+                Line(
+                  'Coach ${'${c['name']}'.replaceFirst(RegExp('^Coach '), '')}',
+                  s.consent('trainer')
+                      ? 'Bisa melihat latihan Anda dan menyusun program'
+                      : 'Belum bisa melihat latihan Anda. Izinkan di bagian Izin data pribadi.',
+                  leading: const Icon(Icons.sports_gymnastics),
+                ),
+              ],
+            ),
           if (s.rewards case final r?)
             Panel(
               onTap: () => openRewards(context),
@@ -79,6 +96,15 @@ class ProfileScreen extends StatelessWidget {
               FilledButton(
                 onPressed: () => sheet(context, (_) => const RenewSheet()),
                 child: const Text('Perpanjang atau bayar sekaligus'),
+              ),
+              Line(
+                'Freeze membership',
+                switch (ms['freeze']) {
+                  final Map f => '${f['now'] == true ? 'Sedang freeze' : 'Dijadwalkan'}, ${freezeText(f)}',
+                  _ => 'Bekukan sementara saat sakit atau bepergian',
+                },
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const FreezeScreen())),
               ),
             ],
           ),

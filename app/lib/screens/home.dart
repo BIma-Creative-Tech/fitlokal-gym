@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/confirm.dart';
+import '../calendar/member.dart';
 import '../core/state.dart';
 import '../core/util.dart';
 import '../nutrition/logic.dart';
@@ -50,6 +52,7 @@ class HomeScreen extends StatelessWidget {
               ),
           ],
         ),
+        for (final e in s.toConfirm) ConfirmPanel(e),
         for (final i in owing)
           Panel(
             title: 'Tagihan belum dibayar',
@@ -78,6 +81,7 @@ class HomeScreen extends StatelessWidget {
               FilledButton(onPressed: () => startRoutine(context, r), child: const Text('Mulai')),
             ],
           ),
+        const SchedulePanel(),
         if (s.openVisit != null)
           Panel(
             onTap: () => Shell.go(context, 2),

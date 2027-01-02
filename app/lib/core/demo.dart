@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'api.dart';
+import 'demo_calendar.dart';
+import 'demo_staff.dart';
 import 'util.dart';
 
 /// Server tiruan di dalam aplikasi, untuk mencoba tampilan tanpa server. Dipakai bila build memakai DEMO=true.
@@ -11,6 +13,18 @@ class DemoApi extends Api {
   }
   final _docs = <String, Map<String, dynamic>>{};
   int _rev = 0;
+  final _calendar = DemoCalendar();
+  late final _staff = DemoStaff(
+    [
+      for (final p in _packages) {...p},
+    ],
+    (kind) => [
+      for (final d in _docs.values)
+        if (d['kind'] == kind && d['deleted'] != true) {'id': d['id'], 'data': d['data']},
+    ],
+    _calendar,
+  );
+  bool _asStaff = false;
   final _photos = <String, Map<String, dynamic>>{};
   bool _pin = false;
   final _consents = <String, dynamic>{
@@ -114,7 +128,7 @@ class DemoApi extends Api {
           {'start': isoDay(d.subtract(const Duration(days: 18))), 'ends': isoDay(d.add(const Duration(days: 12)))},
         ],
       },
-      'quota': {'pt': 3, 'class': 2, 'free': 1},
+      'quota': _calendar.quota,
       'notices': [
         for (final (id, kind, title, body, ago) in [
           (3, 'reward', 'Anda mendapat 150 poin', 'Teman yang Anda ajak sudah bergabung.', 3),
@@ -150,7 +164,10 @@ class DemoApi extends Api {
       'visits': [
         {
           'id': 'v0',
-          'in_at': t.subtract(const Duration(minutes: 20)).toUtc().toIso8601String(),
+          // Tidak lebih awal dari tengah malam, supaya tetap kunjungan hari ini.
+          'in_at': (t.difference(d).inMinutes < 20 ? d : t.subtract(const Duration(minutes: 20)))
+              .toUtc()
+              .toIso8601String(),
           'out_at': null,
           'estimated': false,
           'branch': 'Cabang A',
@@ -378,6 +395,8 @@ class DemoApi extends Api {
     return {'code': k, 'mine': false, ...r};
   }
 
+  final _freezes = <Map<String, dynamic>>[];
+
   /// Lewat JSON, supaya bentuk datanya sama persis dengan jawaban server asli.
   @override
   Future<dynamic> call(String method, String path, [Object? body]) async =>
@@ -385,10 +404,20 @@ class DemoApi extends Api {
 
   Object? _answer(String method, String path, Object? body) {
     final b = body as Map? ?? const {};
+    if ('$method $path' == 'POST /login') {
+      final role = DemoStaff.roles[b['username']];
+      _asStaff = role != null;
+      _staff.role = role ?? '';
+      return {'token': 'demo', 'role': role ?? 'member'};
+    }
+    if (path.startsWith('/login/code')) _asStaff = false;
+    if (_asStaff && !['/password', '/logout'].contains(path)) {
+      return path == '/me' ? _staff.me() : _staff.answer(method, path, b);
+    }
+    if (_calendar.answer(method, path, b, 'member') case final r?) return r;
+    if (path.startsWith('/my/freezes/')) return _freezes.first..['status'] = 'cancelled';
     if (path.startsWith('/my/routine-shares')) return _share(method, path.split('/').skip(3).firstOrNull, b);
     switch ('$method $path') {
-      case 'POST /login':
-        return {'token': 'demo', 'role': 'member'};
       case 'POST /login/code':
         return {'minutes': 10};
       case 'POST /login/code/confirm':
@@ -411,8 +440,23 @@ class DemoApi extends Api {
       case 'POST /register':
         if (b['referralCode'] == 'SALAH') throw ApiError('bad_referral', 'Kode ajakan tidak ditemukan.', 422);
         return {'ok': true};
+      case 'GET /my/freezes':
+        return _freezes;
+      case 'POST /my/freezes':
+        final a = DateTime.parse(b['start']);
+        _freezes.insert(0, {
+          ...{'id': uuid(), 'status': 'pending', 'decision_note': null},
+          ...b,
+          'ends': isoDay(DateTime(a.year, a.month, a.day + (b['days'] as int) - 1)),
+        });
+        return _freezes.first;
       case 'GET /my':
-        return _my;
+        return {
+          ..._my,
+          'schedule': _calendar.upcoming(),
+          'toConfirm': _calendar.toConfirm(),
+          'freezeRules': demoFreezeRules,
+        };
       case 'POST /my/notices/read':
         _my['notices'] = [
           for (final n in _my['notices']) {...n as Map, 'read': true},

@@ -19,7 +19,9 @@ export const pgliteDriver = lite => ({ tx: fn => lite.transaction(t => fn({ quer
 
 /** Semua akses data gym lewat sini: role terbatas dan gym_id dikunci selama satu transaksi. */
 export const makeDb = driver => ({
-  gym: (gymId, fn) => driver.tx(async c => {
+  /** Dua proses yang saling menunggu kunci: yang dibatalkan database diulang dari awal. Isinya sudah di-rollback, jadi aman. */
+  async gym(gymId, fn) { for (let n = 1; ; n++) try { return await this.once(gymId, fn); } catch (e) { if (e.code !== '40P01' || n === 3) throw e; } },
+  once: (gymId, fn) => driver.tx(async c => {
     await c.query('set local role gym_app'); await c.query("select set_config('app.gym_id', $1, true)", [gymId]);
     const q = { query: (s, p) => c.query(s, p), rows: async (s, p) => (await c.query(s, p)).rows, one: async (s, p) => (await c.query(s, p)).rows[0] };
     return fn(q);

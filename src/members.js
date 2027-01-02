@@ -89,6 +89,8 @@ export async function createStaff(q, ctx, d) {
 export async function updateStaff(q, ctx, id, { active, resetPassword }) {
   const a = await q.one("select * from account where id = $1 and role in ('admin','trainer') for update", [id]); if (!a) throw new Reject(404, 'not_found', 'Staf tidak ditemukan.'); const out = { username: a.username };
   if (active !== undefined) await q.query('update account set active = $2 where id = $1', [id, active]);
+  // Akses staf harus bisa dicabut saat itu juga, jadi jadwalnya tidak menghalangi. Jumlahnya dikirim supaya admin memindahkannya.
+  if (active === false) out.schedule = (await q.one("select count(*)::int as n from event where trainer_id = $1 and status = 'planned' and kind <> 'block' and lower(during) > $2", [id, ctx.now])).n;
   if (resetPassword) { out.temporaryPassword = tempPassword(); out.expiresAt = new Date(+ctx.now + 7 * 864e5); await q.query('update account set password_hash = $2, must_change = true, temp_expires_at = $3 where id = $1', [id, await hashPassword(out.temporaryPassword), out.expiresAt]); await q.query('delete from login_fail where account_id = $1', [id]); }
   await q.query('delete from session where account_id = $1', [id]); await audit(q, ctx, 'staff.update', 'account', id, { active, resetPassword: !!resetPassword }); return out;
 }

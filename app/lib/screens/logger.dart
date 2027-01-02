@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/api.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/util.dart';
@@ -63,7 +64,12 @@ class _LoggerScreenState extends State<LoggerScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppState.of(context), w = s.active;
-    if (w == null) return const Scaffold(body: SizedBox());
+    if (w == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('Sesi sudah selesai.')),
+      );
+    }
     final sets = [for (final x in w.items) ...x.sets], done = sets.where((x) => x.done).length;
     final vol = w.items
         .where((x) => x.unit == 'repetisi')
@@ -78,60 +84,70 @@ class _LoggerScreenState extends State<LoggerScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: s.restLeft > 0 ? const _RestBar() : null,
-      body: PageList(
-        children: [
-          HeroCard(
-            children: [
-              StatRow([('$done dari ${sets.length}', 'set'), (ang(vol), 'kg volume')], onDark: true),
-              LinearProgressIndicator(
-                value: sets.isEmpty ? 0 : done / sets.length,
-                color: context.tone.accent,
-                backgroundColor: Colors.white24,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              Text('${w.outside ? 'Di luar gym' : 'Di gym'}${w.light ? ' · latihan ringan' : ''}'),
-            ],
-          ),
-          for (final (i, x) in w.items.indexed) _ItemCard(x, i, key: ObjectKey(x)),
-          OutlinedButton.icon(
-            onPressed: w.items.length >= 40
-                ? null
-                : () async {
-                    final e = await pickExercise(context);
-                    if (e == null) return;
-                    w.items.add(s.coach.item(e.name, sets: e.cardio ? 1 : 3, light: w.light));
-                    s.saveActive();
-                  },
-            icon: const Icon(Icons.add),
-            label: const Text('Tambah gerakan'),
-          ),
-          FilledButton(
-            onPressed: done == 0 ? null : () => _finish(sets.length - done),
-            child: const Text('Selesai latihan'),
-          ),
-          TextButton(
-            onPressed: () async {
-              if (!await confirm(
-                    context,
-                    'Buang latihan ini?',
-                    'Set yang sudah dicentang tidak disimpan.',
-                    yes: 'Buang',
-                    danger: true,
-                  ) ||
-                  !context.mounted) {
-                return;
-              }
-              Navigator.pop(context);
-              s.discardWorkout();
-            },
-            child: const Text('Buang latihan'),
-          ),
-        ],
+      bottomNavigationBar: _saving
+          ? const LinearProgressIndicator()
+          : s.restLeft > 0
+          ? const _RestBar()
+          : null,
+      body: AbsorbPointer(
+        absorbing: _saving,
+        child: PageList(
+          children: [
+            HeroCard(
+              children: [
+                StatRow([('$done dari ${sets.length}', 'set'), (ang(vol), 'kg volume')], onDark: true),
+                LinearProgressIndicator(
+                  value: sets.isEmpty ? 0 : done / sets.length,
+                  color: context.tone.accent,
+                  backgroundColor: Colors.white24,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                Text(
+                  '${s.trainee == null ? '' : '${s.trainee!.$2} · '}${w.outside ? 'Di luar gym' : 'Di gym'}${w.light ? ' · latihan ringan' : ''}',
+                ),
+              ],
+            ),
+            for (final (i, x) in w.items.indexed) _ItemCard(x, i, key: ObjectKey(x)),
+            OutlinedButton.icon(
+              onPressed: w.items.length >= 40
+                  ? null
+                  : () async {
+                      final e = await pickExercise(context);
+                      if (e == null) return;
+                      w.items.add(s.coach.item(e.name, sets: e.cardio ? 1 : 3, light: w.light));
+                      s.saveActive();
+                    },
+              icon: const Icon(Icons.add),
+              label: const Text('Tambah gerakan'),
+            ),
+            FilledButton(
+              onPressed: done == 0 ? null : () => _finish(sets.length - done),
+              child: const Text('Selesai latihan'),
+            ),
+            TextButton(
+              onPressed: () async {
+                if (!await confirm(
+                      context,
+                      'Buang latihan ini?',
+                      'Set yang sudah dicentang tidak disimpan.',
+                      yes: 'Buang',
+                      danger: true,
+                    ) ||
+                    !context.mounted) {
+                  return;
+                }
+                Navigator.pop(context);
+                s.discardWorkout();
+              },
+              child: const Text('Buang latihan'),
+            ),
+          ],
+        ),
       ),
     );
   }
 
+  bool _saving = false;
   Future<void> _finish(int left) async {
     final s = AppState.of(context), nav = Navigator.of(context);
     if (left > 0 &&
@@ -143,12 +159,24 @@ class _LoggerScreenState extends State<LoggerScreen> {
         )) {
       return;
     }
-    final w = await s.finishWorkout();
+    if (_saving || !mounted) return;
+    setState(() => _saving = true);
+    final Workout? w;
+    try {
+      w = await s.finishWorkout();
+    } on ApiError catch (e) {
+      if (mounted) toast(context, '${e.message} Sesi ini tetap tersimpan di ponsel, coba lagi.');
+      return;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    // Layar yang sudah ditinggalkan tidak boleh mengganti layar lain.
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
     if (w == null) {
-      if (mounted) toast(context, 'Isi jumlah repetisi di set yang dicentang.');
+      toast(context, 'Isi jumlah repetisi di set yang dicentang.');
       return;
     }
-    unawaited(nav.pushReplacement(MaterialPageRoute<void>(builder: (_) => WorkoutScreen(w.id, fresh: true))));
+    unawaited(nav.pushReplacement(MaterialPageRoute<void>(builder: (_) => WorkoutScreen(w!.id, fresh: true))));
   }
 }
 
@@ -244,7 +272,7 @@ class _ItemCard extends StatelessWidget {
             rir: rir,
             key: ObjectKey(r),
           ),
-        Row(
+        Wrap(
           children: [
             TextButton(
               onPressed: x.sets.length >= 40
@@ -560,7 +588,9 @@ class WorkoutScreen extends StatelessWidget {
                 ('${w.setCount}', 'set'),
                 ('${pr.length}', 'rekor baru'),
               ], onDark: true),
-              Text('${w.outside ? 'Di luar gym' : 'Di gym'}${w.light ? ' · latihan ringan' : ''}'),
+              Text(
+                '${w.outside ? 'Di luar gym' : 'Di gym'}${w.light ? ' · latihan ringan' : ''}${w.coach == null ? '' : ' · bersama ${w.coach}'}',
+              ),
             ],
           ),
           if (pr.isNotEmpty)
@@ -589,39 +619,41 @@ class WorkoutScreen extends StatelessWidget {
                 HBars([for (final e in top) (e.key, e.value, '${ang(e.value, e.value % 1 == 0 ? 0 : 1)} set')]),
               ],
             ),
-          BusyButton('Simpan sebagai rutinitas', () async {
-            final r = Routine(
-              id: uuid(),
-              name: w.name,
-              items: [
-                for (final x in w.items)
-                  RoutineItem(
-                    x.exercise,
-                    x.work.length.clamp(1, 20),
-                    x.sets.fold(1, (a, q) => q.reps > a ? q.reps : a),
-                  ),
-              ],
-            );
-            await s.put('routine', r.id, r.toJson());
-            if (context.mounted) toast(context, 'Tersimpan di tab Rutinitas.');
-          }, outlined: true),
-          TextButton(
-            onPressed: () async {
-              if (!await confirm(
-                    context,
-                    'Hapus latihan ini?',
-                    'Rekor dan grafik dihitung ulang tanpa latihan ini.',
-                    yes: 'Hapus',
-                    danger: true,
-                  ) ||
-                  !context.mounted) {
-                return;
-              }
-              Navigator.pop(context);
-              await s.remove('workout', w.id);
-            },
-            child: const Text('Hapus latihan'),
-          ),
+          if (s.viewing == null) ...[
+            BusyButton('Simpan sebagai rutinitas', () async {
+              final r = Routine(
+                id: uuid(),
+                name: w.name,
+                items: [
+                  for (final x in w.items)
+                    RoutineItem(
+                      x.exercise,
+                      x.work.length.clamp(1, 20),
+                      x.sets.fold(1, (a, q) => q.reps > a ? q.reps : a),
+                    ),
+                ],
+              );
+              await s.put('routine', r.id, r.toJson());
+              if (context.mounted) toast(context, 'Tersimpan di tab Rutinitas.');
+            }, outlined: true),
+            TextButton(
+              onPressed: () async {
+                if (!await confirm(
+                      context,
+                      'Hapus latihan ini?',
+                      'Rekor dan grafik dihitung ulang tanpa latihan ini.',
+                      yes: 'Hapus',
+                      danger: true,
+                    ) ||
+                    !context.mounted) {
+                  return;
+                }
+                Navigator.pop(context);
+                await s.remove('workout', w.id);
+              },
+              child: const Text('Hapus latihan'),
+            ),
+          ],
         ],
       ),
     );

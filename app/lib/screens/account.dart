@@ -27,6 +27,15 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  /// Versi contoh: masuk sebagai peran lain dengan data tiruan.
+  Future<void> _as(String role) async {
+    try {
+      await AppState.of(context).login('contoh', role, 'contoh');
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
   Future<void> _go() async {
     final s = AppState.of(context), gym = s.gym.isEmpty ? _gym.text : s.gym;
     if (!widget.demo && [gym, _user.text, _pass.text].any((x) => x.trim().isEmpty)) {
@@ -88,6 +97,17 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                   if (_error != null) Note(_error!, mood: Mood.bad),
                   BusyButton(widget.demo ? 'Coba dengan data contoh' : 'Masuk', _go),
+                  if (widget.demo)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Muted('Atau coba sebagai'),
+                        for (final e in const {'coach': 'Coach', 'admin': 'Admin', 'pemilik': 'Pemilik'}.entries)
+                          ActionChip(label: Text(e.value), onPressed: () => _as(e.key)),
+                      ],
+                    ),
                   TextButton(
                     onPressed: () => Navigator.push(
                       context,
@@ -173,23 +193,5 @@ class _PasswordFormState extends State<PasswordForm> {
       BusyButton('Simpan', _go),
       if (widget.first) BusyButton('Keluar', AppState.of(context).logout, outlined: true),
     ]),
-  );
-}
-
-class OtherRoleScreen extends StatelessWidget {
-  const OtherRoleScreen({super.key});
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: SheetBody('Halo, ${AppState.of(context).me['name'] ?? ''}', [
-          const Text(
-            'Menu coach, admin, dan pemilik belum ada di aplikasi ini. Admin dan pemilik bisa memakai web admin.',
-          ),
-          BusyButton('Keluar', AppState.of(context).logout, outlined: true),
-        ]),
-      ),
-    ),
   );
 }

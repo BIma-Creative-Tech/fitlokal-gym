@@ -19,6 +19,7 @@ class DeskScreen extends StatelessWidget {
       s.ask('GET', '/registrations'),
       s.ask('GET', '/invoices'),
       s.ask('GET', '/expiring'),
+      s.ask('GET', '/sessions/review'),
     ]),
     (context, d, reload) {
       final sum = d[0] as List, late = (d[2] as List).where((x) => x['late'] == true).toList(), exp = d[3] as List;
@@ -68,6 +69,7 @@ class DeskScreen extends StatelessWidget {
                     'Tagihan lewat jatuh tempo',
                     rp(late.fold<num>(0, (a, x) => a + x['amount'] - x['paid'])),
                   ),
+                  ('sesi', (d[4] as List).length, 'Sesi PT perlu dicek', 'Dibantah atau belum dijawab member'),
                   ('habis', exp.length, 'Membership hampir atau baru habis', 'Tawarkan perpanjangan'),
                 ])
                   Line(

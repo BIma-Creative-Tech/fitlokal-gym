@@ -50,12 +50,23 @@ class DemoCalendar {
         ),
     _event('pt', 'PT bersama Coach Arga', _at(0, _today.weekday == 7 ? 15 : 7), 'c1', 'cabang-a'),
     _event('pt', 'PT bersama Coach Arga', _at(2, 15), 'c1', 'cabang-a'),
+    for (final d in const [-1, -3, -6]) _event('pt', 'PT bersama Coach Arga', _at(d, 17), 'c1', 'cabang-a'),
   ];
   late final _books = <Map<String, dynamic>>[
     for (final e in _events.where((e) => e['kind'] == 'class'))
       for (final m in const ['m1', 'm2', 'm4', 'm5'].take((e['capacity'] as int) == 3 ? 3 : 2)) _book(e, m, 'class'),
-    _book(_events[_events.length - 2], 'm2', 'pt'),
-    _book(_events.last, 'demo', 'pt'),
+    _book(_events[_events.length - 5], 'm2', 'pt'),
+    _book(_events[_events.length - 4], 'demo', 'pt'),
+    _book(_events[_events.length - 3], 'demo', 'pt')..['status'] = 'attended',
+    _book(_events[_events.length - 2], 'm1', 'pt')
+      ..['status'] = 'attended'
+      ..['review'] = 'disputed'
+      ..['review_note'] = 'Saya tidak datang hari itu, sudah kabari coach.',
+    _book(_events.last, 'm2', 'pt')
+      ..['status'] = 'attended'
+      ..['review'] = 'confirmed'
+      ..['rating'] = 5
+      ..['rating_note'] = 'Penjelasannya mudah diikuti.',
     _book(_events.firstWhere((e) => e['name'] == 'Yoga' && DateTime.parse(e['start']).isAfter(now())), 'demo', 'class'),
   ];
 
@@ -96,6 +107,10 @@ class DemoCalendar {
     'code': 'GM00001',
     'status': 'booked',
     'quota_kind': kind,
+    'review': null,
+    'review_note': null,
+    'rating': null,
+    'rating_note': null,
   };
 
   DateTime _start(Map e) => DateTime.parse(e['start']).toLocal();
@@ -156,6 +171,64 @@ class DemoCalendar {
     final e = _event('pt', 'PT bersama ${_coach[b['trainerId']]}', t, b['trainerId'], b['branchId']);
     _events.add(e);
     return e;
+  }
+
+  // ---- konfirmasi sesi PT
+  Map<String, dynamic> _session(Map b) {
+    final e = _find(b['event']);
+    return {...e, ...b, 'name': e['name'], 'member': b['name'], 'marked_by': 'Coach Arga'};
+  }
+
+  Iterable<Map<String, dynamic>> get _attended =>
+      _books.where((b) => b['status'] == 'attended' && _find(b['event'])['kind'] == 'pt');
+  List<Map> toConfirm() => [
+    for (final b in _attended)
+      if (b['member_id'] == 'demo' && b['review'] == null) _session(b),
+  ];
+  Object? _sessionAnswer(String method, List<String> p, Map b, String role) {
+    switch ((method, p)) {
+      case ('GET', ['sessions', 'review']):
+        return [
+          for (final x in _attended)
+            if (x['review'] == 'disputed') _session(x),
+        ];
+      case ('POST', ['sessions', final id, 'decide']):
+        final k = _books.firstWhere((x) => x['id'] == id)..['review'] = b['approve'] == true ? 'approved' : 'rejected';
+        if (b['approve'] != true) {
+          k['status'] = 'cancelled';
+          _find(k['event'])['status'] = 'cancelled';
+        }
+        return {'ok': true, 'returned': b['approve'] != true};
+      case ('POST', ['my', 'sessions', final id]):
+        _books.firstWhere((x) => x['id'] == id)
+          ..['review'] = b['ok'] == true ? 'confirmed' : 'disputed'
+          ..['review_note'] = b['ok'] == true ? null : b['note']
+          ..['rating'] = b['rating']
+          ..['rating_note'] = b['ok'] == true ? b['note'] : null;
+        return {'ok': true};
+      case ('GET', ['ratings']):
+        final l = _attended.where((x) => x['rating'] != null).toList();
+        return {
+          'days': 90,
+          'coaches': [
+            // Coach melihat angka yang hanya berubah per lima penilaian.
+            if (role == 'trainer')
+              {'id': 'c1', 'name': 'Coach Arga', 'n': 15, 'avg': 4.7}
+            else if (l.isNotEmpty)
+              {
+                'id': 'c1',
+                'name': 'Coach Arga',
+                'n': l.length,
+                'avg': l.fold<num>(0, (a, x) => a + x['rating']) / l.length,
+              },
+          ],
+          'latest': [
+            if (role != 'trainer')
+              for (final x in l) _session(x),
+          ],
+        };
+    }
+    return null;
   }
 
   // ---- cuti
@@ -273,6 +346,7 @@ class DemoCalendar {
   /// Null bila alamatnya bukan milik kalender.
   Object? answer(String method, String path, Map b, String role) {
     final u = Uri.parse(path), p = u.pathSegments, q = u.queryParameters;
+    if (_sessionAnswer(method, p, b, role) case final r?) return r;
     if (_leaveAnswer(method, p, b, role) case final r?) return r;
     List<Map<String, dynamic>> range(bool Function(Map e) ok) => [
       for (final e in _events)

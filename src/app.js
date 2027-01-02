@@ -12,6 +12,7 @@ import * as coach from './coach.js';
 import { expiring, report } from './report.js';
 import * as cal from './calendar.js';
 import * as att from './attendance.js';
+import * as ses from './sessions.js';
 import * as leave from './leave.js';
 import { markRead, notices } from './notices.js';
 import * as photo from './photos.js';
@@ -226,6 +227,10 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   on('POST', '/events/:id/bookings', STAFF, async ({ q, ctx, req }) => cal.bookClass(q, ctx, req.params.id, parse(z.strictObject({ memberId: id }), req.body).memberId));
   on('POST', '/bookings/:id/cancel', STAFF, ({ q, ctx, req }) => cal.cancelByStaff(q, ctx, req.params.id, parse(cal.body.release, req.body)));
   on('POST', '/bookings/:id/mark', CREW, ({ q, ctx, req }) => cal.mark(q, ctx, req.params.id, parse(cal.body.mark, req.body)));
+  on('GET', '/sessions/review', STAFF, ({ q, ctx }) => ses.toReview(q, ctx));
+  on('POST', '/sessions/:id/decide', STAFF, ({ q, ctx, req }) => ses.decide(q, ctx, req.params.id, parse(S.decide, req.body)));
+  on('GET', '/ratings', CREW, ({ q, ctx }) => ses.ratings(q, ctx));
+  on('POST', '/my/sessions/:id', ME, ({ q, ctx, req }) => ses.answer(q, ctx, req.params.id, parse(ses.answerBody, req.body)));
   on('POST', '/members/:id/pt', CREW, async ({ q, ctx, req }) => {
     const b = parse(cal.body.pt, req.body); if (ctx.me.role === 'trainer') { if (b.trainerId !== ctx.me.id || !await q.one('select 1 from member where id = $1 and coach_id = $2', [req.params.id, ctx.me.id])) throw new Reject(403, 'forbidden', 'Coach hanya bisa memesankan sesi dengan dirinya untuk member yang didampingi.'); } else { ctx.mine(b.branchId); }
     return cal.bookPt(q, ctx, b, req.params.id);
@@ -272,7 +277,7 @@ export async function buildApp({ db, qrSecret, now = () => new Date(), vision = 
   });
 
   // --- aplikasi member
-  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id), photoEpoch: await photo.photoEpoch(q, ctx.member.id), schedule: await cal.upcoming(q, ctx) }));
+  on('GET', '/my', ME, async ({ q, ctx }) => ({ ...await view(q, ctx, ctx.member), rewards: await reward.rewards(q, ctx, ctx.member), notices: await notices(q, ctx.member.id), photoEpoch: await photo.photoEpoch(q, ctx.member.id), schedule: await cal.upcoming(q, ctx), toConfirm: await ses.toConfirm(q, ctx.member.id) }));
   on('POST', '/my/notices/read', ME, ({ q, ctx, req }) => markRead(q, ctx, parse(z.strictObject({ upTo: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }), req.body).upTo));
   on('GET', '/my/freezes', ME, ({ q, ctx }) => frz.freezes(q, ctx.member.id, true));
   on('POST', '/my/freezes', ME, ({ q, ctx, req }) => frz.requestFreeze(q, ctx, ctx.member.id, parse(frz.freezeBody, req.body)));
